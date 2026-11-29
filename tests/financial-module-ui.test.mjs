@@ -476,7 +476,7 @@ test("account 2150 remains analytical in the browser while Worker migration is p
   assert.match(source, /account\.subledgerType&&!String\(item\.line\.partyId\|\|""\)\.trim\(\)/);
   assert.match(source, /const financingParties=registeredFinancingParties\.map/);
   assert.match(source, /records=registeredFinancingParties\.filter\(item=>item&&item\.active!==false\)/);
-  assert.match(source, /api\('\?resource=party&type='\+encodeURIComponent\(partyStatement\.type\)/);
+  assert.match(source, /api\('\?resource=party&type='\+encodeURIComponent\(requestedType\)\+'&id='\+encodeURIComponent\(requestedId\)/);
   assert.match(source, /partyStatement\.type==="financingParty"/);
 });
 
