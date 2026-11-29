@@ -2647,3 +2647,22 @@ test("small-balance settings validate thresholds and dedicated offset accounts",
   database.chartOfAccounts["7902"].type="expense";
   await assert.rejects(invoke("POST","",{action:"saveAccountReviewSettings",roundingDebitAccountCode:"1110"}),/ليس حسابًا تفصيليًا نشطًا وغير رقابي/);
 });
+
+
+test("analytic party ledger matches the selected customer or supplier code against canonical source-document party IDs", async () => {
+  await invoke("GET","?resource=bootstrap");
+  write("chartOfAccounts/281",{code:"281",name:"الموردون",type:"liability",nature:"credit",isControl:true,subledgerType:"vendor"});
+  write("chartOfAccounts/1210",{code:"1210",name:"العملاء",type:"asset",nature:"debit",isControl:true,subledgerType:"customer"});
+  write("parties/VENDOR-STATEMENT-01",{code:"VENDOR-STATEMENT-01",name:"Supplier statement test",partyType:"vendor"});
+  write("parties/CUSTOMER-STATEMENT-01",{code:"CUSTOMER-STATEMENT-01",name:"Customer statement test",partyType:"customer"});
+  write("documents/INV-VENDOR-STATEMENT-01",{id:"INV-VENDOR-STATEMENT-01",type:"invoice",invoiceType:"purchase",partyId:"VENDOR-STATEMENT-01"});
+  write("documents/INV-CUSTOMER-STATEMENT-01",{id:"INV-CUSTOMER-STATEMENT-01",type:"invoice",invoiceType:"sales",partyId:"CUSTOMER-STATEMENT-01"});
+  write("journals/JRN-VENDOR-STATEMENT-01",{id:"JRN-VENDOR-STATEMENT-01",date:"2026-11-10",status:"posted",sourceType:"invoice",sourceId:"INV-VENDOR-STATEMENT-01",lines:[{accountCode:"281",debit:0,credit:125,partyType:"vendor",partyId:"OLD-VENDOR-ID"}]});
+  write("journals/JRN-CUSTOMER-STATEMENT-01",{id:"JRN-CUSTOMER-STATEMENT-01",date:"2026-11-11",status:"posted",sourceType:"invoice",sourceId:"INV-CUSTOMER-STATEMENT-01",lines:[{accountCode:"1210",debit:250,credit:0,partyType:"customer",partyId:"OLD-CUSTOMER-ID"}]});
+  const vendor=await invoke("GET","?resource=party&type=vendor&id=VENDOR-STATEMENT-01");
+  const customer=await invoke("GET","?resource=party&type=customer&id=CUSTOMER-STATEMENT-01");
+  const vendorRows=Object.values(vendor.entries||{}).flatMap(monthRows=>Object.values(monthRows||{}));
+  const customerRows=Object.values(customer.entries||{}).flatMap(monthRows=>Object.values(monthRows||{}));
+  assert.ok(vendorRows.some(row=>row.journalId==="JRN-VENDOR-STATEMENT-01"&&row.credit===125));
+  assert.ok(customerRows.some(row=>row.journalId==="JRN-CUSTOMER-STATEMENT-01"&&row.debit===250));
+});
