@@ -2102,7 +2102,7 @@ const panelNode=tableNode&&tableNode.closest("section[data-pest-export-scope='pa
   if(node===null||node===undefined||typeof node==='boolean')return '';
   if(typeof node==='string'||typeof node==='number')return String(node);
   if(Array.isArray(node))return node.map(screenSearchText).join(' ');
-  if(React.isValidElement(node))return screenSearchText(node.props&&node.props.children);
+  if(React.isValidElement(node))return [node.props&&node.props['data-search'],screenSearchText(node.props&&node.props.children)].filter(Boolean).join(' ');
   return '';
  };
  const tableFieldText=(row,headers,kind)=>{
@@ -3018,6 +3018,22 @@ const renderJournal = function() {
    const allJournalRows=Array.from(journalMap.values()).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||n(b.postedAt||b.createdAt)-n(a.postedAt||a.createdAt));
    const normalizeJournalAccountFilter=value=>normalizeMatch(String(value||'').replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))));
    const journalAccountNames=new Map(accounts.filter(function(item){return item&&item.code;}).map(function(item){return [String(item.code),String(item.name||'')];}));
+   const journalPartyDirectory=[...allClients,...allVendors,...registeredFinancingParties,...registeredSecurityDepositParties, ...rows(master.employeeCustodies),...rows(master.employeeAdvances)];
+   const journalPartyByCode=new Map();
+   journalPartyDirectory.forEach(function(item){
+    [item.code,item.id,item.uid,item.employeeUid].filter(Boolean).forEach(function(code){journalPartyByCode.set(String(code),item);});
+   });
+   const journalCenterByCode=new Map(centers.map(function(item){return [String(item.code||item.id||''),item];}));
+   const journalRecordSearchText=function(record){
+    const values=[record&&record.id,record&&record.number,record&&record.journalNumber,record&&record.date,record&&record.description,record&&record.reference,record&&record.sourceType,record&&record.sourceId,record&&record.invoiceNumber,record&&record.documentNumber,record&&record.checkNumber,record&&record.currency,record&&record.status];
+    (Array.isArray(record&&record.lines)?record.lines:[]).forEach(function(line){
+     const accountCode=String(line.accountCode||line.account_code||''),centerCode=String(line.costCenterId||line.cost_center_id||line.projectCode||''),partyId=String(line.partyId||line.partyCode||line.analyticPartyCode||'');
+     const party=journalPartyByCode.get(partyId)||{};
+     const center=journalCenterByCode.get(centerCode)||{};
+     values.push(line.lineNo,line.description,line.accountCode,line.account_code,line.accountName,line.account_name,journalAccountNames.get(accountCode),line.debit,line.credit,line.amount,fmt(line.debit),fmt(line.credit),line.costCenterId,line.cost_center_id,line.projectCode,center.code,center.name,line.partyType,line.partyId,line.partyCode,line.partyName,line.analyticPartyName,partyName(party),party.name,party.companyName,party.taxNumber,party.taxRegistrationNumber,line.reference,line.invoiceNumber,line.documentNumber,line.checkNumber);
+    });
+    return values.filter(function(value){return value!==null&&value!==undefined&&String(value)!=='';}).map(String).join(' ');
+   };
    const journalAccountNeedle=normalizeJournalAccountFilter(journalAccountSearch);
    const accountFilteredJournalRows=allJournalRows.filter(function(entry){
     if(!journalAccountNeedle)return true;
@@ -3035,7 +3051,7 @@ const renderJournal = function() {
    const draftRows=accountFilteredJournalRows.map(function(x){
     const manual=!(x.sourceType&&x.sourceType!=='manual'),posted=x.status==='posted'||journalRecords.some(j=>j.id===x.id&&j.status==='posted');
     const debit=(x.lines||[]).reduce((sum,line)=>sum+n(line.debit),0),credit=(x.lines||[]).reduce((sum,line)=>sum+n(line.credit),0);
-    return h('tr',{key:x.id,className:'border-t hover:bg-slate-50 cursor-pointer',onClick:()=>openJournalModal(x)},
+    return h('tr',{key:x.id,'data-search':journalRecordSearchText(x),className:'border-t hover:bg-slate-50 cursor-pointer',onClick:()=>openJournalModal(x)},
      h('td',{className:'p-2 font-bold'},x.number||x.journalNumber||x.id),
      h('td',{className:'p-2'},x.date||'—'),
      h('td',{className:'p-2 min-w-[220px]'},h('div',{className:'flex flex-wrap items-center gap-2'},h('span',null,x.description||'—'),statementAttachmentAction(x))),
@@ -5973,5 +5989,5 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   h('p',{className:'text-xs text-slate-400'},'الأرصدة القديمة في متابعة المشروعات والعهد لا تُنقل تلقائيًا إلى الحسابات. يلزم إعداد واعتماد الأرصدة الافتتاحية.'))
 }
 window.PEST_FINANCE_MODULE=FinanceModule;
- window.PEST_FINANCE_MODULE_VERSION="20261129-party-statements-global-search-v30";
+ window.PEST_FINANCE_MODULE_VERSION="20261129-party-statements-global-search-v31";
 })();
