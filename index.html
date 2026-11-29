@@ -1140,7 +1140,7 @@ function PestCrmModuleSlot(props){
 }
 
 function FinanceModuleSlot(props){
-  const FINANCE_MODULE_BUILD='20261128-journal-account-filter-v29';
+  const FINANCE_MODULE_BUILD='20261129-party-statements-global-search-v30';
   const [FinanceModule,setFinanceModule]=useState(()=>window.PEST_FINANCE_MODULE||null);
   const [loadError,setLoadError]=useState('');
   useEffect(()=>{
@@ -2068,6 +2068,10 @@ function App(){
   const [seenRequestIds,setSeenRequestIds] = useState([]);
   const [showRequests,setShowRequests] = useState(false);
   const [account,setAccount] = useState({type:'client',code:''});
+  const [statementPartySearch,setStatementPartySearch] = useState('');
+  const [accountStatementRows,setAccountStatementRows] = useState([]);
+  const [accountStatementBusy,setAccountStatementBusy] = useState(false);
+  const [accountStatementError,setAccountStatementError] = useState('');
   const suggestApplicationCode=(fallbackPrefix,records,options={})=>{
     const engine=window.PEST_CODE_INTELLIGENCE;
     if(engine&&typeof engine.suggestNext==='function')return engine.suggestNext(Object.assign({records:records||[],fallbackPrefix,minDigits:3},options||{}));
@@ -6531,7 +6535,15 @@ function App(){
   useEffect(()=>{
     if(onlineChatUid&&onlineChatScrollRef.current)onlineChatScrollRef.current.scrollTop=onlineChatScrollRef.current.scrollHeight;
   },[onlineChatUid,onlineChatMessages.length]);
-  const selectedItems=(account.type==='client'?clients:vendors).filter(x=>includesText([x.code,x.name,x.taxNumber,x.phone,x.email].join(' '),globalSearch));
+  const selectedItems=(account.type==='client'?clients:vendors).filter(x=>includesText([x.code,x.name,x.taxNumber,x.phone,x.email].join(' '),statementPartySearch));
+  const accountStatementDebit=accountStatementRows.reduce((sum,row)=>sum+Number(row.debit||0),0);
+  const accountStatementCredit=accountStatementRows.reduce((sum,row)=>sum+Number(row.credit||0),0);
+  const accountStatementNormalSide=account.type==='vendor'?'credit':'debit';
+  let accountStatementRunning=0;
+  const accountStatementDisplayRows=accountStatementRows.map((row,index)=>{
+    accountStatementRunning+=accountStatementNormalSide==='credit'?Number(row.credit||0)-Number(row.debit||0):Number(row.debit||0)-Number(row.credit||0);
+    return {...row,runningBalance:accountStatementRunning,rowKey:String(row.journalId||'')+'_'+String(row.lineNo||index)};
+  });
   const chosen=selectedItems.find(x=>x.code===account.code);
   const accountFinancialEvents=allTimeline.filter(e=>e.partyType===account.type&&String(e.partyCode||'')===String(account.code||''));
   const accountReceivableEvents=account.type==='client'?accountFinancialEvents.filter(e=>e.type==='customer_receivable'): [];
@@ -6545,8 +6557,28 @@ function App(){
     ? inflows.filter(x=>x.clientCode===account.code&&collected(x.status)).reduce((sum,x)=>sum+Number(x.amount||0),0)+cashAmountRows(accountFinancialEvents.filter(e=>e.type==='customer_collection')).reduce((sum,e)=>sum+Number(e.amount||0),0)+accountReceivableEvents.reduce((sum,e)=>sum+Number(e.settledAmount||0),0)
     : outflows.filter(x=>x.vendorCode===account.code&&paid(x.status)).reduce((sum,x)=>sum+Number(x.amount||0),0)+cashAmountRows(accountFinancialEvents.filter(e=>e.type==='supplier_payment')).reduce((sum,e)=>sum+Number(e.amount||0),0)+accountPayableEvents.reduce((sum,e)=>sum+Number(e.settledAmount||0),0);
   const remainingDue=Math.max(0,totalDue-totalPaid);
-
-
+  useEffect(()=>{
+    if(tab!=='statement'||!account.code||!currentUser)return;
+    let active=true;
+    setAccountStatementBusy(true);setAccountStatementError('');setAccountStatementRows([]);
+    (async()=>{
+      try{
+        const user=auth.currentUser;
+        if(!user)throw new Error(rtl?'جلسة الدخول انتهت. أعد تسجيل الدخول.':'Your session expired. Please sign in again.');
+        const token=await user.getIdToken();
+        const partyType=account.type==='client'?'customer':'vendor';
+        const url=PUSH_WORKER_BASE+'/finance?resource=party&type='+encodeURIComponent(partyType)+'&id='+encodeURIComponent(account.code);
+        const response=await fetch(url,{method:'GET',headers:{Authorization:'Bearer '+token,Accept:'application/json'},cache:'no-store'});
+        const payload=await response.json().catch(()=>({}));
+        if(!response.ok)throw new Error(payload.error||('HTTP '+response.status));
+        const entries=Object.values(payload.entries||{}).flatMap(periodRows=>Object.values(periodRows||{})).filter(row=>row&&row.status!=='pending_review');
+        entries.sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))||String(a.journalId||'').localeCompare(String(b.journalId||''))||Number(a.lineNo||0)-Number(b.lineNo||0));
+        if(active)setAccountStatementRows(entries);
+      }catch(error){if(active)setAccountStatementError(String(error.message||error));}
+      finally{if(active)setAccountStatementBusy(false);}
+    })();
+    return()=>{active=false;};
+  },[tab,account.type,account.code,currentUser&&currentUser.uid]);
   function assistantSearchScore(record,query){
     const q=String(query||'').toLowerCase();
     const words=q.split(/\s+/).filter(w=>w.length>1 && !['عن','من','الى','إلى','في','على','ما','هو','هي','هل','كم','مع','the','and','for','with','what','how','show','tell'].includes(w));
@@ -7832,11 +7864,17 @@ function App(){
           <details open className="app-collapsible"><summary><span>{tr('activity')}</span></summary><div className="app-collapsible-body"><section className="bg-white p-5 rounded-xl border shadow-sm"><h3 className="font-bold border-b pb-3 mb-3">{tr('activity')}</h3><div className="app-list-scroll">{logs.length===0?<p className="text-sm text-gray-500">{tr('noLogs')}</p>:logs.slice().reverse().slice(0,20).map(x=><button type="button" key={x.id} onClick={()=>openDashboardReport('activityLog:'+x.id,(rtl?'تفاصيل النشاط: ':'Activity details: ')+(x.action||''))} className="w-full text-start py-2 border-b text-sm flex flex-wrap justify-between gap-2 rounded-lg px-2 hover:bg-blue-50"><span className="flex items-center gap-2"><b className="text-blue-700">{userIdentity(x.uid,x.user,true,x.avatar||'')}</b><span>{x.action}</span></span><span className="text-gray-400">{x.time}</span></button>)}</div></section></div></details>
         </div>}
 
-        {tab==='statement'&&<details open className="app-collapsible"><summary><span>{tr('statement')}</span></summary><div className="app-collapsible-body"><div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-gray-50 p-4 rounded-lg">
-          <label className="text-sm font-bold">{tr('accountType')}<select className="block w-full border rounded-lg p-3 mt-1" value={account.type} onChange={e=>setAccount({type:e.target.value,code:''})}><option value="client">{tr('client')}</option><option value="vendor">{tr('vendor')}</option></select></label>
+        {tab==='statement'&&<details open className="app-collapsible"><summary><span>{tr('statement')}</span></summary><div className="app-collapsible-body space-y-4"><div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-gray-50 p-4 rounded-lg">
+          <label className="text-sm font-bold">{tr('accountType')}<select className="block w-full border rounded-lg p-3 mt-1" value={account.type} onChange={e=>{setAccount({type:e.target.value,code:''});setAccountStatementRows([]);}}><option value="client">{tr('client')}</option><option value="vendor">{tr('vendor')}</option></select></label>
+          <label className="text-sm font-bold">{rtl?'بحث باسم العميل / المورد أو رقمه':'Search by customer / supplier name or code'}<input type="search" className="block w-full border rounded-lg p-3 mt-1" value={statementPartySearch} onChange={e=>setStatementPartySearch(e.target.value)} placeholder={rtl?'اكتب الاسم أو رقم العميل / المورد':'Enter customer / supplier name or code'}/></label>
           <label className="text-sm font-bold">{tr('selectAccount')}<select className="block w-full border rounded-lg p-3 mt-1" value={account.code} onChange={e=>setAccount({...account,code:e.target.value})}><option value="">{tr('choose')}</option>{selectedItems.map(x=><option key={x.code} value={x.code}>{x.name} ({x.code})</option>)}</select></label>
         </div>
-        {chosen&&<div className="grid grid-cols-1 md:grid-cols-3 gap-4">{[[tr('due'),totalDue,'blue'],[tr('paid'),totalPaid,'green'],[tr('remaining'),remainingDue,'amber']].map(([label,value,color])=><div key={label} className={`bg-${color}-50 border-r-4 border-${color}-600 p-4 rounded`}><p className="text-sm text-gray-500 font-bold">{label}</p><p className="text-2xl font-bold mt-2">{money(value)} EGP</p></div>)}</div>}
+        {chosen&&<div className="rounded-lg bg-blue-50 border border-blue-100 p-3 text-sm text-blue-900">{rtl?'يتم عرض الأرصدة والحركات التالية من القيود المحاسبية المرحلة في دفتر الأستاذ المساعد، وليس من أحداث المشروعات القديمة.':'The balances and movements below come from posted financial journals in the party subledger, not legacy project events.'}</div>}
+        {chosen&&<section className="bg-white border rounded-xl p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">{rtl?'كشف الحساب المحاسبي المرحّل':'Posted financial account statement'}</h3><span className="text-xs text-slate-500">{accountStatementRows.length} {rtl?'حركة':'entries'}</span></div>
+          {accountStatementBusy?<div className="py-8 text-center text-slate-500">{rtl?'جارٍ تحميل كشف الحساب من النظام المالي...':'Loading statement from the financial ledger...'}</div>:accountStatementError?<div className="rounded-lg bg-rose-50 border border-rose-200 text-rose-800 p-3 text-sm">{accountStatementError}</div>:<><div className="grid grid-cols-2 md:grid-cols-3 gap-3"><div className="rounded-lg bg-slate-50 p-3"><div className="text-xs text-slate-500">{rtl?'إجمالي المدين':'Total debit'}</div><b>{money(accountStatementDebit)} EGP</b></div><div className="rounded-lg bg-slate-50 p-3"><div className="text-xs text-slate-500">{rtl?'إجمالي الدائن':'Total credit'}</div><b>{money(accountStatementCredit)} EGP</b></div><div className="rounded-lg bg-blue-50 p-3"><div className="text-xs text-slate-500">{rtl?'الرصيد الختامي':'Closing balance'}</div><b>{money(Math.abs(accountStatementRunning))} {accountStatementRunning>=0?(accountStatementNormalSide==='credit'?(rtl?'دائن':'Cr'):(rtl?'مدين':'Dr')):(accountStatementNormalSide==='credit'?(rtl?'مدين':'Dr'):(rtl?'دائن':'Cr'))} EGP</b></div></div>
+          <div className="app-table-scroll"><table className="w-full min-w-[1050px] text-sm"><thead className="bg-slate-50"><tr>{[rtl?'التاريخ':'Date',rtl?'رقم القيد':'Journal no.',rtl?'الحساب':'Account',rtl?'البيان':'Description',rtl?'المرجع':'Reference',rtl?'مدين':'Debit',rtl?'دائن':'Credit',rtl?'الرصيد':'Balance'].map(label=><th key={label} className="p-3 text-start">{label}</th>)}</tr></thead><tbody>{accountStatementDisplayRows.length?accountStatementDisplayRows.map(row=><tr key={row.rowKey} className="border-t"><td className="p-2 whitespace-nowrap">{row.date||'—'}</td><td className="p-2">{row.journalNumber||row.journalId||'—'}</td><td className="p-2">{row.accountCode||'—'}{row.accountName?' — '+row.accountName:''}</td><td className="p-2">{row.description||row.journalDescription||'—'}</td><td className="p-2">{row.reference||'—'}</td><td className="p-2 text-end">{money(row.debit||0)}</td><td className="p-2 text-end">{money(row.credit||0)}</td><td className="p-2 text-end font-bold">{money(Math.abs(row.runningBalance))} {row.runningBalance>=0?(accountStatementNormalSide==='credit'?(rtl?'دائن':'Cr'):(rtl?'مدين':'Dr')):(accountStatementNormalSide==='credit'?(rtl?'مدين':'Dr'):(rtl?'دائن':'Cr'))}</td></tr>):<tr><td colSpan="8" className="p-6 text-center text-slate-500">{rtl?'لا توجد قيود محاسبية مرحلة لهذا العميل أو المورد.':'No posted financial journal entries found for this party.'}</td></tr>}</tbody></table></div></>}
+        </section>}
         </div></details>}
 
         {tab==='master'&&financialPartyReturn&&<div className="space-y-5">

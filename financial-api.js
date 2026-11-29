@@ -471,8 +471,9 @@ export async function handleFinancialRequest(ctx){
   if(Object.keys(updates).length)await adminPatchRootAt(path,updates);
  };
  const readAnalyticPartyLedger=async(partyType,partyId)=>{
-  const normalizedPartyId=id(partyId);
-  const stored=(await adminRead("partyLedger/"+partyType+"/"+normalizedPartyId))||{};
+  const normalizedPartyId=txt(partyId,120);
+  if(!normalizedPartyId)throw new Error("يجب تحديد كود العميل أو المورد لعرض كشف الحساب.");
+  const stored=(await adminRead("partyLedger/"+partyType+"/"+id(normalizedPartyId)))||{};
   const byLine=new Map();
   Object.entries(stored).forEach(([monthKey,periodRows])=>{
    Object.entries(periodRows||{}).forEach(([entryKey,row])=>{
@@ -498,15 +499,17 @@ export async function handleFinancialRequest(ctx){
    (Array.isArray(journal.lines)?journal.lines:[]).forEach((line,index)=>{
     const account=(chart||{})[String(line.accountCode||"")];
     const resolvedType=String(account&&(account.subledgerType||(isRefundableThirdPartyDepositAccount(account)?"securityDepositParty":""))||line.partyType||documentPartyType||"");
-    const sourcePartyId=sourceDocument&&(sourceDocument.partyId||sourceDocument.employeeUid||"");
+    const sourcePartyId=sourceDocument&&(sourceDocument.partyId||sourceDocument.partyCode||sourceDocument.customerId||sourceDocument.vendorId||sourceDocument.employeeUid||"");
     const canUseDocumentParty=resolvedType===documentPartyType||["employeeCustody","employeeAdvance"].includes(resolvedType);
-    const resolvedId=String(line.partyId||(canUseDocumentParty?sourcePartyId:"")||"");
+    const linePartyId=String(line.partyId||"").trim(),documentPartyId=String(canUseDocumentParty?sourcePartyId:"").trim();
+    // Source-linked documents are authoritative when an older journal line has a stale analytic ID.
+    const resolvedId=documentPartyId===normalizedPartyId?documentPartyId:linePartyId;
     if(resolvedType!==partyType||resolvedId!==normalizedPartyId)return;
     const suffix=journalId+"_"+(index+1);
     const row={
      journalId,journalNumber:journal.number||journalNumberFor(journal.date,journalId),lineNo:index+1,
      date:journal.date,description:line.description||journal.description||"",
-     accountCode:line.accountCode,debit:Number(line.debit||0),credit:Number(line.credit||0),
+     accountCode:line.accountCode,accountName:(chart||{})[String(line.accountCode||"")]&&((chart||{})[String(line.accountCode||"")].name)||"",debit:Number(line.debit||0),credit:Number(line.credit||0),
      currency:line.currency||journal.currency||"EGP",costCenterId:line.costCenterId||"",
      projectCode:line.projectCode||"",partyType:resolvedType,partyId:resolvedId,
      sourceType:journal.sourceType||"manual",sourceId:journal.sourceId||"",
@@ -942,7 +945,7 @@ export async function handleFinancialRequest(ctx){
    return {items:results};
   }
   if(res==="party"){
-   requireFinanceArea("partyStatements","view");
+   if(!hasFinanceArea("partyStatements","view")&&!hasPermission(profile,"statement","view")&&!hasFinanceArea("reports","view"))throw new Error("ليس لديك صلاحية عرض كشوف حسابات العملاء والموردين.");
    const requested=txt(url.searchParams.get("type")||"customer",32);
    const allowed=["customer","vendor","employeeCustody","employeeAdvance","partnerCurrentAccount","financingParty","securityDepositParty"];
    if(!allowed.includes(requested))throw new Error("Invalid analytic party type.");

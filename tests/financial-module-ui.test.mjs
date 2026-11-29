@@ -476,7 +476,7 @@ test("account 2150 remains analytical in the browser while Worker migration is p
   assert.match(source, /account\.subledgerType&&!String\(item\.line\.partyId\|\|""\)\.trim\(\)/);
   assert.match(source, /const financingParties=registeredFinancingParties\.map/);
   assert.match(source, /records=registeredFinancingParties\.filter\(item=>item&&item\.active!==false\)/);
-  assert.match(source, /api\('\?resource=party&type='\+encodeURIComponent\(partyStatement\.type\)/);
+  assert.match(source, /api\('\?resource=party&type='\+encodeURIComponent\(requestedType\)\+'&id='\+encodeURIComponent\(requestedId\)/);
   assert.match(source, /partyStatement\.type==="financingParty"/);
 });
 
@@ -805,7 +805,7 @@ test("refundable third-party deposits have a separate analytic registry, picker,
   assert.match(source, /value:"securityDepositParty",label:"تأمينات مستردة لدى الغير"/);
   assert.match(source, /securityDepositParty:"كشف حساب تأمينات مستردة لدى الغير"/);
   assert.match(source, /securityDepositParties:\{\}/);
-  assert.match(indexHtml, /20261128-journal-account-filter-v29/);
+  assert.match(indexHtml, /20261129-party-statements-global-search-v30/);
 });
 
 test("refundable deposit quick coding works in journal entry, review editing, and legacy archive correction", () => {
@@ -918,7 +918,7 @@ test("journal register filters entries by account code or account name across al
   assert.ok(journal.includes("setJournalAccountSearch('')"));
   assert.ok(journal.includes("accountFilteredJournalRows.length"));
   assert.ok(journal.includes("accountFilteredJournalRows.map"));
-  assert.ok(indexHtml.includes("20261128-journal-account-filter-v29"));
+  assert.ok(indexHtml.includes("20261129-party-statements-global-search-v30"));
 });
 
 test("financial attachment manager uses the financial API to unlink invoice metadata", () => {
@@ -956,4 +956,31 @@ test("rounding and party residuals create reviewable draft journals, not automat
   assert.match(source, /prepareSmallBalanceAdjustment/);
   assert.match(source, /لم يتم ترحيل أي مبلغ تلقائيًا/);
   assert.match(source, /protectedAdjustmentCodes/);
+});
+
+
+test("party statements recover explicitly tagged posted journal lines when a legacy party index is incomplete", () => {
+  const loader = source.slice(source.indexOf("const loadParty=async()=>{"), source.indexOf("const loadPartnerCurrentAccounts=async"));
+  assert.match(loader, /api\('\?resource=party&type='/);
+  assert.match(loader, /balanceFlat\.forEach\(line=>/);
+  assert.match(loader, /lineType!==requestedType\|\|lineId!==requestedId/);
+  assert.match(loader, /byLine\.has\(key\)/);
+});
+
+test("comprehensive search is available inside each financial table and the obsolete global current-screen search is removed", () => {
+  const table = source.slice(source.indexOf("const table=(headers,data,scrollStyle)=>{"), source.indexOf("const noticeElement="));
+  assert.match(table, /بحث شامل/);
+  assert.match(table, /screenSearchText\(row\)/);
+  assert.doesNotMatch(source, /بحث في بيانات الشاشة الحالية/);
+  assert.doesNotMatch(source, /Search current screen data/);
+});
+
+
+test("CRM customer and supplier statement is connected to the posted financial party ledger and supports name/code search", () => {
+  assert.match(indexHtml, /resource=party&type=/);
+  assert.match(indexHtml, /Search by customer \/ supplier name or code/);
+  assert.match(indexHtml, /بحث باسم العميل \/ المورد أو رقمه/);
+  assert.match(indexHtml, /accountStatementDisplayRows/);
+  assert.match(indexHtml, /accountStatementDebit/);
+  assert.match(indexHtml, /accountStatementCredit/);
 });
