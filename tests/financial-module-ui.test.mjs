@@ -957,3 +957,20 @@ test("rounding and party residuals create reviewable draft journals, not automat
   assert.match(source, /لم يتم ترحيل أي مبلغ تلقائيًا/);
   assert.match(source, /protectedAdjustmentCodes/);
 });
+
+
+test("party statements recover explicitly tagged posted journal lines when a legacy party index is incomplete", () => {
+  const loader = source.slice(source.indexOf("const loadParty=async()=>{"), source.indexOf("const loadPartnerCurrentAccounts=async"));
+  assert.match(loader, /api\('\?resource=party&type='/);
+  assert.match(loader, /balanceFlat\.forEach\(line=>/);
+  assert.match(loader, /lineType!==requestedType\|\|lineId!==requestedId/);
+  assert.match(loader, /byLine\.has\(key\)/);
+});
+
+test("comprehensive search is available inside each financial table and the obsolete global current-screen search is removed", () => {
+  const table = source.slice(source.indexOf("const table=(headers,data,scrollStyle)=>{"), source.indexOf("const noticeElement="));
+  assert.match(table, /بحث شامل/);
+  assert.match(table, /screenSearchText\(row\)/);
+  assert.doesNotMatch(source, /بحث في بيانات الشاشة الحالية/);
+  assert.doesNotMatch(source, /Search current screen data/);
+});
