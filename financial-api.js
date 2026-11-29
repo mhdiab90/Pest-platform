@@ -945,7 +945,7 @@ export async function handleFinancialRequest(ctx){
    return {items:results};
   }
   if(res==="party"){
-   requireFinanceArea("partyStatements","view");
+   if(!hasFinanceArea("partyStatements","view")&&!hasPermission(profile,"statement","view")&&!hasFinanceArea("reports","view"))throw new Error("ليس لديك صلاحية عرض كشوف حسابات العملاء والموردين.");
    const requested=txt(url.searchParams.get("type")||"customer",32);
    const allowed=["customer","vendor","employeeCustody","employeeAdvance","partnerCurrentAccount","financingParty","securityDepositParty"];
    if(!allowed.includes(requested))throw new Error("Invalid analytic party type.");
