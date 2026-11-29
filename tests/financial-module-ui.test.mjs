@@ -805,7 +805,7 @@ test("refundable third-party deposits have a separate analytic registry, picker,
   assert.match(source, /value:"securityDepositParty",label:"تأمينات مستردة لدى الغير"/);
   assert.match(source, /securityDepositParty:"كشف حساب تأمينات مستردة لدى الغير"/);
   assert.match(source, /securityDepositParties:\{\}/);
-  assert.match(indexHtml, /20261128-journal-account-filter-v29/);
+  assert.match(indexHtml, /20261129-party-statements-global-search-v30/);
 });
 
 test("refundable deposit quick coding works in journal entry, review editing, and legacy archive correction", () => {
@@ -918,7 +918,7 @@ test("journal register filters entries by account code or account name across al
   assert.ok(journal.includes("setJournalAccountSearch('')"));
   assert.ok(journal.includes("accountFilteredJournalRows.length"));
   assert.ok(journal.includes("accountFilteredJournalRows.map"));
-  assert.ok(indexHtml.includes("20261128-journal-account-filter-v29"));
+  assert.ok(indexHtml.includes("20261129-party-statements-global-search-v30"));
 });
 
 test("financial attachment manager uses the financial API to unlink invoice metadata", () => {
@@ -973,4 +973,14 @@ test("comprehensive search is available inside each financial table and the obso
   assert.match(table, /screenSearchText\(row\)/);
   assert.doesNotMatch(source, /بحث في بيانات الشاشة الحالية/);
   assert.doesNotMatch(source, /Search current screen data/);
+});
+
+
+test("CRM customer and supplier statement is connected to the posted financial party ledger and supports name/code search", () => {
+  assert.match(indexHtml, /resource=party&type=/);
+  assert.match(indexHtml, /Search by customer \/ supplier name or code/);
+  assert.match(indexHtml, /بحث باسم العميل \/ المورد أو رقمه/);
+  assert.match(indexHtml, /accountStatementDisplayRows/);
+  assert.match(indexHtml, /accountStatementDebit/);
+  assert.match(indexHtml, /accountStatementCredit/);
 });
