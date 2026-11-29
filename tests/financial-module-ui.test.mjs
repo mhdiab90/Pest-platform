@@ -984,3 +984,13 @@ test("CRM customer and supplier statement is connected to the posted financial p
   assert.match(indexHtml, /accountStatementDebit/);
   assert.match(indexHtml, /accountStatementCredit/);
 });
+
+
+test("comprehensive journal search includes hidden line-level account, party and cost-center data", () => {
+  assert.match(source, /node\.props&&node\.props\['data-search'\]/);
+  assert.match(source, /const journalRecordSearchText=function\(record\)/);
+  assert.match(source, /journalPartyByCode\.get\(partyId\)/);
+  assert.match(source, /journalCenterByCode\.get\(centerCode\)/);
+  assert.match(source, /'data-search':journalRecordSearchText\(x\)/);
+  assert.match(indexHtml, /20261129-party-statements-global-search-v31/);
+});
