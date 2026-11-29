@@ -509,7 +509,7 @@ export async function handleFinancialRequest(ctx){
     const row={
      journalId,journalNumber:journal.number||journalNumberFor(journal.date,journalId),lineNo:index+1,
      date:journal.date,description:line.description||journal.description||"",
-     accountCode:line.accountCode,debit:Number(line.debit||0),credit:Number(line.credit||0),
+     accountCode:line.accountCode,accountName:(chart||{})[String(line.accountCode||"")]&&((chart||{})[String(line.accountCode||"")].name)||"",debit:Number(line.debit||0),credit:Number(line.credit||0),
      currency:line.currency||journal.currency||"EGP",costCenterId:line.costCenterId||"",
      projectCode:line.projectCode||"",partyType:resolvedType,partyId:resolvedId,
      sourceType:journal.sourceType||"manual",sourceId:journal.sourceId||"",
