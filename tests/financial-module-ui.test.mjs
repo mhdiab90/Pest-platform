@@ -1045,6 +1045,18 @@ test("bank statement importer detects Jasper report header rows, reads Credit/De
   assert.match(source, /multiple:true/);
 });
 
+
+test("Jasper bank statements with Transaction Type and Amount columns are accepted and debit amounts remain positive", () => {
+  assert.match(source, /const hasAmountByTransactionType=/);
+  assert.match(source, /names\.some\(x=>x==="transactiontype"\|\|x==="type"\|\|x==="نوعالحركة"\)/);
+  assert.match(source, /names\.some\(x=>x\.includes\("amount"\)\|\|x==="مبلغ"\|\|x==="القيمة"\)/);
+  assert.match(source, /hasSeparateDebitCredit\|\|hasAmountByTransactionType/);
+  assert.match(source, /const credit=Math\.abs\(parseAmount/);
+  assert.match(source, /const typeText=normalizeHeader\(transactionType\)/);
+  assert.match(source, /credit\|deposit\|incoming\|وارد\|دائن/);
+  assert.match(source, /debit\|withdrawal\|outgoing\|صادر\|مدين/);
+});
+
 test("bank statement coding is reviewed before posting and can reuse saved analytic coding rules", () => {
   assert.match(source, /action:"submitBankImport"/);
   assert.match(source, /action:"setBankOffset"/);
