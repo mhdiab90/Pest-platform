@@ -1030,3 +1030,29 @@ test("statement journal actions return the original entry to review before it ca
   assert.match(source, /statementJournalPosted\?h\('p'.*لن يظهر في الكشوف المرحلة حتى إعادة اعتماده/);
   assert.match(source, /button\(statementJournalPosted&&!statementJournalManual\?'حذف القيد ومصدره':'حذف القيد'/);
 });
+
+
+test("bank statement importer detects Jasper report header rows, reads Credit/Debit and preserves statement metadata", () => {
+  assert.match(source, /sheet_to_json\(sheet,\{header:1,defval:"",raw:true\}\)/);
+  assert.match(source, /names\.some\(x=>x==="transdate"\|\|x==="transactiondate"\|\|x==="date"\)/);
+  assert.match(source, /transactiondescription/);
+  assert.match(source, /valuedate/);
+  assert.match(source, /creditCol/);
+  assert.match(source, /debitCol/);
+  assert.match(source, /balanceCol/);
+  assert.match(source, /bankAccountNumber/);
+  assert.match(source, /sourceFileName:file\.name/);
+  assert.match(source, /multiple:true/);
+});
+
+test("bank statement coding is reviewed before posting and can reuse saved analytic coding rules", () => {
+  assert.match(source, /action:"submitBankImport"/);
+  assert.match(source, /action:"setBankOffset"/);
+  assert.match(source, /rememberRule:selected\.rememberCodingRule!==false/);
+  assert.match(source, /bankAnalyticOptionsFor/);
+  assert.match(source, /القيد المقترح/);
+  assert.match(apiSource, /bankCodingRules/);
+  assert.match(apiSource, /duplicate_review/);
+  assert.match(apiSource, /validateJournal\(\{date:doc\.date,lines\},chart,centers\)/);
+  assert.match(apiSource, /codingSource:rule\?"learned_rule"/);
+});

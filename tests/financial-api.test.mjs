@@ -2748,3 +2748,51 @@ test("unposting a partner current-account journal atomically removes its ledger 
   assert.equal(read("partyLedger/partnerCurrentAccount/"+ownerUid+"/2026-11/"+journalId+"_1"),null);
   assert.equal(read("cashCustodies/"+ownerUid+"/transactions/"+transactionId+"/partnerCurrentAccountTransfer/pending"),true);
 });
+
+
+test("bank statement imports retain source columns, detect duplicates across selected files, and reuse analytic coding rules", async () => {
+  await invoke("GET","?resource=bootstrap");
+  const first=await invoke("POST","",{
+    action:"submitBankImport",bankAccountCode:"1120",bankAccountNumber:"2020147551101014",
+    fileNames:["bank-nov-16.xls","bank-nov-29.xls"],
+    rows:[
+      {date:"2026-11-27",valueDate:"2026-11-27",amount:1500,direction:"in",description:"Recurring customer collection - first transfer",reference:"ACH-RULE-001",bankBalance:84500,currency:"EGP",bankAccountNumber:"2020147551101014",sourceFileName:"bank-nov-16.xls",sourceRowNumber:14},
+      {date:"2026-11-27",valueDate:"2026-11-27",amount:1500,direction:"in",description:"Recurring customer collection - first transfer",reference:"ACH-RULE-001",bankBalance:84500,currency:"EGP",bankAccountNumber:"2020147551101014",sourceFileName:"bank-nov-29.xls",sourceRowNumber:18}
+    ]
+  });
+  assert.equal(first.rows,2);
+  assert.equal(first.duplicates,1,"same movement found in another selected file must be flagged as a duplicate");
+  const firstDocs=Object.values(read("documents")||{}).filter(doc=>doc&&doc.importId===first.importId&&doc.type==="bankLine");
+  assert.equal(firstDocs.length,2);
+  const original=firstDocs.find(doc=>doc.status==="pending_review");
+  const duplicate=firstDocs.find(doc=>doc.status==="duplicate_review");
+  assert.ok(original&&duplicate);
+  assert.equal(original.valueDate,"2026-11-27");
+  assert.equal(original.bankBalance,84500);
+  assert.equal(original.bankAccountNumber,"2020147551101014");
+  assert.equal(original.sourceFileName,"bank-nov-16.xls");
+  await invoke("POST","",{
+    action:"setBankOffset",id:original.id,offsetAccountCode:"1210",
+    partyType:"customer",partyId:"BANK-CLIENT-001",partyName:"Bank Client",
+    rulePattern:"Recurring customer collection",rememberRule:true
+  });
+  assert.equal(read("documents/"+original.id).partyId,"BANK-CLIENT-001");
+  const second=await invoke("POST","",{
+    action:"submitBankImport",bankAccountCode:"1120",bankAccountNumber:"2020147551101014",
+    fileNames:["bank-december.xls"],
+    rows:[{date:"2026-11-28",valueDate:"2026-11-28",amount:725,direction:"in",description:"Recurring customer collection - second transfer",reference:"ACH-RULE-002",bankBalance:85225,sourceFileName:"bank-december.xls"}]
+  });
+  assert.equal(second.rows,1);
+  const suggested=Object.values(read("documents")||{}).find(doc=>doc&&doc.importId===second.importId&&doc.type==="bankLine");
+  assert.ok(suggested);
+  assert.equal(suggested.offsetAccountCode,"1210");
+  assert.equal(suggested.partyType,"customer");
+  assert.equal(suggested.partyId,"BANK-CLIENT-001");
+  assert.equal(suggested.codingSource,"learned_rule");
+  const approved=await invoke("POST","",{action:"review",id:suggested.id,decision:"approve",reason:"Bank statement coding review test"});
+  const journal=read("journals/"+approved.journalId);
+  assert.ok(journal.lines.some(line=>line.accountCode==="1120"&&line.debit===725));
+  assert.ok(journal.lines.some(line=>line.accountCode==="1210"&&line.credit===725&&line.partyType==="customer"&&line.partyId==="BANK-CLIENT-001"));
+  assert.equal(read("documents/"+suggested.id).status,"posted");
+  assert.equal(read("reviewQueue/"+suggested.id),null);
+});

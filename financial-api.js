@@ -458,6 +458,7 @@ function invoiceReviewErrors(inv,taxCodes,chart,items){
  return [...new Set(errors)];
 }
 async function sha(v){const a=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(v));return Array.from(new Uint8Array(a)).map(x=>x.toString(16).padStart(2,"0")).join("");}
+function normalizeBankCodingText(value){return String(value||"").normalize("NFKD").replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,"").toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g," ").replace(/\s+/g," ").trim();}
 
 function nestRtdbPatchObject(updates) {
  const result={};
@@ -3119,11 +3120,59 @@ if(action==="submitCash"){
   return {success:true,id:doc.id,status:doc.status};
  }
  if(action==="submitBankImport"){
-  requireFinanceArea("bank","add");const importId=id(body.id||uid("BANK")),rows=Array.isArray(body.rows)?body.rows.slice(0,500):[];if(!rows.length)throw new Error("ملف البنك لا يحتوي على حركات");const u={},duplicates=[];let count=0;
+  requireFinanceArea("bank","add");
+  const importId=id(body.id||uid("BANK")),rows=Array.isArray(body.rows)?body.rows.slice(0,500):[];
+  if(!rows.length)throw new Error("ملف البنك لا يحتوي على حركات.");
+  if(Array.isArray(body.rows)&&body.rows.length>500)throw new Error("يمكن استيراد 500 حركة كحد أقصى في العملية الواحدة. قسّم الكشوف إلى دفعات.");
+  const updates={},duplicates=[];let count=0;
   const bankCode=id(body.bankAccountCode||"1120"),bankAccount=await adminRead("chartOfAccounts/"+bankCode);
   if(!bankAccount||bankAccount.isGroup||bankAccount.active===false||bankAccount.type!=="asset")throw new Error("اختر حساب بنك نشطًا من حسابات الأصول قبل استيراد الكشف.");
-  for(const row of rows){const d=date(row.date),amount=num(row.amount);if(!amount)continue;const fingerprint=await sha([txt(body.bankAccountCode||"1120",32),d,amount.toFixed(2),txt(row.reference,100),txt(row.description,500).toLowerCase().replace(/\s+/g," ")].join("|")),prev=await adminRead("bankFingerprints/"+fingerprint),docId=uid("BNK"),doc={id:docId,type:"bankLine",importId,date:d,amount,description:txt(row.description,500),reference:txt(row.reference,100),direction:row.direction==="in"?"in":"out",bankAccountCode:txt(body.bankAccountCode||"1120",32),fingerprint,status:prev?"duplicate_review":"pending_review",warnings:prev?["تكرار محتمل لحركة "+prev.documentId]:[],duplicateOf:prev&&prev.documentId||"",createdAt:now,createdBy:claims.sub};if(prev)duplicates.push(docId);else u["bankFingerprints/"+fingerprint]={documentId:docId,importId,createdAt:now};u["documents/"+docId]=doc;u["reviewQueue/"+docId]=reviewRecord(doc);count++;}
-  u["bankImports/"+importId]={id:importId,bankAccountCode:body.bankAccountCode||"1120",fileName:txt(body.fileName,180),rowCount:count,duplicateCount:duplicates.length,createdAt:now,createdBy:claims.sub};u["audit/"+uid("AUD")]={action:"bank_import",importId,rowCount:count,duplicates:duplicates.length,uid:claims.sub,createdAt:now};await adminPatch(u);return {success:true,importId,rows:count,duplicates:duplicates.length};
+  const storedRules=Object.values((await adminRead("bankCodingRules"))||{}).filter(rule=>rule&&rule.active!==false);
+  const seenInBatch={};
+  for(const row of rows){
+   const d=date(row.date),amount=rnd(num(row.amount));
+   if(!amount)continue;
+   const direction=row.direction==="in"?"in":"out",description=txt(row.description,500),reference=txt(row.reference,100);
+   const normalizedDescription=normalizeBankCodingText(description);
+   const fingerprint=await sha([bankCode,d,direction,amount.toFixed(2),reference,normalizedDescription].join("|"));
+   const legacyFingerprint=await sha([bankCode,d,amount.toFixed(2),reference,description.toLowerCase().replace(/\s+/g," ")].join("|"));
+   const previous=(await adminRead("bankFingerprints/"+fingerprint))||(await adminRead("bankFingerprints/"+legacyFingerprint)),withinBatch=seenInBatch[fingerprint],duplicate=previous||withinBatch||null;
+   const rule=storedRules.filter(item=>String(item.bankAccountCode||"")===bankCode&&String(item.direction||"")===direction&&normalizeBankCodingText(item.pattern)&&normalizedDescription.includes(normalizeBankCodingText(item.pattern)))
+    .sort((a,b)=>normalizeBankCodingText(b.pattern).length-normalizeBankCodingText(a.pattern).length)[0]||null;
+   const docId=uid("BNK");
+   const doc={
+    id:docId,type:"bankLine",importId,date:d,valueDate:row.valueDate?date(row.valueDate):d,
+    amount,description,reference,direction,transactionType:txt(row.transactionType,100),
+    bankBalance:row.bankBalance===""||row.bankBalance===null||row.bankBalance===undefined?null:num(row.bankBalance),
+    currency:txt(row.currency||"EGP",8),bankAccountCode:bankCode,
+    bankAccountNumber:txt(row.bankAccountNumber||body.bankAccountNumber||"",32),
+    sourceFileName:txt(row.sourceFileName||body.fileName||"",180),sourceRowNumber:Math.max(0,Math.floor(num(row.sourceRowNumber||0))),
+    fingerprint,status:duplicate?"duplicate_review":"pending_review",
+    duplicateOf:duplicate&&(duplicate.documentId||duplicate.id)||"",
+    warnings:duplicate?["تكرار محتمل لحركة "+String(duplicate.documentId||duplicate.id||"سابقة")]:[],
+    offsetAccountCode:rule?String(rule.offsetAccountCode||""):"",
+    partyType:rule?String(rule.partyType||""):"",
+    partyId:rule?String(rule.partyId||""):"",
+    partyName:rule?String(rule.partyName||""):"",
+    costCenterId:rule?String(rule.costCenterId||""):"",
+    codingRuleId:rule?String(rule.id||""):"",
+    codingSource:rule?"learned_rule":"",
+    createdAt:now,createdBy:claims.sub
+   };
+   if(duplicate)duplicates.push(docId);
+   else{
+    updates["bankFingerprints/"+fingerprint]={documentId:docId,importId,createdAt:now};
+    seenInBatch[fingerprint]={documentId:docId,id:docId};
+   }
+   updates["documents/"+docId]=doc;
+   updates["reviewQueue/"+docId]=reviewRecord(doc);
+   count++;
+  }
+  const fileNames=Array.isArray(body.fileNames)?body.fileNames.slice(0,20).map(name=>txt(name,180)).filter(Boolean):[txt(body.fileName,180)].filter(Boolean);
+  updates["bankImports/"+importId]={id:importId,bankAccountCode:bankCode,bankAccountNumber:txt(body.bankAccountNumber||"",32),fileName:fileNames[0]||"",fileNames,rowCount:count,duplicateCount:duplicates.length,createdAt:now,createdBy:claims.sub};
+  updates["audit/"+uid("AUD")]={action:"bank_import",importId,rowCount:count,duplicates:duplicates.length,fileNames,bankAccountCode:bankCode,uid:claims.sub,createdAt:now};
+  await adminPatch(updates);
+  return {success:true,importId,rows:count,duplicates:duplicates.length,fileNames};
  }
  if(action==="addAttachment"){
   const documentId=id(body.documentId),document=await adminRead("documents/"+documentId),attachment=body.attachment||{},attachmentId=id(attachment.id);
@@ -3200,12 +3249,29 @@ if(action==="submitCash"){
  if(action==="setBankOffset"){
   requireFinanceArea("bank","edit");
   const docId=id(body.id),doc=await adminRead("documents/"+docId);
-  if(!doc||doc.type!=="bankLine"||!["pending_review","duplicate_review"].includes(doc.status))throw new Error("حركة البنك غير متاحة للتعديل");
-  const offset=id(body.offsetAccountCode),account=await adminRead("chartOfAccounts/"+offset);
-  if(!account||account.isGroup||account.active===false)throw new Error("اختر حسابًا تحليليًا فعالًا");
-  const updates={};updates["documents/"+docId+"/offsetAccountCode"]=offset;updates["reviewQueue/"+docId+"/offsetAccountCode"]=offset;
-  updates["audit/"+uid("AUD")]={action:"set_bank_offset",documentId:docId,accountCode:offset,uid:claims.sub,createdAt:now};
-  await adminPatch(updates);return {success:true};
+  if(!doc||doc.type!=="bankLine"||!["pending_review","duplicate_review"].includes(doc.status))throw new Error("حركة البنك غير متاحة للتعديل.");
+  const offset=id(body.offsetAccountCode),chartAccount=await adminRead("chartOfAccounts/"+offset);
+  if(!chartAccount||chartAccount.isGroup||chartAccount.active===false)throw new Error("اختر حسابًا فعالًا قابلًا للترحيل.");
+  const requiredType=chartAccount.subledgerType||(isRefundableThirdPartyDepositAccount(chartAccount)?"securityDepositParty":String(offset)==="2150"?"financingParty":"");
+  const partyType=txt(body.partyType||requiredType||"",40),partyId=txt(body.partyId||"",120);
+  if(requiredType&&partyType&&partyType!==requiredType)throw new Error("نوع الطرف التحليلي لا يتوافق مع الأستاذ المساعد للحساب "+offset+".");
+  if(partyId&&!partyType)throw new Error("حدد نوع الطرف التحليلي قبل اختيار الطرف.");
+  const costCenterId=txt(body.costCenterId||"",120);
+  if(costCenterId){const centers=(await adminRead("costCenters"))||{};if(!centers[costCenterId]||centers[costCenterId].active===false)throw new Error("مركز التكلفة المحدد غير موجود أو غير نشط.");}
+  const pattern=txt(body.rulePattern||doc.description||"",180),rememberRule=body.rememberRule!==false;
+  let ruleId="";
+  if(rememberRule){
+   const normalizedPattern=normalizeBankCodingText(pattern);
+   if(normalizedPattern.length<4)throw new Error("اكتب عبارة وصف مميزة لا تقل عن 4 أحرف لحفظ قاعدة التوجيه التلقائي.");
+   if(requiredType&&(!partyType||partyType!==requiredType||!partyId))throw new Error("اختر الطرف التحليلي المطلوب للحساب قبل حفظ قاعدة التوجيه.");
+   ruleId=await sha([String(doc.bankAccountCode||"1120"),String(doc.direction||"out"),normalizedPattern].join("|"));
+  }
+  const patch={offsetAccountCode:offset,partyType,partyId,partyName:txt(body.partyName||"",180),costCenterId,bankRulePattern:pattern,updatedAt:now,updatedBy:claims.sub};
+  const updates={};Object.entries(patch).forEach(([key,value])=>{updates["documents/"+docId+"/"+key]=value;updates["reviewQueue/"+docId+"/"+key]=value;});
+  if(ruleId)updates["bankCodingRules/"+ruleId]={id:ruleId,bankAccountCode:String(doc.bankAccountCode||"1120"),direction:String(doc.direction||"out"),pattern,normalizedPattern:normalizeBankCodingText(pattern),offsetAccountCode:offset,partyType,partyId,partyName:patch.partyName,costCenterId,active:true,createdAt:now,createdBy:claims.sub,updatedAt:now,updatedBy:claims.sub};
+  updates["audit/"+uid("AUD")]={action:"set_bank_offset",documentId:docId,accountCode:offset,partyType,partyId,costCenterId,ruleId,uid:claims.sub,createdAt:now};
+  await adminPatch(updates);
+  return {success:true,ruleSaved:Boolean(ruleId),ruleId};
  }
  if(action==="updateReviewInvoice"){
    requireFinanceArea("review","edit");
@@ -3482,7 +3548,28 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     return {success:true,status:"posted",journalId:j.id,employeeCustodyLinked:true,pushNotification:{recipientUid:custodyMirror.employeeUid,eventType:"cashCustody",eventId:custodyMirror.notificationId,content:{title:"حركة عهدة جديدة",body:doc.description}}};
    }
   }
-  else if(doc.type==="bankLine"){if(!doc.offsetAccountCode)throw new Error("حدد الحساب المقابل قبل الاعتماد");const amount=num(doc.amount),bank=txt(doc.bankAccountCode||"1120",32),offset=txt(doc.offsetAccountCode,32),incoming=doc.direction==="in",lines=incoming?[{accountCode:bank,debit:amount,credit:0,description:doc.description},{accountCode:offset,debit:0,credit:amount,description:doc.description,partyType:doc.partyType||"",partyId:doc.partyId||"",costCenterId:doc.costCenterId||""}]:[{accountCode:offset,debit:amount,credit:0,description:doc.description,partyType:doc.partyType||"",partyId:doc.partyId||"",costCenterId:doc.costCenterId||""},{accountCode:bank,debit:0,credit:amount,description:doc.description}];j={id:uid("JRN"),date:doc.date,description:"حركة بنك: "+doc.description,reference:doc.reference||"",sourceType:"bankLine",sourceId:doc.id,currency:"EGP",lines,status:"posted",createdAt:doc.createdAt,createdBy:doc.createdBy,approvedAt:now,approvedBy:claims.sub,postedAt:now};Object.assign(updates,journalUpdates(j));updates["bankFingerprints/"+doc.fingerprint+"/journalId"]=j.id;}
+  else if(doc.type==="bankLine"){
+   const chart=(await adminRead("chartOfAccounts"))||{},centers=(await adminRead("costCenters"))||{};
+   const amount=num(doc.amount),bank=txt(doc.bankAccountCode||"1120",32),offset=txt(doc.offsetAccountCode,32),incoming=doc.direction==="in";
+   const bankAccount=chart[bank],offsetAccount=chart[offset];
+   if(!bankAccount||bankAccount.isGroup||bankAccount.active===false||bankAccount.type!=="asset")throw new Error("حساب البنك غير صالح أو غير نشط.");
+   if(!offsetAccount||offsetAccount.isGroup||offsetAccount.active===false)throw new Error("الحساب المقابل غير موجود أو غير قابل للترحيل.");
+   const requiredType=offsetAccount.subledgerType||(isRefundableThirdPartyDepositAccount(offsetAccount)?"securityDepositParty":String(offset)==="2150"?"financingParty":"");
+   if(requiredType&&String(doc.partyType||"")!==String(requiredType))throw new Error("الحساب "+offset+" يتطلب طرفًا تحليليًا من نوع "+requiredType+".");
+   if(doc.partyId&&!doc.partyType)throw new Error("نوع الطرف التحليلي غير محدد.");
+   const analytic={partyType:doc.partyType||"",partyId:doc.partyId||"",costCenterId:doc.costCenterId||""};
+   const lines=incoming?
+    [{accountCode:bank,debit:amount,credit:0,description:doc.description},{accountCode:offset,debit:0,credit:amount,description:doc.description,...analytic}]:
+    [{accountCode:offset,debit:amount,credit:0,description:doc.description,...analytic},{accountCode:bank,debit:0,credit:amount,description:doc.description}];
+   const validation=validateJournal({date:doc.date,lines},chart,centers),analyticErrors=[
+    ...await financingPartyRegistryErrors(lines,chart,adminRead),
+    ...await securityDepositPartyRegistryErrors(lines,chart,adminRead)
+   ];
+   if(validation.errors.length||analyticErrors.length)throw new Error(validation.errors.concat(analyticErrors).join("؛ "));
+   j={id:uid("JRN"),date:doc.date,description:"حركة بنك: "+doc.description,reference:doc.reference||"",sourceType:"bankLine",sourceId:doc.id,currency:doc.currency||"EGP",lines,status:"posted",createdAt:doc.createdAt,createdBy:doc.createdBy,approvedAt:now,approvedBy:claims.sub,postedAt:now};
+   Object.assign(updates,journalUpdates(j));
+   updates["bankFingerprints/"+doc.fingerprint+"/journalId"]=j.id;
+  }
   else if(doc.type==="invoice"){
     const inv=doc,items=(await adminRead("items"))||{},centers=(await adminRead("costCenters"))||{},chart=(await adminRead("chartOfAccounts"))||{},taxCodes=(await adminRead("taxCodes"))||{},purchase=inv.invoiceType==="purchase";
     const validationErrors=invoiceReviewErrors(inv,taxCodes,chart,items);
