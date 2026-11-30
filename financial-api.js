@@ -1713,7 +1713,7 @@ export async function handleFinancialRequest(ctx){
    event.checkNumber=txt(submitted.checkNumber||"",120);
    event.documentNumber=txt(submitted.documentNumber||"",120);
    event.sourceDocumentId=txt(submitted.sourceDocumentId||"",120);
-   if(!previous){
+   {
     const referenceKey=txt(event.invoiceNumber||event.checkNumber||event.documentNumber||event.referenceNo||"",120).trim().toLowerCase();
     if(referenceKey){
      const duplicateEvent=Object.entries(projectEvents).find(([key,row])=>row&&String(key)!==String(eventId)&&row.status!=="cancelled"&&String(row.actionCode||row.type||"")===actionCode&&String(row.partyType||"")===partyType&&String(row.partyCode||"")===partyCode&&String(row.invoiceNumber||row.checkNumber||row.documentNumber||row.referenceNo||"").trim().toLowerCase()===referenceKey);
