@@ -3616,7 +3616,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
   }
   else if(doc.type==="cash"){
    const amount=num(doc.amount),cash=txt(doc.cashAccountCode||"1110",32),movement=txt(doc.movementType||"",40),chart=(await adminRead("chartOfAccounts"))||{};
-   const cashProjectCode=id(doc.projectCode||"");
+   const cashProjectCode=txt(doc.projectCode||"",120);
    if(cashProjectCode){
     const project=adminReadRoot?await adminReadRoot("projects/"+cashProjectCode):null;
     if(!project)throw new Error("المشروع المرتبط بحركة الخزينة غير موجود. لم يتم ترحيل الحركة.");
