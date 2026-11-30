@@ -1766,7 +1766,7 @@ test("personal custody corrections create a linked inverse event and reverse the
   assert.equal(posted.status,"posted");
   assert.equal(read("cashCustodies/"+ownerUid+"/transactions/"+originalId+"/status"),"reversed");
   assert.equal(read("cashCustodies/"+ownerUid+"/transactions/"+reversal.reversalId+"/status"),"approved");
-  assert.ok(read("ledger/6100/2026-11/"+reversal.journalId+"_1"),"the inverse expense journal posts only after approval");
+  assert.ok(read("ledger/6100/2026-11/"+reversal.journalId+"_2"),"the inverse movement credits expense only after approval");
   await assert.rejects(invoke("POST","",{action:"reverseCashCustodyTransaction",ownerUid,transactionId:originalId}),/حركة العهدة الأصلية غير موجودة|لا يمكن عكس حركة|حدث عكسي/);
 });
 
