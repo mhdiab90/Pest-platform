@@ -662,7 +662,7 @@ export async function handleFinancialRequest(ctx){
   }
   if(transaction.projectEventReversal&&projectCode){
    const reversalEvent=transaction.projectEventReversal;
-   rootUpdates["projects/"+projectCode+"/events/"+id(reversalEvent.id)]=reversalEvent;
+   rootUpdates["projects/"+projectCode+"/events/"+id(reversalEvent.id)]=Object.assign({},reversalEvent,{accountingStatus:"pending_review",accountingImpact:true,accountingDocumentId:journalId,accountingJournalId:journalId});
    if(reversalEvent.reversesEventId)rootUpdates["projects/"+projectCode+"/events/"+id(reversalEvent.reversesEventId)+"/reversalEventId"]=id(reversalEvent.id);
    rootUpdates["cashCustodies/"+ownerUid+"/transactions/"+transactionId+"/linkedProjectEventId"]=id(reversalEvent.id);
    rootUpdates["cashCustodies/"+ownerUid+"/transactions/"+transactionId+"/projectEventReversal"]=null;
@@ -2170,7 +2170,7 @@ export async function handleFinancialRequest(ctx){
      if(originalEvent){
       const partyType=txt(originalEvent.partyType||"",16),actionCode=partyType==="client"?"customer_refund":partyType==="vendor"?"supplier_refund":"custody_reversal",eventId=uid("PRJ-REV");
       reversal.linkedProjectEventId=eventId;
-      reversal.projectEventReversal={id:eventId,projectCode:id(original.projectCode),type:actionCode,actionCode,actionName:"عكس حركة العهدة — "+txt(originalEvent.actionName||original.description||transactionId,180),financialEffect:partyType==="client"?"cash_out":partyType==="vendor"?"cash_in":"none",partyType,partyCode:txt(originalEvent.partyCode||"",120),partyName:txt(originalEvent.partyName||"",180),date:reversal.date,referenceNo:reversal.reference,amount:reversal.amount,settledAmount:reversal.amount,currency:reversal.currency,status:"pending_review",note:description,linkedCashCustodyOwnerUid:ownerUid,linkedCashCustodyId:reversalId,reversesEventId:id(originalEvent.id),accountingStatus:"pending_review",accountingImpact:true,createdBy:claims.sub,createdByName:reversal.createdByName,createdAt:reverseNow};
+      reversal.projectEventReversal={id:eventId,projectCode:id(original.projectCode),type:actionCode,actionCode,actionName:"عكس حركة العهدة — "+txt(originalEvent.actionName||original.description||transactionId,180),financialEffect:"none",partyType,partyCode:txt(originalEvent.partyCode||"",120),partyName:txt(originalEvent.partyName||"",180),date:reversal.date,referenceNo:reversal.reference,amount:reversal.amount,settledAmount:reversal.amount,currency:reversal.currency,status:"pending_review",note:description,linkedCashCustodyOwnerUid:ownerUid,linkedCashCustodyId:reversalId,reversesEventId:id(originalEvent.id),accountingStatus:"pending_review",accountingImpact:true,accountingDocumentId:"",accountingJournalId:"",createdBy:claims.sub,createdByName:reversal.createdByName,createdAt:reverseNow};
      }
     }
     if(!adminPatchRoot)throw new Error("خدمة إنشاء الحدث العكسي للعهدة غير متاحة.");
@@ -3478,7 +3478,8 @@ if(action==="submitCash"){
      sourceRootUpdate={path:sourcePath,value:{financialReviewStatus:status,financialReviewReason:txt(body.reason,1000),financialReviewedAt:now,financialReviewedBy:claims.sub}};
      if(custody&&custody.reversalOf){
       const originalPath="cashCustodies/"+ownerUid+"/transactions/"+id(custody.reversalOf),original=adminReadRoot?await adminReadRoot(originalPath):null;
-      if(original&&String(original.reversalTransactionId||"")===transactionId)secondaryRootUpdate={path:originalPath,value:{reversalTransactionId:null,reversalRejectedAt:now,reversalRejectedBy:claims.sub,reversalReviewReason:txt(body.reason,1000)}};
+      if(original&&String(original.reversalTransactionId||"")===transactionId)secondaryRootUpdate=[{path:originalPath,value:{reversalTransactionId:null,reversalRejectedAt:now,reversalRejectedBy:claims.sub,reversalReviewReason:txt(body.reason,1000)}}];
+      if(custody&&custody.linkedProjectEventId&&custody.projectCode)secondaryRootUpdate=(Array.isArray(secondaryRootUpdate)?secondaryRootUpdate:[]).concat([{path:"projects/"+id(custody.projectCode)+"/events/"+id(custody.linkedProjectEventId),value:{accountingStatus:status,accountingReviewReason:txt(body.reason,1000),accountingReviewedAt:now,accountingReviewedBy:claims.sub}}]);
      }
     }
    }else if(doc.type==="journal"&&doc.sourceType==="cashCustodyTransfer"&&doc.sourceId&&adminPatchRootAt){
@@ -3890,7 +3891,11 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
      if(custody.reversalOf){
       const originalPath="cashCustodies/"+ownerUid+"/transactions/"+id(custody.reversalOf),original=adminReadRoot?await adminReadRoot(originalPath):null;
       if(!original||String(original.reversalTransactionId||"")!==transactionId)throw new Error("حدث العهدة الأصلي لا يطابق طلب العكس؛ أوقف الترحيل وراجع سجل النظام.");
-      secondaryRootUpdate={path:originalPath,value:{status:"reversed",reversedByTransactionId:transactionId,reversedByJournalId:j.id,reversedAt:now,reversedBy:claims.sub}};
+      secondaryRootUpdate=[{path:originalPath,value:{status:"reversed",reversedByTransactionId:transactionId,reversedByJournalId:j.id,reversedAt:now,reversedBy:claims.sub}}];
+      if(custody.linkedProjectEventId&&custody.projectCode){
+       secondaryRootUpdate.push({path:"projects/"+id(custody.projectCode)+"/events/"+id(custody.linkedProjectEventId),value:{accountingStatus:"posted",accountingImpact:true,accountingDocumentId:j.id,accountingJournalId:j.id,accountingApprovedAt:now,accountingApprovedBy:claims.sub}});
+       if(custody.projectEventReversal&&custody.projectEventReversal.reversesEventId)secondaryRootUpdate.push({path:"projects/"+id(custody.projectCode)+"/events/"+id(custody.projectEventReversal.reversesEventId),value:{status:"reversed",reversedByEventId:id(custody.linkedProjectEventId),reversedByJournalId:j.id,reversedAt:now}});
+      }
      }
     }
     sourceRootUpdate={path:"cashCustodies/"+ownerUid+"/transactions/"+transactionId,value:custodyUpdates};
