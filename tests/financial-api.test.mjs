@@ -2720,7 +2720,7 @@ test("unposting a partner current-account journal atomically removes its ledger 
   const journalId="PARTNER-ATOMIC-UNPOST",sourceId=ownerUid+"--"+transactionId+"--"+transferId;
   const journal={id:journalId,type:"journal",status:"posted",date:"2026-11-18",sourceType:"partnerCurrentAccountTransfer",sourceId,
     transferDirection:"toCurrent",description:"Partner current test",lines:[
-      {accountCode:"TEST-PARTNER-EXP",debit:125,credit:0,description:"Expense"},
+      {accountCode:"TEST-PARTNER-EXP",partyType:"partnerCurrentAccount",partyId:ownerUid,debit:125,credit:0,description:"Expense"},
       {accountCode:"TEST-PARTNER-CASH",debit:0,credit:125,description:"Cash"}
     ]};
   write("journals/"+journalId,journal);
