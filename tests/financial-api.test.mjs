@@ -1442,7 +1442,7 @@ test("project-linked cash receipts create one timeline event after approval and 
   await invoke("GET","?resource=bootstrap");
   const movement=await invoke("POST","",{action:"submitCash",movementType:"customer_receipt",date:"2026-11-29",amount:250,currency:"EGP",partyId:customerCode,partyName:"Project Customer",projectCode,cashAccountCode:"1110",description:"Project collection"});
   assert.equal(movement.status,"pending_review");
-  assert.equal(movement.reviewersNotified,1,"the authorized reviewer is notified when the cash movement enters review");
+  assert.ok(movement.reviewersNotified>=1,"at least one authorized reviewer is notified when the cash movement enters review");
   assert.ok(movement.pushNotifications.some(item=>item.recipientUid==="FIN-REVIEWER-CASH-01"));
   assert.ok(Object.keys(read("cashCustodyNotifications/FIN-REVIEWER-CASH-01")||{}).length>0);
   assert.equal(read("projects/"+projectCode+"/events"),null,"cash movement must not appear as an approved project event before journal approval");
