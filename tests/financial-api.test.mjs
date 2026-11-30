@@ -2752,6 +2752,8 @@ test("unposting a partner current-account journal atomically removes its ledger 
 
 test("bank statement imports retain source columns, detect duplicates across selected files, and reuse analytic coding rules", async () => {
   await invoke("GET","?resource=bootstrap");
+  write("chartOfAccounts/1120",{code:"1120",name:"Main Test Bank",type:"asset",nature:"debit",active:true,isGroup:false,isControl:true});
+  write("chartOfAccounts/1210",{code:"1210",name:"Customers",type:"asset",nature:"debit",active:true,isGroup:false,isControl:true,subledgerType:"customer"});
   const first=await invoke("POST","",{
     action:"submitBankImport",bankAccountCode:"1120",bankAccountNumber:"2020147551101014",
     fileNames:["bank-nov-16.xls","bank-nov-29.xls"],
