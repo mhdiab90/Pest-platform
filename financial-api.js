@@ -507,7 +507,7 @@ export async function handleFinancialRequest(ctx){
  const buildFinancialReviewNotifications=async(documentId,title,description,createdAt)=>{
   const users=adminReadRoot?(await adminReadRoot("users"))||{}:{},updates={},pushNotifications=[];
   Object.entries(users).forEach(([recipientUid,user])=>{
-   if(!user||recipientUid===claims.sub||!["active","نشط","مفعل","enabled"].includes(String(user.status||"").toLowerCase())||!hasPermission(user,"financial_review","view")||!hasPermission(user,"financial_review","approve"))return;
+   if(!user||recipientUid===claims.sub||!["active","نشط","مفعل","enabled"].includes(String(user.status||"").toLowerCase())||!hasPermission(user,"financial_review","view")||(!hasPermission(user,"financial_review","approve")&&!hasPermission(user,"financial_review","edit")))return;
    const notificationId=uid("FIN-REV"),notification={id:notificationId,type:"financialReviewRequired",recipientUid,documentId,invoiceId:documentId,senderUid:claims.sub,senderName:txt(profile.fullName||profile.username||profile.email,120),title,description,createdAt,read:false};
    updates["cashCustodyNotifications/"+recipientUid+"/"+notificationId]=notification;
    pushNotifications.push({recipientUid,eventType:"financialReviewRequired",eventId:documentId,dispatchPrefix:"finance:review:"+documentId+":"+createdAt,content:{title,body:description}});
@@ -3959,7 +3959,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
      ["partnerCurrentAccountTransferHistory/"+correctionId+"/approvedBy"]:claims.sub
     }};
    }
-  if(doc.type==="journal"&&j&&doc.sourceType==="manual"&&!doc.openingBalance&&adminReadRoot){
+  if(doc.type==="journal"&&j&&(!doc.sourceType||doc.sourceType==="manual")&&!doc.openingBalance&&adminReadRoot){
     const projectCodes=new Map();
     (Array.isArray(doc.lines)?doc.lines:[]).forEach(line=>{
      const code=String(line&& (line.projectCode||line.costCenterId)||"").trim();
