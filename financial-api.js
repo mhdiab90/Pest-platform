@@ -476,18 +476,18 @@ function nestRtdbPatchObject(updates) {
 }
 
 async function persistFinancialReviewUpdates(financialUpdates,sourceRootUpdate,secondaryRootUpdate,adminPatch,adminPatchRoot,adminPatchRootAt) {
- const hasExternalUpdates=Boolean(sourceRootUpdate||secondaryRootUpdate);
- if(hasExternalUpdates&&adminPatchRoot){
+ const externalPatches=[sourceRootUpdate,secondaryRootUpdate].flatMap(patch=>Array.isArray(patch)?patch:[patch]).filter(Boolean);
+ if(externalPatches.length&&adminPatchRoot){
   const rootUpdates={};
   Object.entries(financialUpdates||{}).forEach(([path,value])=>{rootUpdates["financial/"+path]=value;});
-  [sourceRootUpdate,secondaryRootUpdate].filter(Boolean).forEach(patch=>{
+  externalPatches.forEach(patch=>{
    Object.entries(patch.value||{}).forEach(([path,value])=>{rootUpdates[patch.path+"/"+path]=value;});
   });
   await adminPatchRoot(rootUpdates);
   return;
  }
  await adminPatch(financialUpdates||{});
- for(const patch of [sourceRootUpdate,secondaryRootUpdate].filter(Boolean)){
+ for(const patch of externalPatches){
   if(!adminPatchRootAt)throw new Error("تعذر تحديث سجل المصدر الخارجي؛ راجع مسؤول النظام قبل اعتماد القيد.");
   await adminPatchRootAt(patch.path,nestRtdbPatchObject(patch.value));
  }
