@@ -504,6 +504,16 @@ export async function handleFinancialRequest(ctx){
   const updates={};(keys||[]).forEach(key=>{updates[key]=null;});
   if(Object.keys(updates).length)await adminPatchRootAt(path,updates);
  };
+ const buildFinancialReviewNotifications=async(documentId,title,description,createdAt)=>{
+  const users=adminReadRoot?(await adminReadRoot("users"))||{}:{},updates={},pushNotifications=[];
+  Object.entries(users).forEach(([recipientUid,user])=>{
+   if(!user||recipientUid===claims.sub||!["active","نشط","مفعل","enabled"].includes(String(user.status||"").toLowerCase())||!hasPermission(user,"financial_review","view")||!hasPermission(user,"financial_review","approve"))return;
+   const notificationId=uid("FIN-REV"),notification={id:notificationId,type:"financialReviewRequired",recipientUid,documentId,invoiceId:documentId,senderUid:claims.sub,senderName:txt(profile.fullName||profile.username||profile.email,120),title,description,createdAt,read:false};
+   updates["cashCustodyNotifications/"+recipientUid+"/"+notificationId]=notification;
+   pushNotifications.push({recipientUid,eventType:"financialReviewRequired",eventId:documentId,dispatchPrefix:"finance:review:"+documentId+":"+createdAt,content:{title,body:description}});
+  });
+  return {updates,pushNotifications};
+ };
  const readAnalyticPartyLedger=async(partyType,partyId)=>{
   const normalizedPartyId=txt(partyId,120);
   if(!normalizedPartyId)throw new Error("يجب تحديد كود العميل أو المورد لعرض كشف الحساب.");
@@ -651,8 +661,10 @@ export async function handleFinancialRequest(ctx){
    rootUpdates[eventPath+"/accountingJournalId"]=journalId;
   }
   if(!adminPatchRoot)throw new Error("خدمة حفظ قيد العهدة غير متاحة.");
+  const notificationBatch=await buildFinancialReviewNotifications(journalId,"حركة عهدة بانتظار المراجعة",employeeName+" — "+txt(transaction.description||movement,200)+" — "+amount.toFixed(2)+" EGP",now);
+  Object.assign(rootUpdates,notificationBatch.updates);
   await adminPatchRoot(rootUpdates);
-  return {success:true,id:journalId,status:"pending_review",errors:journal.errors,existing:Boolean(existingDraft)};
+  return {success:true,id:journalId,status:"pending_review",errors:journal.errors,existing:Boolean(existingDraft),pushNotifications:notificationBatch.pushNotifications};
  };
  if(!profile||!["active","نشط","مفعل","enabled"].includes(String(profile.status||"").toLowerCase()))throw new Error("This user account is not active.");
  if(request.method==="GET"){
@@ -1325,7 +1337,26 @@ export async function handleFinancialRequest(ctx){
   await adminPatchRoot(rootUpdates);
   return {success:true,status:"pending_review",journalId,journalNumber:journal.number,amount,destinationOwnerUid,destinationName};
  }
- if(action==="ocr"||action==="ocrText"){
+ if(action==="ocrProjectEvent"){
+   const projectCode=id(body.projectCode||""),project=adminReadRoot?await adminReadRoot("projects/"+projectCode):null;
+   if(!project)throw new Error("المشروع غير موجود أو لا يمكن الوصول إليه.");
+   if(!hasPermission(profile,"projects","add")&&!hasPermission(profile,"projects","edit"))throw new Error("ليس لديك صلاحية تحليل مستندات أحداث المشروع.");
+   if(!env.AI)throw new Error("Workers AI is not enabled.");
+   const image=String(body.image||"");
+   if(!/^data:image\/(png|jpeg|webp);base64,/i.test(image)||image.length>12*1024*1024)throw new Error("ارفع صورة JPG أو PNG أو WebP لا تتجاوز 9 MB.");
+   const prompt="Read this Egyptian business document for a project event. Return ONLY valid JSON with fields documentKind (invoice, cheque, receipt, transfer, other), direction (purchase, sales, incoming, outgoing, unknown), date YYYY-MM-DD, invoiceNumber, checkNumber, documentNumber, referenceNo, issuerName, issuerTaxNumber, recipientName, recipientTaxNumber, partyName, taxNumber, amount, netTotal, taxAmount, total, currency, bankName, chequeDueDate, chequeDrawer, chequePayee, description. Determine invoice direction using company Egyptian tax registration number "+COMPANY_TAX_REGISTRATION_NUMBER+": when company is recipient/buyer return direction=purchase and partyName/taxNumber for issuer/supplier; when company is issuer/seller return direction=sales and partyName/taxNumber for recipient/customer. For cheques determine incoming or outgoing only from explicit drawer/payee evidence; never guess. Extract only visible values; do not invent information. Preserve Arabic and English. A human must review every field.";
+   const out=await env.AI.run("@cf/meta/llama-4-scout-17b-16e-instruct",{messages:[{role:"user",content:[{type:"text",text:prompt},{type:"image_url",image_url:{url:image}}]}],max_tokens:1600,temperature:0.1});
+   const raw=String(out&&out.response||"").trim(),first=raw.indexOf("{"),last=raw.lastIndexOf("}");
+   if(first<0||last<=first)throw new Error("تعذر استخراج بيانات واضحة من المستند. أدخل البيانات يدويًا.");
+   let extracted;try{extracted=JSON.parse(raw.slice(first,last+1));}catch(_){throw new Error("نتيجة قراءة المستند غير مكتملة. أدخل البيانات يدويًا.");}
+   if(!extracted||typeof extracted!=="object"||Array.isArray(extracted))throw new Error("نتيجة قراءة المستند غير صالحة.");
+   ["issuerTaxNumber","recipientTaxNumber","taxNumber"].forEach(key=>{if(extracted[key])extracted[key]=normalizeTaxRegistrationNumber(extracted[key]);});
+   const issuerIsCompany=normalizeTaxRegistrationNumber(extracted.issuerTaxNumber)===COMPANY_TAX_REGISTRATION_NUMBER,recipientIsCompany=normalizeTaxRegistrationNumber(extracted.recipientTaxNumber)===COMPANY_TAX_REGISTRATION_NUMBER;
+   if(issuerIsCompany&&!recipientIsCompany){extracted.direction="sales";extracted.partyName=extracted.recipientName||extracted.partyName||"";extracted.taxNumber=extracted.recipientTaxNumber||extracted.taxNumber||"";}
+   else if(recipientIsCompany&&!issuerIsCompany){extracted.direction="purchase";extracted.partyName=extracted.issuerName||extracted.partyName||"";extracted.taxNumber=extracted.issuerTaxNumber||extracted.taxNumber||"";}
+   return {success:true,extracted,needsHumanReview:true,projectCode,model:"llama-4-scout-17b-16e-instruct"};
+  }
+  if(action==="ocr"||action==="ocrText"){
   requireFinanceArea("invoices","add");
   if(!env.AI)throw new Error("Workers AI is not enabled.");
   const textOnly=action==="ocrText",pageNumber=Math.max(1,Math.floor(Number(body.pageNumber)||1)),totalPages=Math.max(pageNumber,Math.floor(Number(body.totalPages)||pageNumber));
@@ -1639,7 +1670,7 @@ export async function handleFinancialRequest(ctx){
    purchase_order:"payable",supplier_commitment:"payable",supplier_invoice:"payable",
    customer_receivable:"receivable",customer_invoice:"receivable",payment_request:"receivable",retention_due:"receivable",
    supplier_payment:"cash_out",cash_payment:"cash_out",bank_transfer_out:"cash_out",cheque_issued:"cheque_outstanding",cheque_cleared_out:"cash_out",advance_paid:"cash_out",
-   customer_collection:"cash_in",cash_received:"cash_in",bank_transfer_in:"cash_in",cheque_received:"cheque_in_transit",cheque_cleared_in:"cash_in",advance_received:"cash_in"
+   customer_collection:"cash_in",customer_refund:"cash_out",supplier_refund:"cash_in",cash_received:"cash_in",bank_transfer_in:"cash_in",cheque_received:"cheque_in_transit",cheque_cleared_in:"cash_in",advance_received:"cash_in"
   };
   let effect=configuredEffects[actionCode]||"none";
   const requestedPaymentMethod=txt(submitted.paymentMethod||"",40);
@@ -1665,8 +1696,25 @@ export async function handleFinancialRequest(ctx){
   }
   const linkedCodes=partyType==="vendor"?(Array.isArray(project.vendorCodes)?project.vendorCodes:[]):partyType==="client"?(Array.isArray(project.clientCodes)?project.clientCodes:(project.clientCode?[project.clientCode]:[])):[];
   if(!partyCode&&linkedCodes.length===1)partyCode=id(linkedCodes[0]);
-  if(partyCode&&linkedCodes.length&&!linkedCodes.map(String).includes(String(partyCode)))throw new Error("الطرف المحدد غير مرتبط بهذا المشروع. أضف المورد أو العميل إلى بيانات المشروع أولًا.");
-  event.partyCode=partyCode;
+  if(partyCode&&(!linkedCodes.length||!linkedCodes.map(String).includes(String(partyCode))))throw new Error("الطرف المحدد غير مرتبط بهذا المشروع. أضف العميل أو المورد إلى بيانات المشروع أولًا، ثم أعد المحاولة.");
+   if(["supplier_invoice","customer_invoice"].includes(actionCode)&&(!partyCode||!partyType))throw new Error("يجب اختيار المورد أو العميل المرتبط بالمشروع قبل تسجيل الفاتورة.");
+   event.partyCode=partyCode;
+   event.invoiceNumber=txt(submitted.invoiceNumber||"",120);
+   event.checkNumber=txt(submitted.checkNumber||"",120);
+   event.documentNumber=txt(submitted.documentNumber||"",120);
+   event.sourceDocumentId=txt(submitted.sourceDocumentId||"",120);
+   if(!previous){
+    const referenceKey=txt(event.invoiceNumber||event.checkNumber||event.documentNumber||event.referenceNo||"",120).trim().toLowerCase();
+    if(referenceKey){
+     const duplicateEvent=Object.entries(projectEvents).find(([key,row])=>row&&String(key)!==String(eventId)&&row.status!=="cancelled"&&String(row.actionCode||row.type||"")===actionCode&&String(row.partyType||"")===partyType&&String(row.partyCode||"")===partyCode&&String(row.invoiceNumber||row.checkNumber||row.documentNumber||row.referenceNo||"").trim().toLowerCase()===referenceKey);
+     if(duplicateEvent)throw new Error("هذا المستند أو الحدث مسجل بالفعل في المشروع برقم "+String(duplicateEvent[1].id||duplicateEvent[0])+". افتح الحدث السابق بدل إنشاء حدث جديد.");
+     if(["supplier_invoice","customer_invoice"].includes(actionCode)&&partyCode){
+      const invoiceType=partyType==="vendor"?"purchase":"sales",fingerprint=await sha([invoiceType,partyCode,referenceKey,dateValue,amount.toFixed(2)].join("|").toLowerCase());
+      const registered=await adminRead("documentFingerprints/"+fingerprint);
+      if(registered&&registered.documentId)throw new Error("الفاتورة مسجلة بالفعل في النظام المالي بالمستند "+String(registered.documentId)+". اربط الحدث بالفاتورة المسجلة بدل تكرارها.");
+     }
+    }
+   }
   if(partyCode&&partyType){
    const party=adminReadRoot?await adminReadRoot((partyType==="vendor"?"vendors/":"clients/")+id(partyCode)):null;
    if(!party)throw new Error("العميل أو المورد المحدد غير موجود في البيانات الموحدة.");
@@ -1773,8 +1821,13 @@ export async function handleFinancialRequest(ctx){
   const lifecycleStatus={purchase_request:"طلب شراء",supplier_confirmation:"تأكيد المورد",goods_received:"استلام بضاعة",customer_delivery:"توريد للعميل",project_completed:"مكتمل",project_closed:"مغلق"};
   if(lifecycleStatus[actionCode])rootUpdates["projects/"+projectCode+"/status"]=lifecycleStatus[actionCode];
   if(!adminPatchRoot)throw new Error("خدمة الحفظ الموحد لأحداث المشروع والقيود المالية غير متاحة.");
+  let pushNotifications=[];
+  if(effect!=="none"&&journalId){
+   const batch=await buildFinancialReviewNotifications(journalId,"حدث مشروع بانتظار المراجعة",event.actionName+" — "+txt(event.partyName||partyCode||"",180)+" — "+amount.toFixed(2)+" "+currency,now);
+   Object.assign(rootUpdates,batch.updates);pushNotifications=batch.pushNotifications;
+  }
   await adminPatchRoot(rootUpdates);
-  return {success:true,id:eventId,event,accountingStatus:event.accountingStatus,accountingImpact:event.accountingImpact,journalId,errors:journalErrors};
+  return {success:true,id:eventId,event,accountingStatus:event.accountingStatus,accountingImpact:event.accountingImpact,journalId,errors:journalErrors,pushNotifications};
  }
  if(action==="updateReviewJournal"){
   requireFinanceArea("review","edit");
@@ -2085,7 +2138,31 @@ export async function handleFinancialRequest(ctx){
    const result=await submitCashCustodyJournalRecord(body.ownerUid||claims.sub,body.transactionId);
    return result;
   }
-  if(action==="syncCashCustodyJournals"){
+  if(action==="reverseCashCustodyTransaction"){
+    requirePermission(profile,"cashCustody","add");
+    const ownerUid=id(body.ownerUid||claims.sub),transactionId=id(body.transactionId||"");
+    if(!transactionId)throw new Error("حدد حركة العهدة المطلوب عكسها.");
+    if(ownerUid!==claims.sub&&!hasPermission(profile,"cashCustody","viewOthers"))throw new Error("ليس لديك صلاحية عكس عهدة مستخدم آخر.");
+    const original=adminReadRoot?await adminReadRoot("cashCustodies/"+ownerUid+"/transactions/"+transactionId):null;
+    if(!original||original.ownerUid!==ownerUid)throw new Error("حركة العهدة الأصلية غير موجودة.");
+    if(original.pairRole==="counterparty")throw new Error("اعكس الحركة الأصلية من دفتر صاحب الحركة، وليس من السجل المقابل.");
+    if(original.reversalTransactionId)throw new Error("تم تسجيل حدث عكسي لهذه الحركة بالفعل.");
+    if(["cancelled","rejected"].includes(String(original.status||"")))throw new Error("لا يمكن عكس حركة ملغاة أو مرفوضة.");
+    const reverseTypes={receipt:"return",topup:"return",expense:"refund",return:"receipt",refund:"expense",adjustment_in:"adjustment_out",adjustment_out:"adjustment_in"},reverseType=reverseTypes[String(original.type||"")];
+    if(!reverseType)throw new Error("هذا النوع من حركات العهدة لا يدعم العكس التلقائي. اطلب من المحاسب إنشاء قيد تسوية معتمد.");
+    const reversalId=uid("CUST-REV"),reverseNow=Date.now(),description="عكس حركة العهدة "+transactionId+" — "+txt(original.description||original.type,220);
+    const reversal={id:reversalId,ownerUid,type:reverseType,amount:num(original.amount),currency:String(original.currency||"EGP").toUpperCase(),date:date(body.date||new Date(reverseNow).toISOString().slice(0,10)),counterparty:txt(original.counterparty||"",180),counterpartyType:txt(original.counterpartyType||"",20),counterpartyUid:original.counterpartyUid||null,counterpartyCode:original.counterpartyCode||null,counterpartyName:txt(original.counterpartyName||"",180),projectCode:txt(original.projectCode||"",120),reference:"REV-"+txt(original.reference||transactionId,100),description,status:"pending",createdBy:claims.sub,createdByName:txt(profile.fullName||profile.username||profile.email,120),createdAt:reverseNow,reversalOf:transactionId,financialReviewStatus:"pending_review",bookScope:original.bookScope||"personal"};
+    if(!adminPatchRoot)throw new Error("خدمة إنشاء الحدث العكسي للعهدة غير متاحة.");
+    await adminPatchRoot({
+     ["cashCustodies/"+ownerUid+"/transactions/"+reversalId]:reversal,
+     ["cashCustodies/"+ownerUid+"/transactions/"+transactionId+"/reversalTransactionId"]:reversalId,
+     ["cashCustodies/"+ownerUid+"/transactions/"+transactionId+"/reversalRequestedAt"]:reverseNow,
+     ["cashCustodies/"+ownerUid+"/transactions/"+transactionId+"/reversalRequestedBy"]:claims.sub
+    });
+    const result=await submitCashCustodyJournalRecord(ownerUid,reversalId);
+    return {success:true,reversalId,originalId:transactionId,status:result.status||"pending_review",journalId:result.id||"",pushNotifications:result.pushNotifications||[]};
+   }
+   if(action==="syncCashCustodyJournals"){
    requirePermission(profile,"cashCustody","view");
    const ownerUid=id(body.ownerUid||claims.sub);
    if(ownerUid!==claims.sub&&!hasPermission(profile,"cashCustody","viewOthers"))throw new Error("ليس لديك صلاحية مزامنة عهدة مستخدم آخر.");
