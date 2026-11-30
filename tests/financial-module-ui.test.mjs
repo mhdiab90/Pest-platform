@@ -805,7 +805,7 @@ test("refundable third-party deposits have a separate analytic registry, picker,
   assert.match(source, /value:"securityDepositParty",label:"تأمينات مستردة لدى الغير"/);
   assert.match(source, /securityDepositParty:"كشف حساب تأمينات مستردة لدى الغير"/);
   assert.match(source, /securityDepositParties:\{\}/);
-  assert.match(indexHtml, /20261129-party-statements-global-search-v31/);
+  assert.match(indexHtml, /20261130-statement-journal-drilldown-rtdb-atomic-v32/);
 });
 
 test("refundable deposit quick coding works in journal entry, review editing, and legacy archive correction", () => {
@@ -918,7 +918,7 @@ test("journal register filters entries by account code or account name across al
   assert.ok(journal.includes("setJournalAccountSearch('')"));
   assert.ok(journal.includes("accountFilteredJournalRows.length"));
   assert.ok(journal.includes("accountFilteredJournalRows.map"));
-  assert.ok(indexHtml.includes("20261129-party-statements-global-search-v31"));
+  assert.ok(indexHtml.includes("20261130-statement-journal-drilldown-rtdb-atomic-v32"));
 });
 
 test("financial attachment manager uses the financial API to unlink invoice metadata", () => {
@@ -992,7 +992,7 @@ test("comprehensive journal search includes hidden line-level account, party and
   assert.match(source, /journalPartyByCode\.get\(partyId\)/);
   assert.match(source, /journalCenterByCode\.get\(centerCode\)/);
   assert.match(source, /'data-search':journalRecordSearchText\(x\)/);
-  assert.match(indexHtml, /20261129-party-statements-global-search-v31/);
+  assert.match(indexHtml, /20261130-statement-journal-drilldown-rtdb-atomic-v32/);
 });
 
 

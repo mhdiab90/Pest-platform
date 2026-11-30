@@ -175,7 +175,7 @@ test("financial workflow: bootstrap, double-entry review, invoice stock costing 
     reference:"TEST-JRN-1",
     lines:[
       {accountCode:"6100",debit:100,credit:0,description:"Expense"},
-      {accountCode:"1110",debit:0,credit:100,description:"Cash"}
+      {accountCode:"TEST-PARTNER-CASH",debit:0,credit:100,description:"Cash"}
     ]
   });
   assert.equal(journalDraft.status,"pending_review");
@@ -185,7 +185,7 @@ test("financial workflow: bootstrap, double-entry review, invoice stock costing 
   });
   assert.equal(journalApproved.status,"posted");
   assert.equal(read("journals/"+journalDraft.id).status,"posted");
-  assert.equal(read("ledger/6100/2026-11/"+journalDraft.id+"_1").debit,100);
+  assert.equal(read("ledger/TEST-PARTNER-EXP/2026-11/"+journalDraft.id+"_1").debit,100);
 
   const unbalanced = await invoke("POST","",{
     action:"submitJournal",
@@ -193,7 +193,7 @@ test("financial workflow: bootstrap, double-entry review, invoice stock costing 
     description:"Unbalanced test",
     lines:[
       {accountCode:"6100",debit:50,credit:0},
-      {accountCode:"1110",debit:0,credit:20}
+      {accountCode:"TEST-PARTNER-CASH",debit:0,credit:20}
     ]
   });
   assert.equal(unbalanced.status,"needs_correction");
@@ -716,7 +716,7 @@ test("manual journal analytical party follows the selected control account and e
     action:"submitJournal",date:"2026-11-20",description:"Employee custody analytic journal",
     lines:[
       {accountCode:"1220",debit:500,credit:0,partyId:employeeUid,description:"Employee custody"},
-      {accountCode:"1110",debit:0,credit:500,description:"Cash"}
+      {accountCode:"TEST-PARTNER-CASH",debit:0,credit:500,description:"Cash"}
     ]
   });
   assert.equal(draft.status,"pending_review");
@@ -728,7 +728,7 @@ test("manual journal analytical party follows the selected control account and e
     journal:{description:"Employee custody analytic journal — corrected"},
     lines:[
       {accountCode:"1220",debit:500,credit:0,partyId:employeeUid,partyType:"customer",description:"Employee custody"},
-      {accountCode:"1110",debit:0,credit:500,description:"Cash"}
+      {accountCode:"TEST-PARTNER-CASH",debit:0,credit:500,description:"Cash"}
     ]
   });
   assert.deepEqual(updated.errors,[]);
@@ -744,7 +744,7 @@ test("manual journal analytical party follows the selected control account and e
     action:"submitJournal",date:"2026-11-20",description:"Missing employee analytic party",
     lines:[
       {accountCode:"1220",debit:25,credit:0,description:"Missing employee"},
-      {accountCode:"1110",debit:0,credit:25,description:"Cash"}
+      {accountCode:"TEST-PARTNER-CASH",debit:0,credit:25,description:"Cash"}
     ]
   });
   assert.equal(missing.status,"needs_correction");
@@ -759,7 +759,7 @@ test("manual journal header retains check, invoice and document numbers through 
     documentNumber:"DOC-2026-003",
     lines:[
       {accountCode:"6100",debit:90,credit:0,description:"Expense"},
-      {accountCode:"1110",debit:0,credit:90,description:"Cash"}
+      {accountCode:"TEST-PARTNER-CASH",debit:0,credit:90,description:"Cash"}
     ]
   });
   assert.equal(submitted.status,"pending_review");
@@ -778,9 +778,9 @@ test("manual journal header retains check, invoice and document numbers through 
   assert.equal(posted.checkNumber,"CHK-UPDATED-01");
   assert.equal(posted.invoiceNumber,"INV-UPDATED-02");
   assert.equal(posted.documentNumber,"DOC-UPDATED-03");
-  assert.equal(read("ledger/6100/2026-11/"+submitted.id+"_1").checkNumber,"CHK-UPDATED-01");
-  assert.equal(read("ledger/6100/2026-11/"+submitted.id+"_1").invoiceNumber,"INV-UPDATED-02");
-  assert.equal(read("ledger/6100/2026-11/"+submitted.id+"_1").documentNumber,"DOC-UPDATED-03");
+  assert.equal(read("ledger/TEST-PARTNER-EXP/2026-11/"+submitted.id+"_1").checkNumber,"CHK-UPDATED-01");
+  assert.equal(read("ledger/TEST-PARTNER-EXP/2026-11/"+submitted.id+"_1").invoiceNumber,"INV-UPDATED-02");
+  assert.equal(read("ledger/TEST-PARTNER-EXP/2026-11/"+submitted.id+"_1").documentNumber,"DOC-UPDATED-03");
 });
 
 test("manual journal receives a unique number and carries it through posting indexes", async () => {
@@ -793,7 +793,7 @@ test("manual journal receives a unique number and carries it through posting ind
     currency:"EGP",
     lines:[
       {accountCode:"6100",debit:75,credit:0,description:"Expense test"},
-      {accountCode:"1110",debit:0,credit:75,description:"Cash test"}
+      {accountCode:"TEST-PARTNER-CASH",debit:0,credit:75,description:"Cash test"}
     ]
   });
   assert.equal(submitted.status,"pending_review");
@@ -805,8 +805,8 @@ test("manual journal receives a unique number and carries it through posting ind
   assert.equal(journal.number,draft.number);
   assert.equal(read("periods/2026-11/entries/"+submitted.id).number,draft.number);
   assert.equal(read("documents/"+submitted.id).journalNumber,draft.number);
-  assert.equal(read("ledger/6100/2026-11/"+submitted.id+"_1").journalNumber,draft.number);
-  assert.equal(read("ledger/1110/2026-11/"+submitted.id+"_2").journalNumber,draft.number);
+  assert.equal(read("ledger/TEST-PARTNER-EXP/2026-11/"+submitted.id+"_1").journalNumber,draft.number);
+  assert.equal(read("ledger/TEST-PARTNER-CASH/2026-11/"+submitted.id+"_2").journalNumber,draft.number);
 });
 
 test("journal list repairs legacy posted journals without numbers across report indexes", async () => {
@@ -816,7 +816,7 @@ test("journal list repairs legacy posted journals without numbers across report 
     id:journalId,type:"journal",date:"2026-11-07",description:"Legacy journal",status:"posted",
     lines:[
       {accountCode:"6100",debit:42,credit:0,description:"Legacy expense"},
-      {accountCode:"1110",debit:0,credit:42,description:"Legacy cash"}
+      {accountCode:"TEST-PARTNER-CASH",debit:0,credit:42,description:"Legacy cash"}
     ]
   };
   write("journals/"+journalId,journal);
@@ -825,16 +825,16 @@ test("journal list repairs legacy posted journals without numbers across report 
   write("documents/"+pendingId,{id:pendingId,type:"journal",date:"2026-11-18",status:"pending_review"});
   write("reviewQueue/"+pendingId,{id:pendingId,type:"journal",status:"pending_review"});
   write("periods/2026-11/entries/"+journalId,journal);
-  write("ledger/6100/2026-11/"+journalId+"_1",{journalId,accountCode:"6100",debit:42,credit:0});
-  write("ledger/1110/2026-11/"+journalId+"_2",{journalId,accountCode:"1110",debit:0,credit:42});
+  write("ledger/TEST-PARTNER-EXP/2026-11/"+journalId+"_1",{journalId,accountCode:"6100",debit:42,credit:0});
+  write("ledger/TEST-PARTNER-CASH/2026-11/"+journalId+"_2",{journalId,accountCode:"TEST-PARTNER-CASH",debit:0,credit:42});
   const result=await invoke("GET","?resource=journals");
   const number=result.items[journalId].number;
   assert.match(number,/^JE-202611-[A-Z0-9]{32}$/);
   assert.equal(read("journals/"+journalId+"/number"),number);
   assert.equal(read("documents/"+journalId+"/number"),number);
   assert.equal(read("periods/2026-11/entries/"+journalId+"/number"),number);
-  assert.equal(read("ledger/6100/2026-11/"+journalId+"_1/journalNumber"),number);
-  assert.equal(read("ledger/1110/2026-11/"+journalId+"_2/journalNumber"),number);
+  assert.equal(read("ledger/TEST-PARTNER-EXP/2026-11/"+journalId+"_1/journalNumber"),number);
+  assert.equal(read("ledger/TEST-PARTNER-CASH/2026-11/"+journalId+"_2/journalNumber"),number);
   assert.match(read("documents/"+pendingId+"/number"),/^JE-202611-[A-Z0-9]{32}$/);
   assert.equal(read("reviewQueue/"+pendingId+"/number"),read("documents/"+pendingId+"/number"));
 });
@@ -846,7 +846,7 @@ test("review inbox backfills journal numbers and reconstructs amount and details
     id:journalId,type:"journal",date:"2026-11-19",status:"pending_review",
     description:"شراء خامات تشغيل للخط الأول",reference:"INV-RAW-104",projectCode:"PRJ-01",
     currency:"EGP",createdByName:"محاسب التكاليف",
-    lines:[{accountCode:"6100",debit:1250.75,credit:0},{accountCode:"1110",debit:0,credit:1250.75}]
+    lines:[{accountCode:"TEST-PARTNER-EXP",debit:1250.75,credit:0},{accountCode:"TEST-PARTNER-CASH",debit:0,credit:1250.75}]
   });
   write("reviewQueue/"+journalId,{id:journalId,type:"journal",date:"2026-11-19",status:"pending_review",title:journalId,total:0});
   const result=await invoke("GET","?resource=review");
@@ -869,7 +869,7 @@ test("period report returns selected-period activity and cumulative balances sep
   write("periods/2026-10/entries/opening",{id:"OPENING",date:"2026-10-01",status:"posted",lines:[{accountCode:"1110",debit:1000,credit:0}]});
   write("periods/2026-11/entries/november",{id:"NOV",date:"2026-11-10",status:"posted",lines:[{accountCode:"6100",debit:100,credit:0}]});
   write("journals/NOV",{id:"NOV",date:"2026-11-10",status:"posted",lines:[{accountCode:"6100",debit:100,credit:0}]});
-  write("ledger/6100/2026-11/NOV_1",{journalId:"NOV",accountCode:"6100",debit:100,credit:0});
+  write("ledger/TEST-PARTNER-EXP/2026-11/NOV_1",{journalId:"NOV",accountCode:"6100",debit:100,credit:0});
   write("periods/2026-12/entries/december",{id:"DEC",date:"2026-12-10",status:"posted",lines:[{accountCode:"1110",debit:200,credit:0}]});
   const report=await invoke("GET","?resource=periods&from=2026-11&to=2026-12");
   assert.deepEqual(report.months,["2026-11","2026-12"]);
@@ -881,14 +881,14 @@ test("period report returns selected-period activity and cumulative balances sep
   assert.match(report.entries["2026-11"].november.number,/^JE-202611-[A-Z0-9]{32}$/);
   assert.equal(read("periods/2026-11/entries/NOV/number"),report.entries["2026-11"].november.number,"legacy period aliases are migrated to the canonical journal ID");
   assert.equal(read("journals/NOV/number"),report.entries["2026-11"].november.number);
-  assert.equal(read("ledger/6100/2026-11/NOV_1/journalNumber"),report.entries["2026-11"].november.number);
+  assert.equal(read("ledger/TEST-PARTNER-EXP/2026-11/NOV_1/journalNumber"),report.entries["2026-11"].november.number);
 });
 
 test("foreign-currency posting is blocked until exchange rates and revaluation exist", async () => {
   await assert.rejects(
     invoke("POST","",{
       action:"submitJournal",date:"2026-11-18",description:"USD manual journal",currency:"USD",
-      lines:[{accountCode:"6100",debit:100,credit:0},{accountCode:"1110",debit:0,credit:100}]
+      lines:[{accountCode:"6100",debit:100,credit:0},{accountCode:"TEST-PARTNER-CASH",debit:0,credit:100}]
     }),
     /عملات/
   );
@@ -1263,15 +1263,15 @@ test("posted manual journal edits create reviewed revisions and preserve the ori
   await invoke("GET","?resource=bootstrap");
   const draft=await invoke("POST","",{
     action:"submitJournal",date:"2026-11-19",description:"Permission journal test",reference:"PERM-JRN-01",
-    lines:[{accountCode:"6100",debit:100,credit:0,description:"Before edit"},{accountCode:"1110",debit:0,credit:100,description:"Cash"}]
+    lines:[{accountCode:"6100",debit:100,credit:0,description:"Before edit"},{accountCode:"TEST-PARTNER-CASH",debit:0,credit:100,description:"Cash"}]
   });
   assert.equal(draft.status,"pending_review");
   const approved=await invoke("POST","",{action:"review",id:draft.id,decision:"approve",reason:"test approval"});
   assert.equal(approved.status,"posted");
-  assert.equal(read("ledger/6100/2026-11/"+draft.id+"_1").debit,100);
+  assert.equal(read("ledger/TEST-PARTNER-EXP/2026-11/"+draft.id+"_1").debit,100);
   await assert.rejects(
     invoke("POST","",{action:"submitJournal",id:draft.id,date:"2026-11-19",description:"Silent direct edit must be blocked",reference:"PERM-JRN-01",
-      lines:[{accountCode:"6200",debit:125,credit:0,description:"After edit"},{accountCode:"1110",debit:0,credit:125,description:"Cash"}]}),
+      lines:[{accountCode:"6200",debit:125,credit:0,description:"After edit"},{accountCode:"TEST-PARTNER-CASH",debit:0,credit:125,description:"Cash"}]}),
     /القيد مرحّل/
   );
 
@@ -1291,14 +1291,14 @@ test("posted manual journal edits create reviewed revisions and preserve the ori
   assert.equal(read("documents/"+revision.id+"/status"),"pending_review");
   assert.equal(read("journals/"+draft.id+"/pendingRevisionId"),revision.id);
   assert.equal(read("journals/"+draft.id+"/status"),"posted","the posted original remains posted while its revision is in review");
-  assert.equal(read("ledger/6100/2026-11/"+draft.id+"_1").debit,100,"the original ledger entry is preserved before approval");
+  assert.equal(read("ledger/TEST-PARTNER-EXP/2026-11/"+draft.id+"_1").debit,100,"the original ledger entry is preserved before approval");
   assert.equal(read("ledger/6200/2026-11/"+revision.id+"_3"),null,"the edited account has no ledger effect before approval");
 
   const edited=await invoke("POST","",{action:"updateReviewJournal",id:revision.id,
     journal:{date:"2026-11-21",description:"Permission journal test — amended",reference:"PERM-JRN-01",revisionNotes:"تم تصحيح الحساب والقيمة بناءً على المراجعة."},
     lines:[
       {accountCode:"6200",debit:125,credit:0,description:"After edit"},
-      {accountCode:"1110",debit:0,credit:125,description:"Cash"}
+      {accountCode:"TEST-PARTNER-CASH",debit:0,credit:125,description:"Cash"}
     ]
   });
   assert.equal(edited.status,"pending_review");
@@ -1314,10 +1314,10 @@ test("posted manual journal edits create reviewed revisions and preserve the ori
   assert.equal(read("journals/"+draft.id).status,"posted","the original journal is preserved as posted history");
   assert.equal(read("journals/"+draft.id+"/pendingRevisionId"),null);
   assert.equal(read("journals/"+draft.id+"/revisedByJournalId"),revision.id);
-  assert.equal(read("ledger/6100/2026-11/"+draft.id+"_1").debit,100,"the original ledger row remains intact");
-  assert.equal(read("ledger/6100/2026-11/"+revision.id+"_1").credit,100,"the revision posts an exact reversal of the original expense");
+  assert.equal(read("ledger/TEST-PARTNER-EXP/2026-11/"+draft.id+"_1").debit,100,"the original ledger row remains intact");
+  assert.equal(read("ledger/TEST-PARTNER-EXP/2026-11/"+revision.id+"_1").credit,100,"the revision posts an exact reversal of the original expense");
   assert.equal(read("ledger/6200/2026-11/"+revision.id+"_3").debit,125,"the replacement expense is posted only after approval");
-  assert.equal(read("ledger/1110/2026-11/"+revision.id+"_4").credit,125,"the replacement cash amount is posted with the revised journal");
+  assert.equal(read("ledger/TEST-PARTNER-CASH/2026-11/"+revision.id+"_4").credit,125,"the replacement cash amount is posted with the revised journal");
   await assert.rejects(
     invoke("POST","",{action:"createJournalRevision",id:draft.id,mode:"edit"}),
     /سبق عكسه أو تعديله/
@@ -1325,7 +1325,7 @@ test("posted manual journal edits create reviewed revisions and preserve the ori
 
   const returnDraft=await invoke("POST","",{
     action:"submitJournal",date:"2026-11-20",description:"Journal to return to review",reference:"PERM-JRN-RETURN-01",
-    lines:[{accountCode:"6100",debit:50,credit:0,description:"Expense"},{accountCode:"1110",debit:0,credit:50,description:"Cash"}]
+    lines:[{accountCode:"6100",debit:50,credit:0,description:"Expense"},{accountCode:"TEST-PARTNER-CASH",debit:0,credit:50,description:"Cash"}]
   });
   await invoke("POST","",{action:"review",id:returnDraft.id,decision:"approve",reason:"Approve for return test"});
   const returned=await invoke("POST","",{action:"createJournalRevision",id:returnDraft.id,mode:"return"});
@@ -1339,7 +1339,7 @@ test("posted manual journal edits create reviewed revisions and preserve the ori
 
   const deleteDraft=await invoke("POST","",{
     action:"submitJournal",date:"2026-11-20",description:"Journal to delete",reference:"PERM-JRN-DELETE-01",
-    lines:[{accountCode:"6100",debit:20,credit:0,description:"Expense"},{accountCode:"1110",debit:0,credit:20,description:"Cash"}]
+    lines:[{accountCode:"6100",debit:20,credit:0,description:"Expense"},{accountCode:"TEST-PARTNER-CASH",debit:0,credit:20,description:"Cash"}]
   });
   await invoke("POST","",{action:"review",id:deleteDraft.id,decision:"approve",reason:"Approve deletion test"});
   const deleteCalls=[];
@@ -1357,8 +1357,8 @@ test("posted manual journal edits create reviewed revisions and preserve the ori
   assert.equal(read("journals/"+deleteDraft.id),null);
   assert.equal(read("documents/"+deleteDraft.id),null);
   assert.equal(read("periods/2026-11/entries/"+deleteDraft.id),null);
-  assert.equal(read("ledger/6100/2026-11/"+deleteDraft.id+"_1"),null);
-  assert.equal(read("ledger/1110/2026-11/"+deleteDraft.id+"_2"),null);
+  assert.equal(read("ledger/TEST-PARTNER-EXP/2026-11/"+deleteDraft.id+"_1"),null);
+  assert.equal(read("ledger/TEST-PARTNER-CASH/2026-11/"+deleteDraft.id+"_2"),null);
 });
 
 test("invoice drafts can be deleted and review invoices can be safely cancelled", async () => {
@@ -1434,12 +1434,12 @@ test("reviewers can edit project-event journals before posting", async () => {
   const journalId="PRJ-JRN-REVIEW-EDIT-01";
   const journal={id:journalId,type:"journal",sourceType:"projectEvent",sourceId:projectCode+"--EVT-01",projectCode,
     date:"2026-11-19",description:"Project event draft",reference:"EVT-01",currency:"EGP",status:"pending_review",
-    lines:[{accountCode:"6100",debit:100,credit:0,description:"Initial",costCenterId:projectCode,projectCode},{accountCode:"1110",debit:0,credit:100,description:"Cash",costCenterId:projectCode,projectCode}]};
+    lines:[{accountCode:"6100",debit:100,credit:0,description:"Initial",costCenterId:projectCode,projectCode},{accountCode:"TEST-PARTNER-CASH",debit:0,credit:100,description:"Cash",costCenterId:projectCode,projectCode}]};
   write("documents/"+journalId,journal);
   write("reviewQueue/"+journalId,{id:journalId,documentId:journalId,type:"journal",status:"pending_review"});
   const result=await invoke("POST","",{action:"updateReviewJournal",id:journalId,
     journal:{date:"2026-11-19",description:"Corrected project event",reference:"EVT-EDIT"},
-    lines:[{accountCode:"6200",debit:125,credit:0,description:"Corrected expense",costCenterId:projectCode,projectCode},{accountCode:"1110",debit:0,credit:125,description:"Cash",costCenterId:projectCode,projectCode}]});
+    lines:[{accountCode:"6200",debit:125,credit:0,description:"Corrected expense",costCenterId:projectCode,projectCode},{accountCode:"TEST-PARTNER-CASH",debit:0,credit:125,description:"Cash",costCenterId:projectCode,projectCode}]});
   assert.equal(result.status,"pending_review");
   assert.deepEqual(result.errors,[]);
   assert.equal(read("documents/"+journalId+"/description"),"Corrected project event");
@@ -1457,7 +1457,7 @@ test("reviewers can edit transfer journals and add extra accounting lines before
     date:"2026-11-19",description:"Custody transfer draft",reference:"TRANSFER-EDIT-01",currency:"EGP",status:"pending_review",
     lines:[
       {accountCode:"1220",debit:100,credit:0,description:"Custody",partyType:"employeeCustody",partyId:"owner-1"},
-      {accountCode:"1110",debit:0,credit:100,description:"Cash"}
+      {accountCode:"TEST-PARTNER-CASH",debit:0,credit:100,description:"Cash"}
     ]
   });
   write("reviewQueue/"+journalId,{id:journalId,documentId:journalId,type:"journal",status:"pending_review"});
@@ -1465,7 +1465,7 @@ test("reviewers can edit transfer journals and add extra accounting lines before
     journal:{date:"2026-11-19",description:"Corrected custody transfer",reference:"TRANSFER-EDIT-02"},
     lines:[
       {accountCode:"1220",debit:125,credit:0,description:"Custody adjustment"},
-      {accountCode:"1110",debit:0,credit:100,description:"Cash"},
+      {accountCode:"TEST-PARTNER-CASH",debit:0,credit:100,description:"Cash"},
       {accountCode:"6100",debit:0,credit:25,description:"Additional credit line"}
     ]});
   assert.equal(result.status,"pending_review");
@@ -1480,7 +1480,7 @@ test("reviewers can edit transfer journals and add extra accounting lines before
   const unbalanced=await invoke("POST","",{action:"updateReviewJournal",id:journalId,
     lines:[
       {accountCode:"1220",debit:125,credit:0,description:"Custody adjustment",partyType:"employeeCustody",partyId:"owner-1"},
-      {accountCode:"1110",debit:0,credit:100,description:"Cash"},
+      {accountCode:"TEST-PARTNER-CASH",debit:0,credit:100,description:"Cash"},
       {accountCode:"6100",debit:0,credit:20,description:"Additional credit line"}
     ]});
   assert.equal(unbalanced.status,"pending_review");
@@ -1491,19 +1491,19 @@ test("reviewers can edit transfer journals and add extra accounting lines before
 test("daily journals can be reversed through review and unposted entries can be cancelled", async () => {
   await invoke("GET","?resource=bootstrap");
   const postedDraft=await invoke("POST","",{action:"submitJournal",date:"2026-11-19",description:"Original journal to reverse",reference:"REV-ORIGINAL-01",
-    lines:[{accountCode:"6100",debit:300,credit:0,description:"Expense"},{accountCode:"1110",debit:0,credit:300,description:"Cash"}]});
+    lines:[{accountCode:"6100",debit:300,credit:0,description:"Expense"},{accountCode:"TEST-PARTNER-CASH",debit:0,credit:300,description:"Cash"}]});
   const posted=await invoke("POST","",{action:"review",id:postedDraft.id,decision:"approve",reason:"Approve original"});
   assert.equal(posted.status,"posted");
   const reversal=await invoke("POST","",{action:"reverseJournal",id:postedDraft.id});
   assert.equal(reversal.status,"pending_review");
   assert.equal(read("documents/"+reversal.id+"/lines/0/debit"),0);
   assert.equal(read("documents/"+reversal.id+"/lines/0/credit"),300);
-  assert.equal(read("ledger/6100/2026-11/"+reversal.id+"_1"),null,"the reversal has no ledger effect before review");
+  assert.equal(read("ledger/TEST-PARTNER-EXP/2026-11/"+reversal.id+"_1"),null,"the reversal has no ledger effect before review");
   const reversed=await invoke("POST","",{action:"review",id:reversal.id,decision:"approve",reason:"Approve reversal"});
   assert.equal(reversed.status,"posted");
   assert.equal(read("journals/"+postedDraft.id+"/reversedByJournalId"),reversal.id);
-  assert.equal(read("ledger/6100/2026-11/"+postedDraft.id+"_1").debit,300);
-  assert.equal(read("ledger/6100/2026-11/"+reversal.id+"_1").credit,300);
+  assert.equal(read("ledger/TEST-PARTNER-EXP/2026-11/"+postedDraft.id+"_1").debit,300);
+  assert.equal(read("ledger/TEST-PARTNER-EXP/2026-11/"+reversal.id+"_1").credit,300);
   write("journals/"+postedDraft.id+"/reversedByJournalId",null);
   write("documents/"+postedDraft.id+"/reversedByJournalId",null);
   const removedFamily=await invoke("POST","",{action:"deleteJournal",id:postedDraft.id,reason:"Clean financial initialization"});
@@ -1511,11 +1511,11 @@ test("daily journals can be reversed through review and unposted entries can be 
   assert.equal(removedFamily.deletedIds.length,2,"original and approved reversal are both removed");
   assert.equal(read("journals/"+postedDraft.id),null);
   assert.equal(read("journals/"+reversal.id),null);
-  assert.equal(read("ledger/6100/2026-11/"+postedDraft.id+"_1"),null);
-  assert.equal(read("ledger/6100/2026-11/"+reversal.id+"_1"),null);
+  assert.equal(read("ledger/TEST-PARTNER-EXP/2026-11/"+postedDraft.id+"_1"),null);
+  assert.equal(read("ledger/TEST-PARTNER-EXP/2026-11/"+reversal.id+"_1"),null);
 
   const draft=await invoke("POST","",{action:"submitJournal",date:"2026-11-19",description:"Journal to cancel",reference:"REV-CANCEL-01",
-    lines:[{accountCode:"6100",debit:50,credit:0,description:"Expense"},{accountCode:"1110",debit:0,credit:50,description:"Cash"}]});
+    lines:[{accountCode:"6100",debit:50,credit:0,description:"Expense"},{accountCode:"TEST-PARTNER-CASH",debit:0,credit:50,description:"Cash"}]});
   assert.equal(draft.status,"pending_review");
   const cancelled=await invoke("POST","",{action:"cancelJournal",id:draft.id,reason:"Entered in error"});
   assert.equal(cancelled.status,"cancelled");
@@ -1526,7 +1526,7 @@ test("daily journals can be reversed through review and unposted entries can be 
 test("unposting a manual journal returns its full posted reversal family to review and removes all ledger impacts", async () => {
   await invoke("GET","?resource=bootstrap");
   const originalId="UNPOST-MANUAL-ORIGINAL-01",reversalId="UNPOST-MANUAL-REVERSAL-01";
-  const originalLines=[{accountCode:"6100",debit:125,credit:0,description:"Test expense"},{accountCode:"1110",debit:0,credit:125,description:"Cash"}];
+  const originalLines=[{accountCode:"TEST-PARTNER-EXP",debit:125,credit:0,description:"Test expense"},{accountCode:"TEST-PARTNER-CASH",debit:0,credit:125,description:"Cash"}];
   const reversalLines=[{accountCode:"6100",debit:0,credit:125,description:"Reverse test expense"},{accountCode:"1110",debit:125,credit:0,description:"Reverse cash"}];
   write("journals/"+originalId,{id:originalId,type:"journal",status:"posted",date:"2026-11-18",sourceType:"manual",reversalJournalId:reversalId,reversedByJournalId:reversalId,lines:originalLines});
   write("documents/"+originalId,{id:originalId,type:"journal",status:"posted",date:"2026-11-18",sourceType:"manual",reversalJournalId:reversalId,reversedByJournalId:reversalId,lines:originalLines});
@@ -1534,8 +1534,8 @@ test("unposting a manual journal returns its full posted reversal family to revi
   write("documents/"+reversalId,{id:reversalId,type:"journal",status:"posted",date:"2026-11-19",sourceType:"manual",reversalOf:originalId,lines:reversalLines});
   for(const [id,date,lines] of [[originalId,"2026-11-18",originalLines],[reversalId,"2026-11-19",reversalLines]]){
     write("periods/2026-11/entries/"+id,{id,status:"posted",date});
-    write("ledger/6100/2026-11/"+id+"_1",{accountCode:"6100",debit:lines[0].debit,credit:lines[0].credit});
-    write("ledger/1110/2026-11/"+id+"_2",{accountCode:"1110",debit:lines[1].debit,credit:lines[1].credit});
+    write("ledger/TEST-PARTNER-EXP/2026-11/"+id+"_1",{accountCode:"6100",debit:lines[0].debit,credit:lines[0].credit});
+    write("ledger/TEST-PARTNER-CASH/2026-11/"+id+"_2",{accountCode:"1110",debit:lines[1].debit,credit:lines[1].credit});
   }
   const result=await invoke("POST","",{action:"unpostJournal",id:originalId,reason:"Return journal chain to review"});
   assert.equal(result.unposted,true);
@@ -1548,8 +1548,8 @@ test("unposting a manual journal returns its full posted reversal family to revi
     assert.equal(read("reviewQueue/"+id+"/status"),"pending_review");
     assert.equal(read("periods/2026-11/entries/"+id),null);
   }
-  assert.equal(read("ledger/6100/2026-11/"+originalId+"_1"),null);
-  assert.equal(read("ledger/6100/2026-11/"+reversalId+"_1"),null);
+  assert.equal(read("ledger/TEST-PARTNER-EXP/2026-11/"+originalId+"_1"),null);
+  assert.equal(read("ledger/TEST-PARTNER-EXP/2026-11/"+reversalId+"_1"),null);
   const postedAgain=await invoke("POST","",{action:"review",id:originalId,decision:"approve",reason:"Reapprove original after unpost"});
   assert.equal(postedAgain.status,"posted");
   const reversalAgain=await invoke("POST","",{action:"review",id:reversalId,decision:"approve",reason:"Reapprove reversal after original"});
@@ -1708,11 +1708,11 @@ test("personal custody movements create a single accounting review journal and a
   assert.equal(read("documents/"+result.id+"/lines/0/costCenterId"),projectCode);
   assert.equal(read("cashCustodies/"+ownerUid+"/transactions/"+transactionId+"/status"),"pending");
   assert.equal(read("cashCustodies/test-admin/transactions/"+mirrorId+"/status"),"pending");
-  assert.equal(read("ledger/6100/2026-11/"+result.id+"_1"),null,"custody movement cannot affect ledger before review");
+  assert.equal(read("ledger/TEST-PARTNER-EXP/2026-11/"+result.id+"_1"),null,"custody movement cannot affect ledger before review");
 
   const approved=await invoke("POST","",{action:"review",id:result.id,decision:"approve",reason:"Approve custody expense"});
   assert.equal(approved.status,"posted");
-  assert.ok(read("ledger/6100/2026-11/"+result.id+"_1"));
+  assert.ok(read("ledger/TEST-PARTNER-EXP/2026-11/"+result.id+"_1"));
   assert.ok(read("partyLedger/employeeCustody/"+ownerUid+"/2026-11/"+result.id+"_2"));
   assert.equal(read("cashCustodies/"+ownerUid+"/transactions/"+transactionId+"/status"),"approved");
   assert.equal(read("cashCustodies/"+ownerUid+"/transactions/"+transactionId+"/financialReviewStatus"),"posted");
@@ -1931,7 +1931,7 @@ test("legacy partner-current expense transfers can be corrected safely through r
   assert.equal(read("cashCustodies/"+ownerUid+"/transactions/"+transactionId+"/partnerCurrentAccountTransfer/expenseCorrectionStatus"),"posted");
   assert.equal(read("cashCustodies/"+ownerUid+"/transactions/"+transactionId+"/partnerCurrentAccountTransfer/transferTreatment"),"personalWithdrawal");
   assert.equal(read("cashCustodies/"+ownerUid+"/transactions/"+transactionId+"/partnerCurrentAccountTransfer/expenseCorrectionPendingJournalId"),null);
-  assert.equal(read("ledger/6100/2026-11/"+correctionId+"_4").credit,100,"the correction posts the credit that removes the personal amount from operating expenses");
+  assert.equal(read("ledger/TEST-PARTNER-EXP/2026-11/"+correctionId+"_4").credit,100,"the correction posts the credit that removes the personal amount from operating expenses");
   const secondRun=await invoke("POST","",{action:"repairPartnerCurrentAccountExpenseTransfers",ownerUid});
   assert.equal(secondRun.submitted,0,"a corrected movement must not create a duplicate correction journal");
   assert.equal(secondRun.skipped,1);
@@ -1949,7 +1949,7 @@ test("approved custody movement can be reassigned to another employee custody th
     id:sourceJournalId,type:"journal",status:"posted",date:"2026-11-20",
     lines:[
       {accountCode:"1220",debit:250,credit:0,partyType:"employeeCustody",partyId:sourceUid,description:"Original custody"},
-      {accountCode:"1110",debit:0,credit:250,description:"Cash issued"}
+      {accountCode:"TEST-PARTNER-CASH",debit:0,credit:250,description:"Cash issued"}
     ]
   });
   write("cashCustodies/"+sourceUid+"/transactions/"+transactionId,{
@@ -2147,7 +2147,7 @@ test("deleting a posted invoice-source journal directly cancels its source and r
 test("deleting an original journal removes its posted reversing journal and both ledger impacts", async () => {
   await invoke("GET","?resource=bootstrap");
   const originalId="CHAIN-ORIGINAL-DELETE-01",reversalId="CHAIN-REVERSAL-DELETE-01";
-  const originalLines=[{accountCode:"6100",debit:100,credit:0},{accountCode:"1110",debit:0,credit:100}];
+  const originalLines=[{accountCode:"6100",debit:100,credit:0},{accountCode:"TEST-PARTNER-CASH",debit:0,credit:100}];
   const reversalLines=[{accountCode:"6100",debit:0,credit:100},{accountCode:"1110",debit:100,credit:0}];
   write("journals/"+originalId,{id:originalId,type:"journal",status:"posted",date:"2026-11-18",sourceType:"manual",reversalJournalId:reversalId,reversedByJournalId:reversalId,lines:originalLines});
   write("documents/"+originalId,{id:originalId,type:"journal",status:"posted",date:"2026-11-18",sourceType:"manual",reversalJournalId:reversalId,reversedByJournalId:reversalId,lines:originalLines});
@@ -2155,10 +2155,10 @@ test("deleting an original journal removes its posted reversing journal and both
   write("documents/"+reversalId,{id:reversalId,type:"journal",status:"posted",date:"2026-11-19",sourceType:"manual",reversalOf:originalId,lines:reversalLines});
   write("periods/2026-11/entries/"+originalId,{id:originalId,status:"posted",date:"2026-11-18"});
   write("periods/2026-11/entries/"+reversalId,{id:reversalId,status:"posted",date:"2026-11-19"});
-  write("ledger/6100/2026-11/"+originalId+"_1",{accountCode:"6100",debit:100,credit:0});
-  write("ledger/1110/2026-11/"+originalId+"_2",{accountCode:"1110",debit:0,credit:100});
-  write("ledger/6100/2026-11/"+reversalId+"_1",{accountCode:"6100",debit:0,credit:100});
-  write("ledger/1110/2026-11/"+reversalId+"_2",{accountCode:"1110",debit:100,credit:0});
+  write("ledger/TEST-PARTNER-EXP/2026-11/"+originalId+"_1",{accountCode:"6100",debit:100,credit:0});
+  write("ledger/TEST-PARTNER-CASH/2026-11/"+originalId+"_2",{accountCode:"TEST-PARTNER-CASH",debit:0,credit:100});
+  write("ledger/TEST-PARTNER-EXP/2026-11/"+reversalId+"_1",{accountCode:"6100",debit:0,credit:100});
+  write("ledger/TEST-PARTNER-CASH/2026-11/"+reversalId+"_2",{accountCode:"1110",debit:100,credit:0});
   const result=await invoke("POST","",{action:"deleteJournal",id:originalId,reason:"delete original and reversal"});
   assert.equal(result.deleted,true);
   assert.deepEqual(new Set(result.deletedIds),new Set([originalId,reversalId]));
@@ -2169,10 +2169,10 @@ test("deleting an original journal removes its posted reversing journal and both
     assert.equal(read("reviewQueue/"+id),null);
     assert.equal(read("periods/2026-11/entries/"+id),null);
   }
-  assert.equal(read("ledger/6100/2026-11/"+originalId+"_1"),null);
-  assert.equal(read("ledger/1110/2026-11/"+originalId+"_2"),null);
-  assert.equal(read("ledger/6100/2026-11/"+reversalId+"_1"),null);
-  assert.equal(read("ledger/1110/2026-11/"+reversalId+"_2"),null);
+  assert.equal(read("ledger/TEST-PARTNER-EXP/2026-11/"+originalId+"_1"),null);
+  assert.equal(read("ledger/TEST-PARTNER-CASH/2026-11/"+originalId+"_2"),null);
+  assert.equal(read("ledger/TEST-PARTNER-EXP/2026-11/"+reversalId+"_1"),null);
+  assert.equal(read("ledger/TEST-PARTNER-CASH/2026-11/"+reversalId+"_2"),null);
   const auditRows=Object.values(read("audit")||{}).filter(row=>row&&row.action==="delete_linked_journal_chain");
   assert.ok(auditRows.some(row=>row.documentId===originalId&&row.snapshot));
   assert.ok(auditRows.some(row=>row.documentId===reversalId&&row.snapshot));
@@ -2204,7 +2204,7 @@ test("deleting an invoice and its already-posted reversing journal does not chan
 test("deleting a reversing journal from its own row also deletes the original journal", async () => {
   await invoke("GET","?resource=bootstrap");
   const originalId="CHAIN-ORIGINAL-DELETE-02",reversalId="CHAIN-REVERSAL-DELETE-02";
-  const originalLines=[{accountCode:"6200",debit:75,credit:0},{accountCode:"1110",debit:0,credit:75}];
+  const originalLines=[{accountCode:"6200",debit:75,credit:0},{accountCode:"TEST-PARTNER-CASH",debit:0,credit:75}];
   const reversalLines=[{accountCode:"6200",debit:0,credit:75},{accountCode:"1110",debit:75,credit:0}];
   write("journals/"+originalId,{id:originalId,type:"journal",status:"posted",date:"2026-11-17",sourceType:"manual",reversalJournalId:reversalId,reversedByJournalId:reversalId,lines:originalLines});
   write("journals/"+reversalId,{id:reversalId,type:"journal",status:"posted",date:"2026-11-18",sourceType:"manual",reversalOf:originalId,lines:reversalLines});
@@ -2222,7 +2222,7 @@ test("deleting a reversing journal from its own row also deletes the original jo
 test("deleting an original journal also deletes a pending reversal from the review queue", async () => {
   await invoke("GET","?resource=bootstrap");
   const originalId="CHAIN-ORIGINAL-DELETE-03",reversalId="CHAIN-PENDING-REVERSAL-DELETE-03";
-  const lines=[{accountCode:"6100",debit:25,credit:0},{accountCode:"1110",debit:0,credit:25}];
+  const lines=[{accountCode:"6100",debit:25,credit:0},{accountCode:"TEST-PARTNER-CASH",debit:0,credit:25}];
   write("journals/"+originalId,{id:originalId,type:"journal",status:"posted",date:"2026-11-16",sourceType:"manual",reversalJournalId:reversalId,lines});
   write("documents/"+originalId,{id:originalId,type:"journal",status:"posted",date:"2026-11-16",sourceType:"manual",reversalJournalId:reversalId,lines});
   write("documents/"+reversalId,{id:reversalId,type:"journal",status:"pending_review",date:"2026-11-20",sourceType:"manual",reversalOf:originalId,lines:lines.map(line=>({...line,debit:line.credit,credit:line.debit}))});
@@ -2281,7 +2281,7 @@ test("bulk legacy journal import preserves long entries, source metadata, idempo
   assert.equal(read("documents/"+longId+"/status"),"pending_review");
   assert.equal(read("documents/"+correctionId+"/status"),"needs_correction");
   assert.equal(read("reviewQueue/"+correctionId),null,"a source-warning journal must not enter approval before acknowledgment");
-  assert.equal(read("ledger/6100/2026-11/"+longId+"_1"),null,"importing a journal must not post to the General Ledger");
+  assert.equal(read("ledger/TEST-PARTNER-EXP/2026-11/"+longId+"_1"),null,"importing a journal must not post to the General Ledger");
   assert.equal(read("documents/"+longId+"/lines/0/description"),"","blank primary descriptions remain blank");
   assert.equal(read("documents/"+longId+"/lines/0/sourceAdditionalDescription"),"Link","source metadata is preserved");
   const retry=await invoke("POST","",{action:"bulkImportJournals",batchId,journals:records});
@@ -2293,12 +2293,12 @@ test("bulk legacy journal import preserves long entries, source metadata, idempo
   assert.equal(read("documents/"+correctionId+"/warnings").length,1,"source warning remains visible after acknowledgment");
   const approved=await invoke("POST","",{action:"review",id:correctionId,decision:"approve",reason:"reviewed test entry"});
   assert.equal(approved.status,"posted");
-  assert.equal(read("ledger/6100/2026-11/"+correctionId+"_1").sourceLineNo,9001,"source row metadata must reach the ledger after approval");
+  assert.equal(read("ledger/TEST-PARTNER-EXP/2026-11/"+correctionId+"_1").sourceLineNo,9001,"source row metadata must reach the ledger after approval");
 
   const approvedLong=await invoke("POST","",{action:"review",id:longId,decision:"approve",reason:"reviewed long test entry"});
   assert.equal(approvedLong.status,"posted");
   assert.equal(read("journals/"+longId+"/lines").length,208);
-  assert.equal(read("ledger/1110/2026-11/"+longId+"_208").credit,1);
+  assert.equal(read("ledger/TEST-PARTNER-CASH/2026-11/"+longId+"_208").credit,1);
 });
 
 
@@ -2519,7 +2519,7 @@ test("legacy imported journals can be deleted from archive with an audit snapsho
     errors:["Missing analytic party"],warnings:["Source warning"],
     lines:[
       {accountCode:"6100",debit:100,credit:0,description:"Expense",sourceLineNo:1},
-      {accountCode:"1110",debit:0,credit:100,description:"Cash",sourceLineNo:2}
+      {accountCode:"TEST-PARTNER-CASH",debit:0,credit:100,description:"Cash",sourceLineNo:2}
     ]
   };
   write("documents/"+journalId,journal);
@@ -2670,11 +2670,13 @@ test("analytic party ledger matches the selected customer or supplier code again
 
 test("unposting and reapproving a partner current-account transfer uses an atomic root multi-location update", async () => {
   await invoke("GET","?resource=bootstrap");
+  write("chartOfAccounts/TEST-PARTNER-EXP",{code:"TEST-PARTNER-EXP",name:"Partner transfer test expense",type:"expense",nature:"debit",active:true,isGroup:false});
+  write("chartOfAccounts/TEST-PARTNER-CASH",{code:"TEST-PARTNER-CASH",name:"Partner transfer test cash",type:"asset",nature:"debit",active:true,isGroup:false});
   const ownerUid="PARTNERUNPOSTOWNER",transactionId="PARTNERUNPOSTTXN",transferId="PARTNERUNPOSTTRF";
   const journalId="PARTNER-UNPOST-REAPPROVE-01",sourceId=ownerUid+"--"+transactionId+"--"+transferId;
   const lines=[
-    {accountCode:"6100",debit:125,credit:0,description:"Partner transfer expense"},
-    {accountCode:"1110",debit:0,credit:125,description:"Partner transfer cash"}
+    {accountCode:"TEST-PARTNER-EXP",debit:125,credit:0,description:"Partner transfer expense"},
+    {accountCode:"TEST-PARTNER-CASH",debit:0,credit:125,description:"Partner transfer cash"}
   ];
   const journal={id:journalId,type:"journal",status:"posted",date:"2026-11-18",sourceType:"partnerCurrentAccountTransfer",
     sourceId,transferDirection:"toCurrent",transferTreatment:"custodyReclassification",description:"Partner current transfer reapproval test",currency:"EGP",lines};
@@ -2685,8 +2687,8 @@ test("unposting and reapproving a partner current-account transfer uses an atomi
     partnerCurrentAccountTransfer:{active:true,pending:false,transferId,lastJournalId:journalId}
   });
   write("periods/2026-11/entries/"+journalId,{id:journalId,status:"posted",date:journal.date});
-  write("ledger/6100/2026-11/"+journalId+"_1",{accountCode:"6100",debit:125,credit:0});
-  write("ledger/1110/2026-11/"+journalId+"_2",{accountCode:"1110",debit:0,credit:125});
+  write("ledger/TEST-PARTNER-EXP/2026-11/"+journalId+"_1",{accountCode:"TEST-PARTNER-EXP",debit:125,credit:0});
+  write("ledger/TEST-PARTNER-CASH/2026-11/"+journalId+"_2",{accountCode:"TEST-PARTNER-CASH",debit:0,credit:125});
 
   const unposted=await invoke("POST","",{action:"unpostJournal",id:journalId,reason:"Return partner transfer to review"});
   assert.equal(unposted.unposted,true);
