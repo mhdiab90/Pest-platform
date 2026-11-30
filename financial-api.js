@@ -1672,7 +1672,10 @@ export async function handleFinancialRequest(ctx){
   const actionCode=txt(submitted.actionCode||"general_note",80),partyType=txt(submitted.partyType||"",16);let partyCode=txt(submitted.partyCode||"",120);
   const partyTypeValid=["vendor","client",""].includes(partyType);
   if(!partyTypeValid)throw new Error("نوع الطرف المرتبط بالحدث غير صحيح.");
-  const amount=num(submitted.amount||0),settledAmount=num(submitted.settledAmount||0),dateValue=date(submitted.date||"");
+  const amount=num(submitted.amount||0),settledAmount=num(submitted.settledAmount||0),invoiceTaxAmount=num(submitted.taxAmount||0),submittedNetTotal=num(submitted.netTotal||0),dateValue=date(submitted.date||"");
+   const isInvoiceEvent=actionCode==="supplier_invoice"||actionCode==="customer_invoice";
+   const invoiceNetTotal=isInvoiceEvent?(submittedNetTotal>0?submittedNetTotal:rnd(amount-invoiceTaxAmount)):amount;
+   if(isInvoiceEvent&&(amount<=0||invoiceTaxAmount<0||invoiceNetTotal<0||Math.abs(invoiceNetTotal+invoiceTaxAmount-amount)>0.01))throw new Error("راجع إجمالي الفاتورة وصافيها والضريبة؛ يجب أن يساوي صافي الفاتورة + الضريبة الإجمالي بفارق لا يتجاوز قرشًا واحدًا.");
   const configuredEffects={
    purchase_order:"payable",supplier_commitment:"payable",supplier_invoice:"payable",
    customer_receivable:"receivable",customer_invoice:"receivable",payment_request:"receivable",retention_due:"receivable",
@@ -1689,7 +1692,7 @@ export async function handleFinancialRequest(ctx){
    ...(previous||{}),...submitted,id:eventId,projectCode,type:effect==="cash_in"?"customer_collection":effect==="cash_out"?"supplier_payment":effect==="receivable"?"customer_receivable":effect==="payable"?"supplier_commitment":actionCode,
    actionCode,actionName:txt(submitted.actionName||actionCode,180),financialEffect:effect,date:dateValue,dueDate:txt(submitted.dueDate||"",10),
    partyType,partyCode,referenceNo:txt(submitted.referenceNo||"",120),quantity:num(submitted.quantity||0),unit:txt(submitted.unit||"",40),
-   amount,settledAmount,currency,status:txt(submitted.status||"open",40),paymentMethod:txt(submitted.paymentMethod||"",40),
+   amount,netTotal:isInvoiceEvent?invoiceNetTotal:num(submitted.netTotal||0),taxAmount:isInvoiceEvent?invoiceTaxAmount:num(submitted.taxAmount||0),settledAmount,currency,status:txt(submitted.status||"open",40),paymentMethod:txt(submitted.paymentMethod||"",40),
    responsible:txt(submitted.responsible||"",120),priority:txt(submitted.priority||"normal",20),note:txt(submitted.note||"",2000),
    createdBy:previous&&previous.createdBy||claims.sub,createdByName:previous&&previous.createdByName||txt(profile.fullName||profile.username||profile.email,120),
    createdAt:previous&&previous.createdAt||now,updatedAt:previous?now:undefined,updatedBy:previous?claims.sub:undefined
@@ -1756,11 +1759,15 @@ export async function handleFinancialRequest(ctx){
    }
    const lines=[];
    if(effect==="payable"){
-    lines.push({accountCode:"6100",debit:amount,credit:0,description:event.actionName,costCenterId:projectCode,projectCode});
+    const baseAmount=actionCode==="supplier_invoice"?invoiceNetTotal:amount,taxAmount=actionCode==="supplier_invoice"?invoiceTaxAmount:0;
+    lines.push({accountCode:"6100",debit:baseAmount,credit:0,description:event.actionName,costCenterId:projectCode,projectCode});
+    if(taxAmount>0)lines.push({accountCode:"1410",debit:taxAmount,credit:0,description:"ضريبة قيمة مضافة مدخلات — "+event.actionName,costCenterId:projectCode,projectCode});
     lines.push({accountCode:"281",debit:0,credit:amount,description:event.actionName,costCenterId:projectCode,projectCode,partyType:"vendor",partyId:partyCode});
    }else if(effect==="receivable"){
+    const baseAmount=actionCode==="customer_invoice"?invoiceNetTotal:amount,taxAmount=actionCode==="customer_invoice"?invoiceTaxAmount:0;
     lines.push({accountCode:"1210",debit:amount,credit:0,description:event.actionName,costCenterId:projectCode,projectCode,partyType:"customer",partyId:partyCode});
-    lines.push({accountCode:"4200",debit:0,credit:amount,description:event.actionName,costCenterId:projectCode,projectCode});
+    lines.push({accountCode:"4200",debit:0,credit:baseAmount,description:event.actionName,costCenterId:projectCode,projectCode});
+    if(taxAmount>0)lines.push({accountCode:"2110",debit:0,credit:taxAmount,description:"ضريبة قيمة مضافة مخرجات — "+event.actionName,costCenterId:projectCode,projectCode});
    }else if(effect==="cheque_outstanding"){
     if(actionCode==="advance_paid"){
      lines.push({accountCode:"1240",debit:financialAmount,credit:0,description:event.actionName,costCenterId:projectCode,projectCode,partyType:"vendor",partyId:partyCode});
