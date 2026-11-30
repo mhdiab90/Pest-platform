@@ -3959,6 +3959,43 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
      ["partnerCurrentAccountTransferHistory/"+correctionId+"/approvedBy"]:claims.sub
     }};
    }
+  if(doc.type==="journal"&&j&&doc.sourceType==="manual"&&!doc.openingBalance&&adminReadRoot){
+    const projectCodes=new Map();
+    (Array.isArray(doc.lines)?doc.lines:[]).forEach(line=>{
+     const code=String(line&& (line.projectCode||line.costCenterId)||"").trim();
+     if(!code)return;
+     const group=projectCodes.get(code)||{debit:0,credit:0,lines:[]};
+     group.debit+=Number(line.debit||0);group.credit+=Number(line.credit||0);
+     group.lines.push(line);projectCodes.set(code,group);
+    });
+    const generatedPatches=[];
+    for(const [candidate,group] of projectCodes){
+     const projectCode=id(candidate),project=await adminReadRoot("projects/"+projectCode);
+     if(!project)continue;
+     const events=project.events&&typeof project.events==="object"?project.events:{};
+     const existingEntry=Object.entries(events).find(([,event])=>event&&String(event.sourceJournalId||"")===String(doc.id));
+     const eventId=existingEntry?String(existingEntry[0]):"FINJRN_"+String(doc.id).replace(/[^A-Za-z0-9_-]/g,"_")+"_"+projectCode.replace(/[^A-Za-z0-9_-]/g,"_");
+     const event={
+      ...(existingEntry&&existingEntry[1]||{}),id:eventId,projectCode,type:"manual_journal",actionCode:"manual_journal",
+      actionName:doc.reversalOf?"قيد عكسي مرتبط بالمشروع":"قيد يومية مرتبط بالمشروع",
+      financialEffect:"none",partyType:"",partyCode:"",partyName:"",
+      date:doc.date,referenceNo:txt(doc.reference||doc.number||doc.id,120),
+      amount:rnd(Math.max(group.debit,group.credit)),settledAmount:0,currency:doc.currency||"EGP",
+      status:"posted",accountingStatus:"posted",accountingImpact:true,accountingDocumentId:doc.id,
+      accountingJournalId:j.id,sourceDocumentId:doc.id,sourceJournalId:doc.id,
+      reversesJournalId:doc.reversalOf||"",lineCount:group.lines.length,
+      note:txt(group.lines.map(line=>line.description||"").filter(Boolean).join("؛ "),1000),
+      createdBy:doc.createdBy||claims.sub,createdByName:doc.createdByName||txt(profile.fullName||profile.username||profile.email,120),
+      createdAt:existingEntry&&existingEntry[1].createdAt||doc.createdAt||now,updatedAt:now,
+      accountingApprovedAt:now,accountingApprovedBy:claims.sub
+     };
+     generatedPatches.push({path:"projects/"+projectCode+"/events/"+eventId,value:event});
+    }
+    if(generatedPatches.length){
+     const existingPatches=Array.isArray(sourceRootUpdate)?sourceRootUpdate:(sourceRootUpdate?[sourceRootUpdate]:[]);
+     sourceRootUpdate=existingPatches.concat(generatedPatches);
+    }
+   }
   if(doc.type==="invoice"&&j&&adminReadRoot){
     const invoice=doc,invoiceType=invoice.invoiceType==="purchase"?"purchase":"sales",partyType=invoiceType==="purchase"?"vendor":"client";
     const candidates=[invoice.projectCode,...(Array.isArray(invoice.lines)?invoice.lines.map(line=>line&&(line.projectCode||line.costCenterId)).filter(Boolean):[])].map(value=>String(value||"").trim()).filter(Boolean);
