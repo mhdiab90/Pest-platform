@@ -1433,10 +1433,14 @@ test("project invoice events are limited to linked parties, detect duplicate ref
   write("vendors/"+vendorCode,{code:vendorCode,name:"Linked Supplier",taxNumber:"123456789"});
   write("users/FIN-REVIEWER-EVENT-01",{uid:"FIN-REVIEWER-EVENT-01",status:"active",role:"user",fullName:"Authorized Reviewer",permissions:{financial_review:{view:true,approve:true}}});
   await invoke("GET","?resource=bootstrap");
-  const event={id:"EVT-SUPPLIER-INVOICE-SCOPE-01",actionCode:"supplier_invoice",actionName:"استلام فاتورة مورد",date:"2026-11-29",partyType:"vendor",partyCode:vendorCode,referenceNo:"SUP-INV-9901",invoiceNumber:"SUP-INV-9901",amount:450,settledAmount:0,currency:"EGP",status:"open"};
+  const event={id:"EVT-SUPPLIER-INVOICE-SCOPE-01",actionCode:"supplier_invoice",actionName:"استلام فاتورة مورد",date:"2026-11-29",partyType:"vendor",partyCode:vendorCode,referenceNo:"SUP-INV-9901",invoiceNumber:"SUP-INV-9901",amount:450,netTotal:394.74,taxAmount:55.26,settledAmount:0,currency:"EGP",status:"open"};
   const result=await invoke("POST","",{action:"submitProjectEvent",projectCode,event});
   assert.equal(result.accountingStatus,"pending_review");
   assert.ok(read("reviewQueue/"+result.journalId),"the invoice event creates a draft journal in review");
+  const invoiceJournal=read("documents/"+result.journalId);
+  assert.ok(invoiceJournal.lines.some(line=>line.accountCode==="6100"&&line.debit===394.74),"supplier invoice posts net amount to the project expense");
+  assert.ok(invoiceJournal.lines.some(line=>line.accountCode==="1410"&&line.debit===55.26),"supplier invoice posts input VAT separately");
+  assert.ok(invoiceJournal.lines.some(line=>line.accountCode==="281"&&line.credit===450),"supplier balance is credited with the gross invoice total");
   assert.ok(result.pushNotifications.some(item=>item.recipientUid==="FIN-REVIEWER-EVENT-01"),"a user with review and approval permission is notified");
   assert.ok(Object.keys(read("cashCustodyNotifications/FIN-REVIEWER-EVENT-01")||{}).length>0,"the review notification is persisted for the authorized reviewer");
   await assert.rejects(invoke("POST","",{action:"submitProjectEvent",projectCode,event:{...event,id:"EVT-SUPPLIER-INVOICE-DUP-02"}}),/مسجل بالفعل/);
