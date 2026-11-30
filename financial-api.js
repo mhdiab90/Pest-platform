@@ -3174,6 +3174,7 @@ if(action==="submitCash"){
    if(!draftOnly)updates["reviewQueue/"+docId]=reviewRecord(doc);
    count++;
   }
+  if(!count)throw new Error("لم يتم العثور على حركات بمبالغ صحيحة في ملف البنك.");
   const fileNames=Array.isArray(body.fileNames)?body.fileNames.slice(0,20).map(name=>txt(name,180)).filter(Boolean):[txt(body.fileName,180)].filter(Boolean);
   updates["bankImports/"+importId]={id:importId,bankAccountCode:bankCode,bankAccountNumber:txt(body.bankAccountNumber||"",32),fileName:fileNames[0]||"",fileNames,rowCount:count,duplicateCount:duplicates.length,status:draftOnly?"draft":"submitted_for_review",createdAt:now,createdBy:claims.sub};
   updates["audit/"+uid("AUD")]={action:draftOnly?"bank_import_draft":"bank_import",importId,rowCount:count,duplicates:duplicates.length,fileNames,bankAccountCode:bankCode,uid:claims.sub,createdAt:now};
