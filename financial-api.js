@@ -4070,7 +4070,6 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
      sourceRootUpdate={path:"projects/"+projectCode+"/events/"+eventId,value:event};
     }
    }
-  }
   if(doc.type==="invoice"&&j&&adminReadRoot){
     const invoice=doc,invoiceType=invoice.invoiceType==="purchase"?"purchase":"sales",partyType=invoiceType==="purchase"?"vendor":"client";
     const candidates=[invoice.projectCode,...(Array.isArray(invoice.lines)?invoice.lines.map(line=>line&&(line.projectCode||line.costCenterId)).filter(Boolean):[])].map(value=>String(value||"").trim()).filter(Boolean);
