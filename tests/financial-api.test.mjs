@@ -1444,6 +1444,29 @@ test("project invoice events are limited to linked parties, detect duplicate ref
   assert.equal(Object.keys(read("reviewQueue")||{}).filter(key=>key===result.journalId).length,1,"duplicate and unlinked events must not create extra review journals");
 });
 
+test("approved manual journal lines with project cost centers automatically create project timeline events", async () => {
+  await invoke("GET","?resource=bootstrap");
+  const projectCode="PRJ-MANUAL-JOURNAL-TIMELINE-01";
+  write("projects/"+projectCode,{code:projectCode,name:"Manual Journal Timeline Project"});
+  write("costCenters/"+projectCode,{code:projectCode,name:"Manual Journal Timeline Project",projectCode,isProjectCenter:true,active:true});
+  const submitted=await invoke("POST","",{action:"submitJournal",date:"2026-11-29",description:"Project site expense",reference:"SITE-EXP-001",currency:"EGP",lines:[
+    {accountCode:"6100",debit:350,credit:0,description:"Site operating expense",costCenterId:projectCode,projectCode},
+    {accountCode:"1110",debit:0,credit:350,description:"Cash paid"}
+  ]});
+  assert.equal(submitted.status,"pending_review");
+  assert.ok(read("reviewQueue/"+submitted.id),"manual journal must be reviewed before posting");
+  assert.equal(read("projects/"+projectCode+"/events"),null,"no project activity is written before the journal is approved");
+  const approved=await invoke("POST","",{action:"review",id:submitted.id,decision:"approve",reason:"Approve project cost journal"});
+  assert.equal(approved.status,"posted");
+  const events=read("projects/"+projectCode+"/events")||{};
+  const event=Object.values(events).find(row=>row&&row.sourceJournalId===submitted.id);
+  assert.ok(event,"approved project-coded journal is represented in the project timeline");
+  assert.equal(event.accountingStatus,"posted");
+  assert.equal(event.accountingImpact,true);
+  assert.equal(event.accountingJournalId,submitted.id);
+  assert.equal(event.amount,350);
+});
+
 test("reviewers can edit project-event journals before posting", async () => {
   await invoke("GET","?resource=bootstrap");
   const projectCode="PRJ-REVIEW-JOURNAL-01";
