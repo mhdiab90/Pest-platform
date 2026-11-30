@@ -453,6 +453,7 @@ function FinanceModule(props){
  const [invoiceFile,setInvoiceFile]=React.useState(null),[invoicePartySearch,setInvoicePartySearch]=React.useState(''),[cashPartySearch,setCashPartySearch]=React.useState(''),[statementPartySearch,setStatementPartySearch]=React.useState(''),[ocrSuggestions,setOcrSuggestions]=React.useState({party:null,items:[]}),[cash,setCash]=React.useState({movementType:'customer_receipt',date:today(),amount:'',description:'',reference:'',partyType:'customer',partyId:'',partyName:'',employeeUid:'',employeeName:'',cashAccountCode:'1110',bankAccountCode:'1120',offsetAccountCode:'6100',taxAccountCode:'2110',projectCode:'',currency:'EGP'});
  const [cashHistorySearch,setCashHistorySearch]=React.useState(''),[masterViewKind,setMasterViewKind]=React.useState('chartOfAccounts');
  const [bankFile,setBankFile]=React.useState(null),[bankFiles,setBankFiles]=React.useState([]),[bankRows,setBankRows]=React.useState([]),[bankAccount,setBankAccount]=React.useState('1120'),[bankAccountNumber,setBankAccountNumber]=React.useState('');
+ const [bankImports,setBankImports]=React.useState({}),[bankImportLines,setBankImportLines]=React.useState([]);
  const [search,setSearch]=React.useState(''),[masterPartySearch,setMasterPartySearch]=React.useState(''),[journalAccountSearch,setJournalAccountSearch]=React.useState(''),[screenTableSearch,setScreenTableSearch]=React.useState('');
  const [screenAccountFilter,setScreenAccountFilter]=React.useState(''),[screenCostCenterFilter,setScreenCostCenterFilter]=React.useState('');
  const [masterImportKind,setMasterImportKind]=React.useState('customers'),[masterImportRows,setMasterImportRows]=React.useState([]),[masterImportName,setMasterImportName]=React.useState('');
@@ -2765,6 +2766,22 @@ const submitJournal=async()=>{
   try{const r=await api('', 'POST',Object.assign({action:'submitCash'},cash,{amount:n(cash.amount)}));setNotice('تم تسجيل الحركة وإرسالها للمراجعة. لا تؤثر على الأرصدة قبل الاعتماد.');setCash(o=>Object.assign({},o,{amount:'',description:'',reference:''}));await refresh();}
   catch(e){setError(e.message||String(e));}finally{setBusy(false);}
  };
+ const loadBankImports=async()=>{
+  const result=await api("?resource=bank");
+  setBankImports(result&&result.items&&typeof result.items==="object"?result.items:{});
+  setBankImportLines(Array.isArray(result&&result.lines)?result.lines:[]);
+  return result;
+ };
+ React.useEffect(()=>{
+  if(tab!=="bank"||!canFinance("bank","view"))return;
+  let active=true;
+  api("?resource=bank").then(result=>{
+   if(!active)return;
+   setBankImports(result&&result.items&&typeof result.items==="object"?result.items:{});
+   setBankImportLines(Array.isArray(result&&result.lines)?result.lines:[]);
+  }).catch(error=>{if(active)setError(error.message||String(error));});
+  return()=>{active=false;};
+ },[tab,currentUser&&currentUser.uid]);
  const parseBankFiles = async function(fileList) {
   const files=Array.from(fileList||[]).filter(Boolean);
   if(!files.length)return;
@@ -2863,28 +2880,38 @@ const submitJournal=async()=>{
    const distinctAccounts=Array.from(new Set(accountNumbers.filter(Boolean)));
    if(distinctAccounts.length>1)throw new Error("الملفات المختارة تخص أكثر من حساب بنكي ("+distinctAccounts.join("، ")+"). ارفع ملفات الحساب الواحد معًا.");
    const detectedAccount=distinctAccounts[0]||"";
+   let resolvedBankCode=bankAccount;
    if(detectedAccount){
     const matched=rows(master.bankAccounts).find(item=>{
      const numbers=[item.accountNumber,item.bankAccountNumber,item.number,item.iban].map(value=>String(value||"").replace(/\D/g,""));
      return numbers.includes(detectedAccount);
     });
-    if(matched)setBankAccount(String(matched.accountCode||matched.code));
+    if(matched)resolvedBankCode=String(matched.accountCode||matched.code);
    }
-   setBankAccountNumber(detectedAccount);setBankFiles(fileSummaries);setBankRows(collected);
-   if(!collected.length)setError("لم يتم التعرف على حركات صحيحة من ملفات البنك.");
-   else setNotice("تمت قراءة ملفات كشف البنك: "+files.length+" ملف، "+collected.length+" حركة. راجع البيانات ثم أرسلها للمراجعة.");
+   setBankAccount(resolvedBankCode);setBankAccountNumber(detectedAccount);setBankFiles(fileSummaries);setBankRows(collected);
+   if(!collected.length)setError("لم يتم التعرف على حركات صحيحة من ملف البنك.");
+   else{
+    setBusy(true);setError("");
+    try{
+     const staged=await api("","POST",{action:"prepareBankImport",bankAccountCode:resolvedBankCode,bankAccountNumber:detectedAccount,
+      fileNames:fileSummaries.map(file=>file.name),fileName:fileSummaries[0]&&fileSummaries[0].name,rows:collected});
+     setBankRows([]);setBankFiles([]);setBankFile(null);
+     setNotice("تم حفظ "+staged.rows+" حركة في كشوف البنوك كمسودة، ومنها "+staged.duplicates+" تكرارات محتملة. راجع القيد المقترح ثم أرسل الكشف للمراجعة.");
+     try{await loadBankImports();}catch(refreshError){setError("تم حفظ مسودة كشف البنك بنجاح، لكن تعذر تحديث القائمة الآن. استخدم زر تحديث البيانات أو أعد فتح الشاشة.");}
+    }catch(stageError){setError("تمت قراءة الملف لكن تعذر حفظه كمسودة: "+String(stageError&&stageError.message||stageError));}
+    finally{setBusy(false);}
+   }
   }catch(error){setBankFile(null);setBankFiles([]);setBankRows([]);setError(error.message||String(error));}
  };
- const sendBank=async()=>{
-  if(!canFinance("bank","add")){setError("ليس لديك صلاحية استيراد كشوف البنوك.");return;}
-  if(!bankRows.length)return;
-  if(bankRows.length>500){setError("عدد الحركات أكبر من 500. قسّم ملفات البنك إلى دفعات أصغر.");return;}
+ const sendBank=async importId=>{
+  if(!canFinance("bank","add")){setError("ليس لديك صلاحية إرسال كشوف البنوك للمراجعة.");return;}
+  if(!importId)return;
   setBusy(true);setError("");
   try{
-   const r=await api("","POST",{action:"submitBankImport",bankAccountCode:bankAccount,bankAccountNumber,
-    fileNames:bankFiles.map(file=>file.name),fileName:bankFiles[0]&&bankFiles[0].name,rows:bankRows});
-   setNotice("تم إنشاء "+r.rows+" حركة في قائمة المراجعة، منها "+r.duplicates+" تكرارات محتملة. لم يتم ترحيل أي قيد.");
-   setBankRows([]);setBankFiles([]);setBankFile(null);setBankAccountNumber("");await refresh();
+   const r=await api("","POST",{action:"sendBankImportForReview",importId});
+   setNotice("تم إرسال "+r.rows+" حركة من الكشف إلى المراجعة، منها "+r.duplicates+" تكرارات محتملة. لم يتم ترحيل أي قيد أو تغيير الأرصدة.");
+   await loadBankImports();
+   await refreshReviewQueue(true);
   }catch(error){setError(error.message||String(error));}
   finally{setBusy(false);}
  };
@@ -4013,7 +4040,35 @@ const renderReview=()=>panel('مركز المراجعة والفحص والاع�
    panel("كشف حركات الخزينة","كل التسجيلات ظاهرة هنا ويمكن البحث فيها، سواء كانت معلقة أو معتمدة أو مرفوضة.",h("div",{className:"space-y-3"},field("بحث برقم المستند أو الطرف أو الموظف أو البيان",cashHistorySearch,setCashHistorySearch),table(["التاريخ","نوع الحركة","الطرف / البيان","المرجع","المبلغ","الحالة","الإجراء"],historyRows)))
   );
  };
- const renderBank=()=>panel("استيراد كشف حساب البنك","اختر ملفًا واحدًا أو عدة ملفات Excel لنفس حساب البنك. تتم قراءة Trans.Date وValue Date وTransaction Description وCredit وDebit وBalance من تقرير البنك حتى لو سبقت جدول الحركات بيانات الحساب.",h("div",{className:"space-y-3"},
+ const renderBank=()=>{
+  const savedImports=rows(bankImports).sort((a,b)=>n(b.createdAt)-n(a.createdAt));
+  const importPanels=savedImports.map(importRecord=>{
+   const movements=bankImportLines.filter(line=>line&&line.importId===importRecord.id).sort((a,b)=>String(a.date||"").localeCompare(String(b.date||""))||String(a.sourceRowNumber||0).localeCompare(String(b.sourceRowNumber||0)));
+   const proposals=movements.flatMap(line=>{
+    const bankCode=String(line.bankAccountCode||importRecord.bankAccountCode||"1120"),offsetCode=String(line.offsetAccountCode||"");
+    const bankName=(posting.find(account=>String(account.code)===bankCode)||{}).name||"البنك";
+    const offsetName=offsetCode?((posting.find(account=>String(account.code)===offsetCode)||{}).name||offsetCode):"حساب مقابل غير محدد — يستكمل قبل الاعتماد";
+    const bankLabel=bankCode+" — "+bankName,offsetLabel=offsetCode+" — "+offsetName,amount=n(line.amount),incoming=line.direction==="in";
+    const pair=incoming?[[bankLabel,amount,0],[offsetLabel,0,amount]]:[[offsetLabel,amount,0],[bankLabel,0,amount]];
+    const movementStatus=line.status==="draft"?(line.duplicateOf?"مسودة — تكرار محتمل":"مسودة"):line.status==="pending_review"?"بانتظار المراجعة":line.status==="duplicate_review"?"تكرار محتمل":line.status==="posted"?"مرحّل":status(line.status||"غير محدد");
+    return pair.map((entry,index)=>h("tr",{key:String(line.id)+"-"+index,className:"border-t"},
+     h("td",{className:"p-2 text-xs whitespace-nowrap"},line.date||"—"),h("td",{className:"p-2 text-xs"},line.reference||line.sourceRowNumber||line.id),
+     h("td",{className:"p-2 text-xs min-w-[220px]"},entry[0]),h("td",{className:"p-2 text-end"},fmt(entry[1])),h("td",{className:"p-2 text-end"},fmt(entry[2])),
+     h("td",{className:"p-2 text-xs"},line.description||"—"),h("td",{className:"p-2 text-xs"},movementStatus)
+    ));
+   });
+   const incoming=movements.filter(line=>line.direction==="in").reduce((sum,line)=>sum+n(line.amount),0),outgoing=movements.filter(line=>line.direction!=="in").reduce((sum,line)=>sum+n(line.amount),0);
+   const draft=importRecord.status==="draft";
+   return panel("كشف البنك — "+(importRecord.fileName||importRecord.id),h("div",{className:"text-xs text-slate-500"},"رقم الكشف: "+importRecord.id+" · الحساب: "+(importRecord.bankAccountCode||"—")+" · الحالة: "+(draft?"مسودة محفوظة":importRecord.status==="submitted_for_review"?"مرسل للمراجعة":"مكتمل")),
+    h("div",{className:"space-y-3"},
+     h("div",{className:"grid grid-cols-2 md:grid-cols-4 gap-2"},metric("عدد الحركات",String(movements.length)),metric("إجمالي الوارد",fmt(incoming)),metric("إجمالي الصادر",fmt(outgoing)),metric("صافي الحركة",fmt(incoming-outgoing))),
+     table(["التاريخ","المرجع / السطر","الحساب في القيد المقترح","مدين","دائن","البيان","حالة الحركة"],proposals),
+     h("p",{className:"rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900"},"هذه معاينة قيود مسودة وليست قيودًا مرحلة. لن تؤثر على كشف الأستاذ أو رصيد البنك قبل المراجعة والاعتماد. الحساب المقابل غير المحدد يجب استكماله في المراجعة."),
+     draft?button(busy?"جارٍ الإرسال...":"إرسال الحركات إلى المراجعة",()=>void sendBank(importRecord.id),"primary",busy||!canFinance("bank","add")||!movements.length):h("p",{className:"text-xs text-slate-500"},"تم إرسال هذا الكشف إلى المراجعة. افتح شاشة المراجعة لاستكمال التوجيه والاعتماد.")
+    )
+   );
+  });
+  return panel("استيراد كشف حساب البنك","اختر ملفًا واحدًا أو عدة ملفات Excel لنفس حساب البنك. بعد الرفع يُحفظ الكشف كمسودة وتظهر القيود المقترحة هنا قبل إرسالها للمراجعة.",h("div",{className:"space-y-3"},
   selectWithAdd("حساب البنك",bankAccount,value=>setBankAccount(value),[{value:"1120",label:"1120 — البنوك"},...rows(master.bankAccounts).filter(item=>item.active!==false).map(item=>({value:String(item.accountCode||item.code),label:String(item.accountCode||item.code)+" — "+item.name}))],"bankAccounts",{code:bankAccount,accountCode:bankAccount}),
   bankAccountNumber?h("div",{className:"rounded-lg border border-blue-200 bg-blue-50 p-2 text-xs text-blue-900"},"رقم الحساب المستخرج من الملف: ",h("b",null,bankAccountNumber)," · تأكد أن حساب الأستاذ المحدد أعلاه هو الحساب الصحيح."):null,
   h("label",{className:"block text-sm font-bold"},"ملف كشف الحساب",h("input",{type:"file",multiple:true,accept:".xlsx,.xls,.csv",className:"block mt-1 w-full rounded-lg border p-2 font-normal bg-white",onChange:event=>{const files=event.target.files;void parseBankFiles(files);event.target.value="";}})),
@@ -4027,10 +4082,12 @@ const renderReview=()=>panel('مركز المراجعة والفحص والاع�
    h("td",{className:"p-2 min-w-[240px]"},row.description),h("td",{className:"p-2"},row.reference||"—"),h("td",{className:"p-2 text-end font-bold"},fmt(row.amount)),
    h("td",{className:"p-2"},row.direction==="in"?"وارد / Credit":"صادر / Debit"),h("td",{className:"p-2 text-end"},row.bankBalance===""?"—":fmt(row.bankBalance))
   ))):null,
-  bankRows.length>80?h("p",{className:"text-xs text-slate-500"},"يتم عرض أول 80 حركة هنا، وسيتم إرسال جميع الحركات إلى المراجعة."):null,
-  h("p",{className:"rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900"},"الرفع لا يرحّل القيود. ينشئ النظام مستندًا لكل حركة بحالة بانتظار المراجعة، ويقترح الحساب والطرف التحليلي من قواعد التوجيه التي سبق حفظها. راجع كل حركة ثم اعتمدها من شاشة المراجعة."),
-  button(busy?"جارٍ إنشاء الحركات...":"إنشاء القيود المقترحة وإرسالها للمراجعة",sendBank,"primary",busy||!canFinance("bank","add")||!bankRows.length||bankRows.length>500)
- ));
+  bankRows.length>80?h("p",{className:"text-xs text-slate-500"},"يتم عرض أول 80 حركة في المعاينة المحلية. احفظ الكشف كمسودة أولًا قبل إرساله إلى المراجعة."):null,
+  h("p",{className:"rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900"},"الرفع يحفظ الحركات كمسودات مستقلة ويعرض القيد المقترح. لن تدخل الحركات إلى قائمة المراجعة إلا بعد الضغط على إرسال الحركات للمراجعة، ولن تؤثر في الأستاذ أو الأرصدة قبل اعتماد القيد."),
+  bankRows.length?h("p",{className:"rounded-lg border border-blue-200 bg-blue-50 p-2 text-xs text-blue-900"},"تمت قراءة الملف محليًا. إذا لم تظهر المسودة المحفوظة أدناه، راجع رسالة الخطأ قبل إعادة رفع الملف حتى لا تتكرر الحركات."):null,
+  savedImports.length?h("div",{className:"space-y-3"},h("h3",{className:"font-bold text-sm"},"كشوف الحساب البنكي المحفوظة — معاينة القيود قبل المراجعة"),...importPanels):panel("كشوف الحساب البنكي","لا توجد كشوف محفوظة حتى الآن.",h("p",{className:"text-xs text-slate-500"},"بعد رفع ملف البنك ستظهر الحركات هنا كمسودات قبل إرسالها إلى المراجعة."))
+  ));
+ };
  const renderInventory = function() {
   const groupTotals={};
   const stockRows = items.map(function(item) {
