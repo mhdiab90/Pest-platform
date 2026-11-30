@@ -1085,6 +1085,11 @@ test("project events use searchable project-scoped party selection and document-
   assert.match(indexHtml, /id="project-event-parties"/);
   assert.match(indexHtml, /Search project-linked customers \/ suppliers/);
   assert.match(indexHtml, /action:'ocrProjectEvent'/);
+  assert.match(indexHtml, /projectEvent\.netTotal/);
+  assert.match(indexHtml, /projectEvent\.taxAmount/);
+  assert.match(apiSource, /accountCode:"1410",debit:taxAmount/);
+  assert.match(apiSource, /accountCode:"2110",debit:0,credit:taxAmount/);
+  assert.match(apiSource, /Math\.abs\(invoiceNetTotal\+invoiceTaxAmount-amount\)>0\.01/);
   assert.match(indexHtml, /scanProjectEventDocument/);
   assert.match(apiSource, /if\(action==="ocrProjectEvent"\)/);
   assert.match(apiSource, /needsHumanReview:true/);
@@ -1094,6 +1099,8 @@ test("project events use searchable project-scoped party selection and document-
 test("financial project centers show posted revenue, expenses and net project result", () => {
   assert.match(source, /تحليل إيرادات ومصروفات المشروعات حسب مركز التكلفة/);
   assert.match(source, /const expenses=values\.expenseDebit-values\.expenseCredit,revenue=values\.revenueCredit-values\.revenueDebit,net=revenue-expenses/);
+  assert.match(apiSource, /sourceJournalId:doc\.id/);
+  assert.match(apiSource, /doc\.sourceType==="manual"/);
 });
 
 test("custody financial movements cannot be deleted and must use reviewed reversal events", () => {
