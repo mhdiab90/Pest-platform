@@ -2750,6 +2750,53 @@ test("unposting a partner current-account journal atomically removes its ledger 
 });
 
 
+test("bank statement uploads are saved as visible drafts before review and have no ledger impact until approval", async () => {
+  await invoke("GET","?resource=bootstrap");
+  write("chartOfAccounts/1120",{code:"1120",name:"Draft Bank",type:"asset",nature:"debit",active:true,isGroup:false,isControl:true});
+  write("chartOfAccounts/6100",{code:"6100",name:"Draft Bank Expense",type:"expense",nature:"debit",active:true,isGroup:false});
+  const staged=await invoke("POST","",{
+    action:"prepareBankImport",id:"BANK-DRAFT-PREVIEW-TEST-01",bankAccountCode:"1120",
+    fileNames:["draft-bank-nov.xlsx"],
+    rows:[{date:"2026-11-27",amount:325.5,direction:"out",description:"Draft bank supplier fee",reference:"DRAFT-BANK-01",currency:"EGP",sourceFileName:"draft-bank-nov.xlsx",sourceRowNumber:9}]
+  });
+  assert.equal(staged.status,"draft");
+  assert.equal(staged.rows,1);
+  const draft=Object.values(read("documents")||{}).find(item=>item&&item.importId===staged.importId&&item.type==="bankLine");
+  assert.ok(draft);
+  assert.equal(draft.status,"draft");
+  assert.equal(read("reviewQueue/"+draft.id),null,"a saved draft must not be submitted to the review queue yet");
+  assert.equal(read("journals/"+draft.id),null,"a saved draft must not create a posted journal");
+  assert.equal(read("ledger/1120/2026-11/"+draft.id+"_2"),null,"a saved draft must not affect the bank ledger");
+  assert.equal(read("bankImports/"+staged.importId+"/status"),"draft");
+  const listed=await invoke("GET","?resource=bankImports");
+  assert.ok(listed.items[staged.importId],"bankImports is accepted as a resource alias");
+  assert.ok(listed.lines.some(line=>line.id===draft.id&&line.status==="draft"),"the bank screen can read saved draft movements");
+  await invoke("POST","",{
+    action:"setBankOffset",id:draft.id,offsetAccountCode:"6100",rememberRule:false
+  });
+  assert.equal(read("documents/"+draft.id+"/offsetAccountCode"),"6100");
+  assert.equal(read("reviewQueue/"+draft.id),null,"editing a draft must not create a review-queue row");
+  const sent=await invoke("POST","",{action:"sendBankImportForReview",importId:staged.importId});
+  assert.equal(sent.status,"submitted_for_review");
+  assert.equal(sent.rows,1);
+  assert.equal(read("documents/"+draft.id+"/status"),"pending_review");
+  assert.equal(read("reviewQueue/"+draft.id).status,"pending_review");
+  assert.equal(read("journals/"+draft.id),null,"submission to review is not approval or posting");
+  assert.equal(read("ledger/1120/2026-11/"+draft.id+"_2"),null,"sending for review must leave the bank balance unchanged");
+  const approved=await invoke("POST","",{action:"review",id:draft.id,decision:"approve",reason:"Approve isolated draft bank import test"});
+  assert.equal(approved.status,"posted");
+  const journal=read("journals/"+approved.journalId);
+  assert.ok(journal.lines.some(line=>line.accountCode==="6100"&&line.debit===325.5));
+  assert.ok(journal.lines.some(line=>line.accountCode==="1120"&&line.credit===325.5));
+  assert.equal(journal.lines.reduce((sum,line)=>sum+Number(line.debit||0),0),journal.lines.reduce((sum,line)=>sum+Number(line.credit||0),0));
+  assert.equal(read("documents/"+draft.id+"/status"),"posted");
+});
+
+test("unknown financial resources report the requested resource name", async () => {
+  await assert.rejects(invoke("GET","?resource=unknownBankResource"),/Unknown financial data resource: unknownBankResource/);
+});
+
+
 test("bank statement imports retain source columns, detect duplicates across selected files, and reuse analytic coding rules", async () => {
   await invoke("GET","?resource=bootstrap");
   write("chartOfAccounts/1120",{code:"1120",name:"Main Test Bank",type:"asset",nature:"debit",active:true,isGroup:false,isControl:true});
