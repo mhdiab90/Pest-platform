@@ -3473,7 +3473,14 @@ if(action==="submitCash"){
     if(separator>0)sourceRootUpdate={path:"projects/"+id(doc.sourceId.slice(0,separator))+"/events/"+id(doc.sourceId.slice(separator+2)),value:{accountingStatus:status,accountingReviewReason:txt(body.reason,1000),accountingReviewedAt:now,accountingReviewedBy:claims.sub}};
    }else if(doc.type==="journal"&&doc.sourceType==="cashCustody"&&doc.sourceId&&adminPatchRootAt){
     const separator=String(doc.sourceId).indexOf("--");
-    if(separator>0)sourceRootUpdate={path:"cashCustodies/"+id(doc.sourceId.slice(0,separator))+"/transactions/"+id(doc.sourceId.slice(separator+2)),value:{financialReviewStatus:status,financialReviewReason:txt(body.reason,1000),financialReviewedAt:now,financialReviewedBy:claims.sub}};
+    if(separator>0){
+     const ownerUid=id(doc.sourceId.slice(0,separator)),transactionId=id(doc.sourceId.slice(separator+2)),sourcePath="cashCustodies/"+ownerUid+"/transactions/"+transactionId,custody=adminReadRoot?await adminReadRoot(sourcePath):null;
+     sourceRootUpdate={path:sourcePath,value:{financialReviewStatus:status,financialReviewReason:txt(body.reason,1000),financialReviewedAt:now,financialReviewedBy:claims.sub}};
+     if(custody&&custody.reversalOf){
+      const originalPath="cashCustodies/"+ownerUid+"/transactions/"+id(custody.reversalOf),original=adminReadRoot?await adminReadRoot(originalPath):null;
+      if(original&&String(original.reversalTransactionId||"")===transactionId)secondaryRootUpdate={path:originalPath,value:{reversalTransactionId:null,reversalRejectedAt:now,reversalRejectedBy:claims.sub,reversalReviewReason:txt(body.reason,1000)}};
+     }
+    }
    }else if(doc.type==="journal"&&doc.sourceType==="cashCustodyTransfer"&&doc.sourceId&&adminPatchRootAt){
     const ownerUid=id(doc.ownerUid),transactionId=id(doc.custodyTransactionId),transferId=id(doc.custodyTransferId);
     if(!ownerUid||!transactionId||!transferId)throw new Error("مرجع تحويل العهدة غير صالح.");
@@ -3880,6 +3887,11 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     if(custody){
      custodyUpdates.status="approved";
      if(custody.linkedOwnerUid&&custody.linkedTransactionId)await adminPatchRootAt("cashCustodies/"+id(custody.linkedOwnerUid)+"/transactions/"+id(custody.linkedTransactionId),{status:"approved",financialReviewStatus:"posted",financialJournalId:j.id,financialReviewedAt:now,financialReviewedBy:claims.sub});
+     if(custody.reversalOf){
+      const originalPath="cashCustodies/"+ownerUid+"/transactions/"+id(custody.reversalOf),original=adminReadRoot?await adminReadRoot(originalPath):null;
+      if(!original||String(original.reversalTransactionId||"")!==transactionId)throw new Error("حدث العهدة الأصلي لا يطابق طلب العكس؛ أوقف الترحيل وراجع سجل النظام.");
+      secondaryRootUpdate={path:originalPath,value:{status:"reversed",reversedByTransactionId:transactionId,reversedByJournalId:j.id,reversedAt:now,reversedBy:claims.sub}};
+     }
     }
     sourceRootUpdate={path:"cashCustodies/"+ownerUid+"/transactions/"+transactionId,value:custodyUpdates};
    }
@@ -3942,7 +3954,23 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
      ["partnerCurrentAccountTransferHistory/"+correctionId+"/approvedBy"]:claims.sub
     }};
    }
-  await persistFinancialReviewUpdates(updates,sourceRootUpdate,secondaryRootUpdate,adminPatch,adminPatchRoot,adminPatchRootAt);
+  if(doc.type==="invoice"&&j&&adminReadRoot){
+    const invoice=doc,invoiceType=invoice.invoiceType==="purchase"?"purchase":"sales",partyType=invoiceType==="purchase"?"vendor":"client";
+    const candidates=[invoice.projectCode,...(Array.isArray(invoice.lines)?invoice.lines.map(line=>line&&(line.projectCode||line.costCenterId)).filter(Boolean):[])].map(value=>String(value||"").trim()).filter(Boolean);
+    let projectCode="",project=null;
+    for(const candidate of [...new Set(candidates)]){
+     const found=await adminReadRoot("projects/"+id(candidate));
+     if(found){projectCode=id(candidate);project=found;break;}
+    }
+    if(projectCode&&project){
+     const events=project.events&&typeof project.events==="object"?project.events:{};
+     const existingEntry=Object.entries(events).find(([,event])=>event&&String(event.sourceDocumentId||event.linkedInvoiceId||"")===String(doc.id));
+     const eventId=existingEntry?String(existingEntry[0]):"FININV_"+String(doc.id).replace(/[^A-Za-z0-9_-]/g,"_");
+     const event={...(existingEntry&&existingEntry[1]||{}),id:eventId,projectCode,type:invoiceType==="purchase"?"supplier_invoice":"customer_invoice",actionCode:invoiceType==="purchase"?"supplier_invoice":"customer_invoice",actionName:invoiceType==="purchase"?"استلام فاتورة مورد":"إصدار فاتورة للعميل",financialEffect:invoiceType==="purchase"?"payable":"receivable",partyType,partyCode:id(invoice.partyId||""),partyName:txt(invoice.partyName||"",180),date:invoice.date,referenceNo:txt(invoice.number||"",120),invoiceNumber:txt(invoice.number||"",120),amount:Number(invoice.total||invoice.totals&&invoice.totals.total||0),settledAmount:0,currency:invoice.currency||"EGP",status:"posted",accountingStatus:"posted",accountingImpact:true,accountingDocumentId:doc.id,accountingJournalId:j.id,sourceDocumentId:doc.id,linkedInvoiceId:doc.id,createdBy:invoice.createdBy||claims.sub,createdByName:invoice.createdByName||txt(profile.fullName||profile.username||profile.email,120),createdAt:existingEntry&&existingEntry[1].createdAt||invoice.createdAt||now,updatedAt:now};
+     sourceRootUpdate={path:"projects/"+projectCode+"/events/"+eventId,value:event};
+    }
+   }
+   await persistFinancialReviewUpdates(updates,sourceRootUpdate,secondaryRootUpdate,adminPatch,adminPatchRoot,adminPatchRootAt);
   return {success:true,status:"posted",journalId:j.id};
  }
  if(action==="returnToReview"){requireFinanceArea("review","edit");throw new Error("إعادة الإرسال المباشر غير مسموح بها لأنها تتجاوز التحقق المحاسبي. أعد حفظ القيد أو الفاتورة من الشاشة المخصصة ليُعاد احتساب الأخطاء والتحقق من البيانات قبل دخول قائمة المراجعة.");}
