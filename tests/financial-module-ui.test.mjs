@@ -1058,7 +1058,10 @@ test("Jasper bank statements with Transaction Type and Amount columns are accept
 });
 
 test("bank statement coding is reviewed before posting and can reuse saved analytic coding rules", () => {
-  assert.match(source, /action:"submitBankImport"/);
+  assert.match(source, /action:"prepareBankImport"/);
+  assert.match(source, /action:"sendBankImportForReview"/);
+  assert.match(source, /\?resource=bank/);
+  assert.match(source, /كشوف الحساب البنكي المحفوظة/);
   assert.match(source, /action:"setBankOffset"/);
   assert.match(source, /rememberRule:selected\.rememberCodingRule!==false/);
   assert.match(source, /bankAnalyticOptionsFor/);
