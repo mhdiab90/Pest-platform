@@ -455,7 +455,7 @@ test("all searchable account pickers support inline coding and canceling search 
   assert.match(source,/query=opened\?\(hasQuery\?String\(journalPickerSearch\[searchKey\]\|\|''\):''\):String\(selected&&selected\.label\|\|''\)/);
   assert.doesNotMatch(source,/else if\(value\)onChange\(\{\}\)/);
   assert.match(source,/selectWithAdd\('الحساب المحاسبي',accountAnalysisCode/);
-  assert.match(source,/selectWithAdd\('الحساب المقابل',offset/);
+  assert.match(source,/selectWithAdd\(["']الحساب المقابل["'],offset/);
   assert.match(source,/selectWithAdd\('الحساب المحاسبي المرتبط',quickAddForm\.accountCode/);
   assert.match(source,/selectWithAdd\('الحساب الأب',masterForm\.parentCode/);
   assert.match(source,/selectWithAdd\('الحساب الأب',quickAddForm\.parentCode/);
