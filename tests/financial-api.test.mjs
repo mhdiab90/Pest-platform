@@ -261,6 +261,7 @@ test("financial workflow: bootstrap, double-entry review, invoice stock costing 
     action:"saveMaster",kind:"items",
     item:{code:"ITEM-001",name:"Test stock item",unit:"piece",groupCode:"GROUP-1",version:"V1",warehouseCode:"default"}
   });
+  write("projects/PRJ-1",{code:"PRJ-1",name:"Project 1",vendorCodes:["VENDOR-001"],clientCodes:[]});
   const purchase = await invoke("POST","",{
     action:"submitInvoice",type:"purchase",date:"2026-11-18",number:"PUR-001",projectCode:"PRJ-1",
     partyId:"VENDOR-001",partyName:"Supplier Test",currency:"EGP",taxCode:"VAT-IN-14",taxAmount:"",taxRate:14,discount:10,
@@ -345,6 +346,11 @@ test("financial workflow: bootstrap, double-entry review, invoice stock costing 
     action:"review",id:purchase.id,decision:"approve",reason:"purchase approval"
   });
   assert.equal(purchasePosted.status,"posted");
+  const projectInvoiceEvents=Object.values(read("projects/PRJ-1/events")||{});
+  const projectInvoiceEvent=projectInvoiceEvents.find(event=>event&&event.sourceDocumentId===purchase.id);
+  assert.ok(projectInvoiceEvent,"an approved invoice with a project code creates a project timeline event");
+  assert.equal(projectInvoiceEvent.accountingStatus,"posted");
+  assert.equal(projectInvoiceEvent.accountingJournalId,purchasePosted.journalId);
   const purchaseJournal = read("journals/"+purchasePosted.journalId);
   assert.ok(purchaseJournal.lines.some(x=>x.accountCode==="1300"&&x.debit===90),"a stock-only purchase invoice posts its value to inventory");
   assert.equal(purchaseJournal.lines.some(x=>x.accountCode==="6100"&&x.debit>0),false,"a stock-only purchase invoice must not create an operating expense");
