@@ -1432,6 +1432,52 @@ test("project accounting events create review journals and only affect ledgers a
   assert.equal(read("reviewQueue/EVT-GENERAL-NOTE-01"),null,"a non-financial project event does not create a review journal");
 });
 
+
+test("project-linked cash receipts create one timeline event after approval and notify authorized reviewers", async () => {
+  await invoke("GET","?resource=bootstrap");
+  const projectCode="PRJ-CASH-TIMELINE-01",customerCode="CLIENT-CASH-TIMELINE-01";
+  write("projects/"+projectCode,{code:projectCode,name:"Cash Timeline Project",clientCodes:[customerCode],vendorCodes:[]});
+  write("clients/"+customerCode,{code:customerCode,name:"Project Customer"});
+  write("users/FIN-REVIEWER-CASH-01",{uid:"FIN-REVIEWER-CASH-01",status:"active",role:"user",fullName:"Cash Reviewer",permissions:{financial_review:{view:true,approve:true}}});
+  await invoke("GET","?resource=bootstrap");
+  const movement=await invoke("POST","",{action:"submitCash",movementType:"customer_receipt",date:"2026-11-29",amount:250,currency:"EGP",partyId:customerCode,partyName:"Project Customer",projectCode,cashAccountCode:"1110",description:"Project collection"});
+  assert.equal(movement.status,"pending_review");
+  assert.equal(movement.reviewersNotified,1,"the authorized reviewer is notified when the cash movement enters review");
+  assert.ok(movement.pushNotifications.some(item=>item.recipientUid==="FIN-REVIEWER-CASH-01"));
+  assert.ok(Object.keys(read("cashCustodyNotifications/FIN-REVIEWER-CASH-01")||{}).length>0);
+  assert.equal(read("projects/"+projectCode+"/events"),null,"cash movement must not appear as an approved project event before journal approval");
+  const posted=await invoke("POST","",{action:"review",id:movement.id,decision:"approve",reason:"Approve project collection"});
+  assert.equal(posted.status,"posted");
+  const events=Object.values(read("projects/"+projectCode+"/events")||{});
+  const event=events.find(row=>row&&row.sourceDocumentId===movement.id);
+  assert.ok(event,"the approved cash receipt is linked to the project timeline");
+  assert.equal(event.accountingStatus,"posted");
+  assert.equal(event.accountingJournalId,posted.journalId);
+  assert.equal(event.financialEffect,"cash_in");
+  assert.equal(event.amount,250);
+  const journal=read("journals/"+posted.journalId);
+  assert.ok(journal.lines.some(line=>line.accountCode==="2130"&&line.credit===250),"customer receipt remains a customer advance, not a second revenue posting");
+});
+
+test("project cash income and expenses carry the project cost center only on the income or expense line", async () => {
+  await invoke("GET","?resource=bootstrap");
+  const projectCode="PRJ-CASH-CENTER-01";
+  write("projects/"+projectCode,{code:projectCode,name:"Cash Center Project"});
+  write("costCenters/"+projectCode,{code:projectCode,name:"Cash Center Project",projectCode,isProjectCenter:true,active:true});
+  const income=await invoke("POST","",{action:"submitCash",movementType:"other_receipt",date:"2026-11-29",amount:125,currency:"EGP",projectCode,offsetAccountCode:"4200",cashAccountCode:"1110",description:"Project other income"});
+  const incomePosted=await invoke("POST","",{action:"review",id:income.id,decision:"approve",reason:"Approve project income"});
+  assert.equal(incomePosted.status,"posted");
+  const incomeJournal=read("journals/"+incomePosted.journalId);
+  assert.ok(incomeJournal.lines.some(line=>line.accountCode==="4200"&&line.credit===125&&line.costCenterId===projectCode),"project revenue is attributed to the project center");
+  assert.equal(incomeJournal.lines.find(line=>line.accountCode==="1110").costCenterId||"","", "cash control account is not attributed as project revenue");
+  const expense=await invoke("POST","",{action:"submitCash",movementType:"other_payment",date:"2026-11-29",amount:80,currency:"EGP",projectCode,offsetAccountCode:"6100",cashAccountCode:"1110",description:"Project other expense"});
+  const expensePosted=await invoke("POST","",{action:"review",id:expense.id,decision:"approve",reason:"Approve project expense"});
+  assert.equal(expensePosted.status,"posted");
+  const expenseJournal=read("journals/"+expensePosted.journalId);
+  assert.ok(expenseJournal.lines.some(line=>line.accountCode==="6100"&&line.debit===80&&line.costCenterId===projectCode),"project expense is attributed to the project center");
+  assert.equal(expenseJournal.lines.find(line=>line.accountCode==="1110").costCenterId||"","", "cash control account is not attributed as project expense");
+});
+
 test("project invoice events are limited to linked parties, detect duplicate references and notify authorized reviewers", async () => {
   await invoke("GET","?resource=bootstrap");
   const projectCode="PRJ-EVENT-INVOICE-SCOPE-01",vendorCode="VENDOR-EVENT-ALLOWED-01";
