@@ -1079,3 +1079,28 @@ test("bank statement coding is reviewed before posting and can reuse saved analy
   assert.match(apiSource, /validateJournal\(\{date:doc\.date,lines\},chart,centers\)/);
   assert.match(apiSource, /codingSource:rule\?"learned_rule"/);
 });
+
+test("project events use searchable project-scoped party selection and document-assisted OCR", () => {
+  assert.match(indexHtml, /id="project-event-actions"/);
+  assert.match(indexHtml, /id="project-event-parties"/);
+  assert.match(indexHtml, /Search project-linked customers \/ suppliers/);
+  assert.match(indexHtml, /action:'ocrProjectEvent'/);
+  assert.match(indexHtml, /scanProjectEventDocument/);
+  assert.match(apiSource, /if\(action==="ocrProjectEvent"\)/);
+  assert.match(apiSource, /needsHumanReview:true/);
+  assert.match(apiSource, /لا يمكن العثور على الطرف|غير مرتبط بهذا المشروع/);
+});
+
+test("financial project centers show posted revenue, expenses and net project result", () => {
+  assert.match(source, /تحليل إيرادات ومصروفات المشروعات حسب مركز التكلفة/);
+  assert.match(source, /const expenses=values\.expenseDebit-values\.expenseCredit,revenue=values\.revenueCredit-values\.revenueDebit,net=revenue-expenses/);
+});
+
+test("custody financial movements cannot be deleted and must use reviewed reversal events", () => {
+  assert.match(indexHtml, /reverseCashCustodyMovement/);
+  assert.match(indexHtml, /reverseCashCustodyTransaction/);
+  assert.match(indexHtml, /لا يجوز حذف حركة عهدة لها قيمة أو أثر على المشروع أو الحسابات/);
+  assert.match(apiSource, /if\(action==="reverseCashCustodyTransaction"\)/);
+  assert.match(apiSource, /original_pending_review/);
+  assert.match(apiSource, /reversedByJournalId/);
+});
