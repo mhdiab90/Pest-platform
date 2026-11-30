@@ -660,6 +660,13 @@ export async function handleFinancialRequest(ctx){
    rootUpdates[eventPath+"/accountingDocumentId"]=journalId;
    rootUpdates[eventPath+"/accountingJournalId"]=journalId;
   }
+  if(transaction.projectEventReversal&&projectCode){
+   const reversalEvent=transaction.projectEventReversal;
+   rootUpdates["projects/"+projectCode+"/events/"+id(reversalEvent.id)]=reversalEvent;
+   if(reversalEvent.reversesEventId)rootUpdates["projects/"+projectCode+"/events/"+id(reversalEvent.reversesEventId)+"/reversalEventId"]=id(reversalEvent.id);
+   rootUpdates["cashCustodies/"+ownerUid+"/transactions/"+transactionId+"/linkedProjectEventId"]=id(reversalEvent.id);
+   rootUpdates["cashCustodies/"+ownerUid+"/transactions/"+transactionId+"/projectEventReversal"]=null;
+  }
   if(!adminPatchRoot)throw new Error("خدمة حفظ قيد العهدة غير متاحة.");
   const notificationBatch=await buildFinancialReviewNotifications(journalId,"حركة عهدة بانتظار المراجعة",employeeName+" — "+txt(transaction.description||movement,200)+" — "+amount.toFixed(2)+" EGP",now);
   Object.assign(rootUpdates,notificationBatch.updates);
@@ -2147,11 +2154,25 @@ export async function handleFinancialRequest(ctx){
     if(!original||original.ownerUid!==ownerUid)throw new Error("حركة العهدة الأصلية غير موجودة.");
     if(original.pairRole==="counterparty")throw new Error("اعكس الحركة الأصلية من دفتر صاحب الحركة، وليس من السجل المقابل.");
     if(original.reversalTransactionId)throw new Error("تم تسجيل حدث عكسي لهذه الحركة بالفعل.");
-    if(["cancelled","rejected"].includes(String(original.status||"")))throw new Error("لا يمكن عكس حركة ملغاة أو مرفوضة.");
+    if(["cancelled","rejected","reversed"].includes(String(original.status||"")))throw new Error("لا يمكن عكس حركة ملغاة أو مرفوضة أو معكوسة.");
     const reverseTypes={receipt:"return",topup:"return",expense:"refund",return:"receipt",refund:"expense",adjustment_in:"adjustment_out",adjustment_out:"adjustment_in"},reverseType=reverseTypes[String(original.type||"")];
     if(!reverseType)throw new Error("هذا النوع من حركات العهدة لا يدعم العكس التلقائي. اطلب من المحاسب إنشاء قيد تسوية معتمد.");
+    const sourceJournalId=id(original.financialDocumentId||await adminRead("cashCustodyJournalLinks/"+ownerUid+"/"+transactionId)||"");
+    const sourceJournal=sourceJournalId?await adminRead("documents/"+sourceJournalId):null;
+    if(!sourceJournal||sourceJournal.status!=="posted"){
+     const staged=sourceJournal?{id:sourceJournalId,status:sourceJournal.status}:await submitCashCustodyJournalRecord(ownerUid,transactionId);
+     return {success:true,status:"original_pending_review",originalJournalId:staged.id||sourceJournalId||"",originalJournalStatus:staged.status||"pending_review",message:"يجب اعتماد الحركة الأصلية أولاً قبل إنشاء الحدث العكسي.",pushNotifications:staged.pushNotifications||[]};
+    }
     const reversalId=uid("CUST-REV"),reverseNow=Date.now(),description="عكس حركة العهدة "+transactionId+" — "+txt(original.description||original.type,220);
     const reversal={id:reversalId,ownerUid,type:reverseType,amount:num(original.amount),currency:String(original.currency||"EGP").toUpperCase(),date:date(body.date||new Date(reverseNow).toISOString().slice(0,10)),counterparty:txt(original.counterparty||"",180),counterpartyType:txt(original.counterpartyType||"",20),counterpartyUid:original.counterpartyUid||null,counterpartyCode:original.counterpartyCode||null,counterpartyName:txt(original.counterpartyName||"",180),projectCode:txt(original.projectCode||"",120),reference:"REV-"+txt(original.reference||transactionId,100),description,status:"pending",createdBy:claims.sub,createdByName:txt(profile.fullName||profile.username||profile.email,120),createdAt:reverseNow,reversalOf:transactionId,financialReviewStatus:"pending_review",bookScope:original.bookScope||"personal"};
+    if(original.linkedProjectEventId&&original.projectCode){
+     const originalEvent=adminReadRoot?await adminReadRoot("projects/"+id(original.projectCode)+"/events/"+id(original.linkedProjectEventId)):null;
+     if(originalEvent){
+      const partyType=txt(originalEvent.partyType||"",16),actionCode=partyType==="client"?"customer_refund":partyType==="vendor"?"supplier_refund":"custody_reversal",eventId=uid("PRJ-REV");
+      reversal.linkedProjectEventId=eventId;
+      reversal.projectEventReversal={id:eventId,projectCode:id(original.projectCode),type:actionCode,actionCode,actionName:"عكس حركة العهدة — "+txt(originalEvent.actionName||original.description||transactionId,180),financialEffect:partyType==="client"?"cash_out":partyType==="vendor"?"cash_in":"none",partyType,partyCode:txt(originalEvent.partyCode||"",120),partyName:txt(originalEvent.partyName||"",180),date:reversal.date,referenceNo:reversal.reference,amount:reversal.amount,settledAmount:reversal.amount,currency:reversal.currency,status:"pending_review",note:description,linkedCashCustodyOwnerUid:ownerUid,linkedCashCustodyId:reversalId,reversesEventId:id(originalEvent.id),accountingStatus:"pending_review",accountingImpact:true,createdBy:claims.sub,createdByName:reversal.createdByName,createdAt:reverseNow};
+     }
+    }
     if(!adminPatchRoot)throw new Error("خدمة إنشاء الحدث العكسي للعهدة غير متاحة.");
     await adminPatchRoot({
      ["cashCustodies/"+ownerUid+"/transactions/"+reversalId]:reversal,
