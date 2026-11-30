@@ -4015,7 +4015,7 @@ const renderReview=()=>panel('مركز المراجعة والفحص والاع�
   bankRows.length?h("div",{className:"grid grid-cols-2 md:grid-cols-4 gap-2"},
    metric("عدد الحركات",String(bankRows.length)),metric("إجمالي الوارد",fmt(bankRows.filter(row=>row.direction==="in").reduce((sum,row)=>sum+row.amount,0))),
    metric("إجمالي الصادر",fmt(bankRows.filter(row=>row.direction==="out").reduce((sum,row)=>sum+row.amount,0))),
-   metric("صافي الحركة",fmt(bankRows.reduce((sum,row)=>sum+(row.direction==="in"?row.amount:-row.amount),0))):null,
+   metric("صافي الحركة",fmt(bankRows.reduce((sum,row)=>sum+(row.direction==="in"?row.amount:-row.amount),0)))):null,
   bankRows.length?table(["الملف","تاريخ الحركة","تاريخ القيمة","الوصف","المرجع","المبلغ","النوع","الرصيد بعد الحركة"],bankRows.slice(0,80).map((row,index)=>h("tr",{key:index,className:"border-t"},
    h("td",{className:"p-2 text-xs"},row.sourceFileName),h("td",{className:"p-2 whitespace-nowrap"},row.date),h("td",{className:"p-2 whitespace-nowrap"},row.valueDate),
    h("td",{className:"p-2 min-w-[240px]"},row.description),h("td",{className:"p-2"},row.reference||"—"),h("td",{className:"p-2 text-end font-bold"},fmt(row.amount)),
