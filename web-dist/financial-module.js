@@ -3940,7 +3940,7 @@ const renderReview=()=>panel('مركز المراجعة والفحص والاع�
       ),
       button("حفظ الحساب والتحليل ومركز التكلفة",reviewSave,"primary",busy||!canFinance("bank","edit")||!offset||(Boolean(requiredPartyType)&&(!partyType||partyType!==requiredPartyType||!selected.partyId)))
      );
-    })():null,
+    })()):null,
    h('div',{className:'flex flex-wrap gap-2'},
      canFinance("review","approve")?button('اعتماد وترحيل',()=>reviewAction(selected.status==='duplicate_review'?'approveDuplicate':'approve'),'success',busy):null,
      canFinance("review","edit")?button('إعادة للتصحيح',()=>reviewAction('return'),'muted',busy):null,
