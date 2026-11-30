@@ -3658,20 +3658,22 @@ const renderPartnerCurrent=()=>{
 };
 const renderCostCenterAnalysis = function() {
   const rowsByCenter=centers.map(function(center){
-   const values=flat.filter(function(line){
-    if(line.costCenterId!==center.code)return false;
+   const values=flat.filter(function(line){return line.costCenterId===center.code;}).reduce(function(sum,line){
     const account=accounts.find(function(item){return item.code===line.accountCode;});
-    return account&&account.type==='expense';
-   }).reduce(function(sum,line){sum.debit+=n(line.debit);sum.credit+=n(line.credit);return sum;},{debit:0,credit:0});
+    if(account&&account.type==='expense'){sum.expenseDebit+=n(line.debit);sum.expenseCredit+=n(line.credit);}
+    if(account&&account.type==='revenue'){sum.revenueDebit+=n(line.debit);sum.revenueCredit+=n(line.credit);}
+    return sum;
+   },{expenseDebit:0,expenseCredit:0,revenueDebit:0,revenueCredit:0});
+   const expenses=values.expenseDebit-values.expenseCredit,revenue=values.revenueCredit-values.revenueDebit,net=revenue-expenses;
    return h('tr',{key:center.code,className:'border-t'},
     h('td',{className:'p-2'},center.code+' — '+center.name),
     h('td',{className:'p-2'},center.projectCode||'—'),
-    h('td',{className:'p-2'},fmt(values.debit)),
-    h('td',{className:'p-2'},fmt(values.credit)),
-    h('td',{className:'p-2 font-bold'},fmt(values.debit-values.credit))
+    h('td',{className:'p-2 text-emerald-700'},fmt(revenue)),
+    h('td',{className:'p-2 text-rose-700'},fmt(expenses)),
+    h('td',{className:'p-2 font-bold'},fmt(net))
    );
   });
-  return panel('تحليل المصروفات الفعلية حسب مركز التكلفة','المبالغ من القيود المرحلة بالفترة المحددة فقط.',table(['مركز التكلفة','المشروع','إجمالي المدين','إجمالي الدائن','صافي المصروف'],rowsByCenter));
+  return panel('تحليل إيرادات ومصروفات المشروعات حسب مركز التكلفة','الإيرادات والمصروفات الفعلية من القيود المرحلة بالفترة المحددة فقط؛ صافي النتيجة = الإيرادات − المصروفات.',table(['مركز التكلفة','المشروع','الإيرادات','المصروفات','صافي نتيجة المشروع'],rowsByCenter));
  };
  const reviewDetailItem=(label,value)=>h('div',{className:'min-w-0 rounded-lg border bg-white p-3'},h('div',{className:'text-xs font-semibold text-slate-500 mb-1'},label),h('div',{className:'text-sm font-bold text-slate-900 break-words'},value===undefined||value===null||value===''?'—':String(value)));
  const reviewAccountLabel=code=>{
