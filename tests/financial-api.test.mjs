@@ -2710,3 +2710,41 @@ test("unposting and reapproving a partner current-account transfer uses an atomi
   assert.equal(read("journals/"+journalId+"/status"),"posted");
   assert.equal(read("cashCustodies/"+ownerUid+"/transactions/"+transactionId+"/partnerCurrentAccountTransfer/lastReviewStatus"),"posted");
 });
+
+
+test("unposting a partner current-account journal atomically removes its ledger impact and returns its source to review", async () => {
+  await invoke("GET","?resource=bootstrap");
+  write("chartOfAccounts/TEST-PARTNER-EXP",{code:"TEST-PARTNER-EXP",name:"Partner transfer test expense",type:"expense",nature:"debit",active:true,isGroup:false});
+  write("chartOfAccounts/TEST-PARTNER-CASH",{code:"TEST-PARTNER-CASH",name:"Partner transfer test cash",type:"asset",nature:"debit",active:true,isGroup:false});
+  const ownerUid="PARTNER-ATOMIC-OWNER",transactionId="PARTNER-ATOMIC-TXN",transferId="PARTNER-ATOMIC-TRANSFER";
+  const journalId="PARTNER-ATOMIC-UNPOST",sourceId=ownerUid+"--"+transactionId+"--"+transferId;
+  const journal={id:journalId,type:"journal",status:"posted",date:"2026-11-18",sourceType:"partnerCurrentAccountTransfer",sourceId,
+    transferDirection:"toCurrent",description:"Partner current test",lines:[
+      {accountCode:"TEST-PARTNER-EXP",debit:125,credit:0,description:"Expense"},
+      {accountCode:"TEST-PARTNER-CASH",debit:0,credit:125,description:"Cash"}
+    ]};
+  write("journals/"+journalId,journal);
+  write("documents/"+journalId,journal);
+  write("cashCustodies/"+ownerUid+"/transactions/"+transactionId,{id:transactionId,bookScope:"personal",type:"expense",amount:125,status:"approved",
+    partnerCurrentAccountTransfer:{active:true,pending:false,pendingJournalId:null,pendingTransferId:null,pendingDirection:null,lastJournalId:journalId}});
+  write("ledger/TEST-PARTNER-EXP/2026-11/"+journalId+"_1",{journalId,accountCode:"TEST-PARTNER-EXP",debit:125,credit:0});
+  write("partyLedger/partnerCurrentAccount/"+ownerUid+"/2026-11/"+journalId+"_1",{journalId,lineNo:1,accountCode:"TEST-PARTNER-EXP",debit:125,credit:0});
+  write("ledger/TEST-PARTNER-CASH/2026-11/"+journalId+"_2",{journalId,accountCode:"TEST-PARTNER-CASH",debit:0,credit:125});
+  write("periods/2026-11/entries/"+journalId,journal);
+
+  const rootCount=adminPatchRootCalls.length,childCount=adminPatchRootAtCalls.length;
+  const result=await invoke("POST","",{action:"unpostJournal",id:journalId,reason:"Return to review from the partner statement"});
+  assert.equal(result.unposted,true);
+  assert.equal(adminPatchRootCalls.length,rootCount+1,"financial changes and the source marker must share one root PATCH");
+  assert.equal(adminPatchRootAtCalls.length,childCount,"no invalid child PATCH with slash-delimited keys is allowed");
+  const patch=adminPatchRootCalls[adminPatchRootCalls.length-1];
+  assert.equal(patch["financial/journals/"+journalId],null);
+  assert.equal(patch["financial/ledger/TEST-PARTNER-EXP/2026-11/"+journalId+"_1"],null);
+  assert.equal(patch["financial/partyLedger/partnerCurrentAccount/"+ownerUid+"/2026-11/"+journalId+"_1"],null);
+  assert.equal(patch["cashCustodies/"+ownerUid+"/transactions/"+transactionId+"/partnerCurrentAccountTransfer/pending"],true);
+  assert.equal(read("documents/"+journalId+"/status"),"pending_review");
+  assert.equal(read("journals/"+journalId),null);
+  assert.equal(read("ledger/TEST-PARTNER-EXP/2026-11/"+journalId+"_1"),null);
+  assert.equal(read("partyLedger/partnerCurrentAccount/"+ownerUid+"/2026-11/"+journalId+"_1"),null);
+  assert.equal(read("cashCustodies/"+ownerUid+"/transactions/"+transactionId+"/partnerCurrentAccountTransfer/pending"),true);
+});

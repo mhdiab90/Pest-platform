@@ -1008,3 +1008,25 @@ test("statement descriptions open full journal details and load an uncached jour
   const partyStatements = source.slice(source.indexOf("const renderPartyStatements"), source.indexOf("const renderPartnerCurrent=()=>{"));
   assert.match(partyStatements, /statementDescriptionLink\(line,line\.description\|\|line\.journalDescription\)/);
 });
+
+
+test("statement journal and account detail dialogs are mounted globally, and any statement row opens its journal", () => {
+  assert.match(source, /const statementJournalRowProps=line=>/);
+  assert.match(source, /onClick:event=>\{if\(!isInteractiveTarget\(event\)\)openFromRow\(\);\}/);
+  assert.match(source, /statementJournalRowProps\(line\)/);
+  assert.match(source, /noticeElement,content,accountDetailModal,statementJournalModal,renderQuickAdd\(\)/);
+  assert.doesNotMatch(source, /selectedEntity\?statementJournalModal:null/);
+  assert.doesNotMatch(source, /accountDetailModal,statementJournalModal\s*\)\s*;/);
+  const partner = source.slice(source.indexOf("const renderPartnerCurrent=()=>{"), source.indexOf("const renderCostCenterAnalysis"));
+  assert.match(partner, /statementJournalRowProps\(line\)/);
+  assert.match(partner, /statementJournalRowProps\(\{journalId:linkedJournalId\}\)/);
+  assert.match(partner, /marker\.pending===true\|\|marker\.pendingJournalId\|\|marker\.pendingTransferId/);
+});
+
+test("statement journal actions return the original entry to review before it can appear in posted statements again", () => {
+  assert.match(source, /button\('تعديل \/ فك الترحيل وإرجاع للمراجعة',\(\)=>void unpostJournalDocument\(statementJournal\)/);
+  assert.match(source, /unpostJournalDocument=async\(doc\)=>/);
+  assert.match(source, /setTab\("review"\)/);
+  assert.match(source, /statementJournalPosted\?h\('p'.*لن يظهر في الكشوف المرحلة حتى إعادة اعتماده/);
+  assert.match(source, /button\(statementJournalPosted&&!statementJournalManual\?'حذف القيد ومصدره':'حذف القيد'/);
+});

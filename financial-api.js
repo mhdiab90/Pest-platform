@@ -753,7 +753,10 @@ export async function handleFinancialRequest(ctx){
    const item=savedDocument||(postedJournal&&typeof postedJournal==="object"?{...postedJournal,id:postedJournal.id||docId,type:"journal"}:null);
    if(!item)throw new Error("المستند المطلوب غير موجود أو تم نقله من قائمة المراجعة.");
    const activeAssignment=item.status==="assigned"&&item.assignedTo===claims.sub&&item.assignmentId&&await adminRead("assignments/"+claims.sub+"/"+id(item.assignmentId));
-   if(!hasFinanceArea("review","view")&&!hasFinanceArea(documentPermissionArea(item),"view")&&!activeAssignment)throw new Error("ليس لديك صلاحية عرض هذا المستند.");
+   const statementJournalAccess=item.type==="journal"&&(
+    hasFinanceArea("partyStatements","view")||hasFinanceArea("reports","view")||hasPermission(profile,"statement","view")
+   );
+   if(!hasFinanceArea("review","view")&&!hasFinanceArea(documentPermissionArea(item),"view")&&!activeAssignment&&!statementJournalAccess)throw new Error("ليس لديك صلاحية عرض هذا المستند.");
    let sourceDetails=null;
    if(item.type==="journal"&&item.sourceType==="cashCustody"&&item.sourceId&&adminReadRoot){
     const separator=String(item.sourceId).indexOf("--");
@@ -2352,15 +2355,16 @@ export async function handleFinancialRequest(ctx){
     updates["audit/"+uid("AUD")]={action:"unpost_linked_journal_chain",documentId:linkedId,rootDocumentId:journalId,previousStatus:record.status||"",sourceType:record.sourceType||"manual",sourceId:record.sourceId||"",reversalOf:record.reversalOf||"",revisionOf:record.revisionOf||"",unpostedAt:now,uid:claims.sub,reason,snapshot:record,stockEffects:linkedId===rootId?stockEffects:[],inventoryWarnings:linkedId===rootId?warnings:[]};
    }
    if(!returnedReviewIds.length&&!returnedInvoiceIds.length)throw new Error("لم يتم العثور على مستند مصدر أو قيد يمكن إعادته للمراجعة.");
-   await adminPatch(updates);
-   if(rootPatches.length){
-    if(!adminPatchRootAt)throw new Error("تعذر تحديث سجل المصدر الخارجي؛ راجع مسؤول النظام قبل إعادة المراجعة.");
-    if(adminPatchRoot){
-     const rootUpdates={};
-     rootPatches.forEach(patch=>Object.entries(patch.value).forEach(([key,value])=>{rootUpdates[patch.path+"/"+key]=value;}));
-     await adminPatchRoot(rootUpdates);
-    }else{
-     for(const patch of rootPatches)await adminPatchRootAt(patch.path,patch.value);
+   if(rootPatches.length&&adminPatchRoot){
+    const rootUpdates={};
+    Object.entries(updates).forEach(([path,value])=>{rootUpdates["financial/"+path]=value;});
+    rootPatches.forEach(patch=>Object.entries(patch.value).forEach(([key,value])=>{rootUpdates[patch.path+"/"+key]=value;}));
+    await adminPatchRoot(rootUpdates);
+   }else{
+    await adminPatch(updates);
+    if(rootPatches.length){
+     if(!adminPatchRootAt)throw new Error("تعذر تحديث سجل المصدر الخارجي؛ راجع مسؤول النظام قبل إعادة المراجعة.");
+     for(const patch of rootPatches)await adminPatchRootAt(patch.path,nestRtdbPatchObject(patch.value));
     }
    }
    const primaryReviewId=returnedInvoiceIds[0]||returnedReviewIds[0]||"";
