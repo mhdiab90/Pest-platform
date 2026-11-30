@@ -4050,7 +4050,7 @@ const renderReview=()=>panel('مركز المراجعة والفحص والاع�
     const offsetName=offsetCode?((posting.find(account=>String(account.code)===offsetCode)||{}).name||offsetCode):"حساب مقابل غير محدد — يستكمل قبل الاعتماد";
     const bankLabel=bankCode+" — "+bankName,offsetLabel=offsetCode+" — "+offsetName,amount=n(line.amount),incoming=line.direction==="in";
     const pair=incoming?[[bankLabel,amount,0],[offsetLabel,0,amount]]:[[offsetLabel,amount,0],[bankLabel,0,amount]];
-    const movementStatus=line.status==="draft"?"مسودة":line.status==="pending_review"?"بانتظار المراجعة":line.status==="duplicate_review"?"تكرار محتمل":line.status==="posted"?"مرحّل":status(line.status||"غير محدد");
+    const movementStatus=line.status==="draft"?(line.duplicateOf?"مسودة — تكرار محتمل":"مسودة"):line.status==="pending_review"?"بانتظار المراجعة":line.status==="duplicate_review"?"تكرار محتمل":line.status==="posted"?"مرحّل":status(line.status||"غير محدد");
     return pair.map((entry,index)=>h("tr",{key:String(line.id)+"-"+index,className:"border-t"},
      h("td",{className:"p-2 text-xs whitespace-nowrap"},line.date||"—"),h("td",{className:"p-2 text-xs"},line.reference||line.sourceRowNumber||line.id),
      h("td",{className:"p-2 text-xs min-w-[220px]"},entry[0]),h("td",{className:"p-2 text-end"},fmt(entry[1])),h("td",{className:"p-2 text-end"},fmt(entry[2])),
@@ -4082,8 +4082,8 @@ const renderReview=()=>panel('مركز المراجعة والفحص والاع�
    h("td",{className:"p-2 min-w-[240px]"},row.description),h("td",{className:"p-2"},row.reference||"—"),h("td",{className:"p-2 text-end font-bold"},fmt(row.amount)),
    h("td",{className:"p-2"},row.direction==="in"?"وارد / Credit":"صادر / Debit"),h("td",{className:"p-2 text-end"},row.bankBalance===""?"—":fmt(row.bankBalance))
   ))):null,
-  bankRows.length>80?h("p",{className:"text-xs text-slate-500"},"يتم عرض أول 80 حركة هنا، وسيتم إرسال جميع الحركات إلى المراجعة."):null,
-  h("p",{className:"rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900"},"الرفع لا يرحّل القيود. ينشئ النظام مستندًا لكل حركة بحالة بانتظار المراجعة، ويقترح الحساب والطرف التحليلي من قواعد التوجيه التي سبق حفظها. راجع كل حركة ثم اعتمدها من شاشة المراجعة."),
+  bankRows.length>80?h("p",{className:"text-xs text-slate-500"},"يتم عرض أول 80 حركة في المعاينة المحلية. احفظ الكشف كمسودة أولًا قبل إرساله إلى المراجعة."):null,
+  h("p",{className:"rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900"},"الرفع يحفظ الحركات كمسودات مستقلة ويعرض القيد المقترح. لن تدخل الحركات إلى قائمة المراجعة إلا بعد الضغط على إرسال الحركات للمراجعة، ولن تؤثر في الأستاذ أو الأرصدة قبل اعتماد القيد."),
   bankRows.length?h("p",{className:"rounded-lg border border-blue-200 bg-blue-50 p-2 text-xs text-blue-900"},"تمت قراءة الملف محليًا. إذا لم تظهر المسودة المحفوظة أدناه، راجع رسالة الخطأ قبل إعادة رفع الملف حتى لا تتكرر الحركات."):null,
   savedImports.length?h("div",{className:"space-y-3"},h("h3",{className:"font-bold text-sm"},"كشوف الحساب البنكي المحفوظة — معاينة القيود قبل المراجعة"),...importPanels):panel("كشوف الحساب البنكي","لا توجد كشوف محفوظة حتى الآن.",h("p",{className:"text-xs text-slate-500"},"بعد رفع ملف البنك ستظهر الحركات هنا كمسودات قبل إرسالها إلى المراجعة."))
   ));
