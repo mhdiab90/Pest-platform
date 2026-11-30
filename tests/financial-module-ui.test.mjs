@@ -7,6 +7,8 @@ const indexHtml = readFileSync(new URL("../index.html", import.meta.url), "utf8"
 const apiSource = readFileSync(new URL("../financial-api.js", import.meta.url), "utf8");
 const crmSource = readFileSync(new URL("../pest-crm-module.js", import.meta.url), "utf8");
 const reportsSource = source.slice(source.indexOf("const renderReports=()=>"), source.indexOf("const accountAnalysisLabelForParty"));
+const custodyRules = JSON.parse(readFileSync(new URL("../firebase-rules/Pest-Platform-Firebase-Rules-Custody-v15-Financial-Reversal-Protection.json", import.meta.url), "utf8"));
+
 
 test("account analysis drills from account balance to analytical source and posted journal lines", () => {
   assert.ok(source.includes('accountAnalysis:"reports"'));
@@ -1110,4 +1112,13 @@ test("custody financial movements cannot be deleted and must use reviewed revers
   assert.match(apiSource, /if\(action==="reverseCashCustodyTransaction"\)/);
   assert.match(apiSource, /original_pending_review/);
   assert.match(apiSource, /reversedByJournalId/);
+});
+
+test("Firebase custody rules block deleting non-empty or financially linked movements", () => {
+  const writeRule=custodyRules.rules.cashCustodies.$ownerUid.transactions.$transactionId[".write"];
+  assert.match(writeRule, /data\.child\('amount'\)\.val\(\) === 0/);
+  assert.match(writeRule, /!data\.child\('financialDocumentId'\)\.exists\(\)/);
+  assert.match(writeRule, /!data\.child\('financialJournalId'\)\.exists\(\)/);
+  assert.match(writeRule, /!data\.child\('financialReviewStatus'\)\.exists\(\)/);
+  assert.match(writeRule, /!data\.child\('linkedProjectEventId'\)\.exists\(\)/);
 });
