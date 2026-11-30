@@ -7,6 +7,8 @@ const indexHtml = readFileSync(new URL("../index.html", import.meta.url), "utf8"
 const apiSource = readFileSync(new URL("../financial-api.js", import.meta.url), "utf8");
 const crmSource = readFileSync(new URL("../pest-crm-module.js", import.meta.url), "utf8");
 const reportsSource = source.slice(source.indexOf("const renderReports=()=>"), source.indexOf("const accountAnalysisLabelForParty"));
+const custodyRules = JSON.parse(readFileSync(new URL("../firebase-rules/Pest-Platform-Firebase-Rules-Custody-v15-Financial-Reversal-Protection.json", import.meta.url), "utf8"));
+
 
 test("account analysis drills from account balance to analytical source and posted journal lines", () => {
   assert.ok(source.includes('accountAnalysis:"reports"'));
@@ -1078,4 +1080,45 @@ test("bank statement coding is reviewed before posting and can reuse saved analy
   assert.match(apiSource, /duplicate_review/);
   assert.match(apiSource, /validateJournal\(\{date:doc\.date,lines\},chart,centers\)/);
   assert.match(apiSource, /codingSource:rule\?"learned_rule"/);
+});
+
+test("project events use searchable project-scoped party selection and document-assisted OCR", () => {
+  assert.match(indexHtml, /id="project-event-actions"/);
+  assert.match(indexHtml, /id="project-event-parties"/);
+  assert.match(indexHtml, /Search project-linked customers \/ suppliers/);
+  assert.match(indexHtml, /action:'ocrProjectEvent'/);
+  assert.match(indexHtml, /projectEvent\.netTotal/);
+  assert.match(indexHtml, /projectEvent\.taxAmount/);
+  assert.match(apiSource, /accountCode:"1410",debit:taxAmount/);
+  assert.match(apiSource, /accountCode:"2110",debit:0,credit:taxAmount/);
+  assert.match(apiSource, /Math\.abs\(invoiceNetTotal\+invoiceTaxAmount-amount\)>0\.01/);
+  assert.match(indexHtml, /scanProjectEventDocument/);
+  assert.match(apiSource, /if\(action==="ocrProjectEvent"\)/);
+  assert.match(apiSource, /needsHumanReview:true/);
+  assert.match(apiSource, /لا يمكن العثور على الطرف|غير مرتبط بهذا المشروع/);
+});
+
+test("financial project centers show posted revenue, expenses and net project result", () => {
+  assert.match(source, /تحليل إيرادات ومصروفات المشروعات حسب مركز التكلفة/);
+  assert.match(source, /const expenses=values\.expenseDebit-values\.expenseCredit,revenue=values\.revenueCredit-values\.revenueDebit,net=revenue-expenses/);
+  assert.match(apiSource, /sourceJournalId:doc\.id/);
+  assert.match(apiSource, /doc\.sourceType==="manual"/);
+});
+
+test("custody financial movements cannot be deleted and must use reviewed reversal events", () => {
+  assert.match(indexHtml, /reverseCashCustodyMovement/);
+  assert.match(indexHtml, /reverseCashCustodyTransaction/);
+  assert.match(indexHtml, /لا يجوز حذف حركة عهدة لها قيمة أو أثر على المشروع أو الحسابات/);
+  assert.match(apiSource, /if\(action==="reverseCashCustodyTransaction"\)/);
+  assert.match(apiSource, /original_pending_review/);
+  assert.match(apiSource, /reversedByJournalId/);
+});
+
+test("Firebase custody rules block deleting non-empty or financially linked movements", () => {
+  const writeRule=custodyRules.rules.cashCustodies.$ownerUid.transactions.$transactionId[".write"];
+  assert.match(writeRule, /data\.child\('amount'\)\.val\(\) === 0/);
+  assert.match(writeRule, /!data\.child\('financialDocumentId'\)\.exists\(\)/);
+  assert.match(writeRule, /!data\.child\('financialJournalId'\)\.exists\(\)/);
+  assert.match(writeRule, /!data\.child\('financialReviewStatus'\)\.exists\(\)/);
+  assert.match(writeRule, /!data\.child\('linkedProjectEventId'\)\.exists\(\)/);
 });
