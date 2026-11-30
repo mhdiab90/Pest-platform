@@ -1426,6 +1426,24 @@ test("project accounting events create review journals and only affect ledgers a
   assert.equal(read("reviewQueue/EVT-GENERAL-NOTE-01"),null,"a non-financial project event does not create a review journal");
 });
 
+test("project invoice events are limited to linked parties, detect duplicate references and notify authorized reviewers", async () => {
+  await invoke("GET","?resource=bootstrap");
+  const projectCode="PRJ-EVENT-INVOICE-SCOPE-01",vendorCode="VENDOR-EVENT-ALLOWED-01";
+  write("projects/"+projectCode,{code:projectCode,name:"Event Invoice Scope",vendorCodes:[vendorCode],clientCodes:[]});
+  write("vendors/"+vendorCode,{code:vendorCode,name:"Linked Supplier",taxNumber:"123456789"});
+  write("users/FIN-REVIEWER-EVENT-01",{uid:"FIN-REVIEWER-EVENT-01",status:"active",role:"user",fullName:"Authorized Reviewer",permissions:{financial_review:{view:true,approve:true}}});
+  await invoke("GET","?resource=bootstrap");
+  const event={id:"EVT-SUPPLIER-INVOICE-SCOPE-01",actionCode:"supplier_invoice",actionName:"استلام فاتورة مورد",date:"2026-11-29",partyType:"vendor",partyCode:vendorCode,referenceNo:"SUP-INV-9901",invoiceNumber:"SUP-INV-9901",amount:450,settledAmount:0,currency:"EGP",status:"open"};
+  const result=await invoke("POST","",{action:"submitProjectEvent",projectCode,event});
+  assert.equal(result.accountingStatus,"pending_review");
+  assert.ok(read("reviewQueue/"+result.journalId),"the invoice event creates a draft journal in review");
+  assert.ok(result.pushNotifications.some(item=>item.recipientUid==="FIN-REVIEWER-EVENT-01"),"a user with review and approval permission is notified");
+  assert.ok(Object.keys(read("cashCustodyNotifications/FIN-REVIEWER-EVENT-01")||{}).length>0,"the review notification is persisted for the authorized reviewer");
+  await assert.rejects(invoke("POST","",{action:"submitProjectEvent",projectCode,event:{...event,id:"EVT-SUPPLIER-INVOICE-DUP-02"}}),/مسجل بالفعل/);
+  await assert.rejects(invoke("POST","",{action:"submitProjectEvent",projectCode,event:{...event,id:"EVT-SUPPLIER-INVOICE-UNLINKED",partyCode:"VENDOR-NOT-LINKED-01",invoiceNumber:"SUP-INV-UNLINKED"}}),/غير مرتبط بهذا المشروع/);
+  assert.equal(Object.keys(read("reviewQueue")||{}).filter(key=>key===result.journalId).length,1,"duplicate and unlinked events must not create extra review journals");
+});
+
 test("reviewers can edit project-event journals before posting", async () => {
   await invoke("GET","?resource=bootstrap");
   const projectCode="PRJ-REVIEW-JOURNAL-01";
@@ -1720,6 +1738,38 @@ test("personal custody movements create a single accounting review journal and a
   assert.equal(read("cashCustodies/test-admin/transactions/"+mirrorId+"/financialReviewStatus"),"posted");
 });
  
+test("personal custody corrections create a linked inverse event and reverse the original only after the inverse journal is approved", async () => {
+  await invoke("GET","?resource=bootstrap");
+  const ownerUid="test-admin",projectCode="PRJ-CUSTODY-REVERSAL-01",originalId="CUSTODY-REVERSAL-ORIGINAL-01",originalEventId="EVT-CUSTODY-ORIGINAL-01",originalJournalId="CUSTODY-REVERSAL-POSTED-JOURNAL-01",vendorCode="VENDOR-CUSTODY-REVERSAL-01";
+  write("users/FIN-REVIEWER-CUSTODY-01",{uid:"FIN-REVIEWER-CUSTODY-01",status:"active",role:"user",fullName:"Custody Reviewer",permissions:{financial_review:{view:true,approve:true}}});
+  write("vendors/"+vendorCode,{code:vendorCode,name:"Reversal Supplier"});
+  write("projects/"+projectCode,{code:projectCode,name:"Custody Reversal Project",vendorCodes:[vendorCode],clientCodes:[]});
+  write("projects/"+projectCode+"/events/"+originalEventId,{id:originalEventId,projectCode,actionCode:"supplier_payment",actionName:"سداد مورد من العهدة",partyType:"vendor",partyCode:vendorCode,partyName:"Reversal Supplier",date:"2026-11-20",amount:100,status:"posted",accountingStatus:"posted"});
+  write("documents/"+originalJournalId,{id:originalJournalId,type:"journal",sourceType:"cashCustody",status:"posted"});
+  write("cashCustodies/"+ownerUid+"/transactions/"+originalId,{id:originalId,ownerUid,bookScope:"personal",type:"expense",amount:100,currency:"EGP",date:"2026-11-20",description:"Supplier payment from custody",projectCode,linkedProjectEventId:originalEventId,status:"approved",financialReviewStatus:"posted",financialDocumentId:originalJournalId,createdBy:ownerUid,createdByName:"Finance Test"});
+
+  const reversal=await invoke("POST","",{action:"reverseCashCustodyTransaction",ownerUid,transactionId:originalId});
+  assert.equal(reversal.status,"pending_review");
+  assert.ok(reversal.journalId);
+  const reversedMovement=read("cashCustodies/"+ownerUid+"/transactions/"+reversal.reversalId);
+  assert.equal(reversedMovement.reversalOf,originalId);
+  assert.equal(reversedMovement.type,"refund","an expense reversal is represented as a refund movement");
+  assert.equal(read("cashCustodies/"+ownerUid+"/transactions/"+originalId+"/status"),"approved","the original remains unchanged before approval of the inverse");
+  assert.ok(read("projects/"+projectCode+"/events/"+originalEventId+"/reversalEventId"),"the original project event is linked to its opposite event");
+  const inverseEvent=read("projects/"+projectCode+"/events/"+reversedMovement.linkedProjectEventId);
+  assert.equal(inverseEvent.actionCode,"supplier_refund");
+  assert.equal(inverseEvent.accountingStatus,"pending_review");
+  assert.ok(read("reviewQueue/"+reversal.journalId));
+  assert.ok(reversal.pushNotifications.some(item=>item.recipientUid==="FIN-REVIEWER-CUSTODY-01"));
+
+  const posted=await invoke("POST","",{action:"review",id:reversal.journalId,decision:"approve",reason:"Approve custody reversal"});
+  assert.equal(posted.status,"posted");
+  assert.equal(read("cashCustodies/"+ownerUid+"/transactions/"+originalId+"/status"),"reversed");
+  assert.equal(read("cashCustodies/"+ownerUid+"/transactions/"+reversal.reversalId+"/status"),"approved");
+  assert.ok(read("ledger/6100/2026-11/"+reversal.journalId+"_1"),"the inverse expense journal posts only after approval");
+  await assert.rejects(invoke("POST","",{action:"reverseCashCustodyTransaction",ownerUid,transactionId:originalId}),/حركة العهدة الأصلية غير موجودة|لا يمكن عكس حركة|حدث عكسي/);
+});
+
 test("partner current accounts create separate analytical ledgers and transfer approved custody rows in both directions", async () => {
   await invoke("GET","?resource=bootstrap");
   const haithamUid="PARTNER-HAITHAM-TEST",thabetUid="PARTNER-THABET-TEST",transactionId="PARTNER-CUSTODY-TRANSFER-01";
