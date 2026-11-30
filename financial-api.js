@@ -3178,6 +3178,17 @@ if(action==="submitCash"){
   const doc={...body,id:id(body.id||uid("CASH")),type:"cash",movementType,date:date(body.date),amount:num(body.amount),description:txt(body.description,500),reference:txt(body.reference||"",120),cashAccountCode:txt(body.cashAccountCode||"1110",32),createdAt:now,createdBy:claims.sub,status:"pending_review"};
   if(!doc.amount)throw new Error("أدخل مبلغًا صحيحًا.");
   if(doc.currency!=="EGP")throw new Error("القيود متعددة العملات وأسعار الصرف غير مفعّلة بعد. سجّل الحركة بالجنيه المصري حتى لا تختلط أرصدة العملات في القوائم المالية.");
+  if(doc.projectCode){
+   doc.projectCode=id(doc.projectCode);
+   const project=adminReadRoot?await adminReadRoot("projects/"+doc.projectCode):null;
+   if(!project)throw new Error("المشروع المحدد غير موجود أو لا يمكن الوصول إليه.");
+   const expectedProjectParty=movementType==="supplier_payment"?"vendor":movementType==="customer_receipt"?"client":"";
+   if(expectedProjectParty&&body.partyId){
+    const linkedCodes=expectedProjectParty==="vendor"?(Array.isArray(project.vendorCodes)?project.vendorCodes:[]):(Array.isArray(project.clientCodes)?project.clientCodes:(project.clientCode?[project.clientCode]:[]));
+    if(!linkedCodes.map(String).includes(String(body.partyId)))throw new Error("العميل أو المورد المحدد غير مرتبط بهذا المشروع. اختر طرفًا من الجهات المرتبطة بالمشروع.");
+   }
+   doc.costCenterId=doc.projectCode;
+  }
   const chart=(await adminRead("chartOfAccounts"))||{};
   const requirePosting=(code,expected)=>{const account=chart[code];if(!account||account.isGroup||account.active===false||account.type!==expected)throw new Error("الحساب "+code+" غير صالح لهذه الحركة.");return account;};
   requirePosting(doc.cashAccountCode,"asset");
@@ -3227,7 +3238,17 @@ if(action==="submitCash"){
   }
   if(["customer_receipt","supplier_payment"].includes(movementType)&&!doc.partyId)throw new Error("اختر العميل أو المورد.");
   const u={};u["documents/"+doc.id]=doc;u["reviewQueue/"+doc.id]=reviewRecord({...doc,title:doc.movementType+" — "+(doc.partyName||doc.employeeName||doc.description)});u["audit/"+uid("AUD")]={action:"submit_cash",movementType,documentId:doc.id,uid:claims.sub,createdAt:now};await adminPatch(u);
-  return {success:true,id:doc.id,status:doc.status};
+  let reviewPushNotifications=[],reviewersNotified=0;
+  try{
+   const notificationBatch=await buildFinancialReviewNotifications(doc.id,"حركة خزينة بانتظار المراجعة",(doc.partyName||doc.employeeName||doc.description||movementType)+" — "+doc.amount.toFixed(2)+" EGP"+(doc.projectCode?" — مشروع "+doc.projectCode:""),now);
+   if(Object.keys(notificationBatch.updates).length){
+    if(!adminPatchRoot)throw new Error("خدمة إشعارات المراجعة غير متاحة.");
+    await adminPatchRoot(notificationBatch.updates);
+   }
+   reviewPushNotifications=notificationBatch.pushNotifications;
+   reviewersNotified=reviewPushNotifications.length;
+  }catch(notificationError){console.error("Cash movement entered review queue, but reviewer notifications could not be saved:",String(notificationError&&notificationError.message||notificationError));}
+  return {success:true,id:doc.id,status:doc.status,reviewersNotified,pushNotifications:reviewPushNotifications};
  }
  if(action==="prepareBankImport"||action==="submitBankImport"){
   requireFinanceArea("bank","add");
@@ -3595,6 +3616,13 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
   }
   else if(doc.type==="cash"){
    const amount=num(doc.amount),cash=txt(doc.cashAccountCode||"1110",32),movement=txt(doc.movementType||"",40),chart=(await adminRead("chartOfAccounts"))||{};
+   const cashProjectCode=txt(doc.projectCode||"",120);
+   if(cashProjectCode){
+    const project=adminReadRoot?await adminReadRoot("projects/"+cashProjectCode):null;
+    if(!project)throw new Error("المشروع المرتبط بحركة الخزينة غير موجود. لم يتم ترحيل الحركة.");
+    const centers=(await adminRead("costCenters"))||{};
+    if(!centers[cashProjectCode])updates["costCenters/"+cashProjectCode]={code:cashProjectCode,name:txt(project.name||project.projectName||cashProjectCode,180),projectCode:cashProjectCode,isProjectCenter:true,active:true,createdAt:now,createdBy:doc.createdBy||claims.sub};
+   }
    const validate=(code,type)=>{const account=chart[code];if(!account||account.isGroup||account.active===false||account.type!==type)throw new Error("الحساب المقابل غير صالح: "+code);return account;};
    let lines=[],custodyMirror=null,advanceRecord=null;
    if(movement==="customer_receipt"){
@@ -3616,10 +3644,10 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     lines.push({accountCode:cash,debit:0,credit:amount,description:doc.description});
    }else if(movement==="other_receipt"){
     const offset=id(doc.offsetAccountCode);validate(offset,"revenue");
-    lines=[{accountCode:cash,debit:amount,credit:0,description:doc.description},{accountCode:offset,debit:0,credit:amount,description:doc.description}];
+    lines=[{accountCode:cash,debit:amount,credit:0,description:doc.description},{accountCode:offset,debit:0,credit:amount,description:doc.description,costCenterId:doc.costCenterId||doc.projectCode||"",projectCode:doc.projectCode||""}];
    }else if(movement==="other_payment"){
     const offset=id(doc.offsetAccountCode);validate(offset,"expense");
-    lines=[{accountCode:offset,debit:amount,credit:0,description:doc.description,costCenterId:doc.costCenterId||""},{accountCode:cash,debit:0,credit:amount,description:doc.description}];
+    lines=[{accountCode:offset,debit:amount,credit:0,description:doc.description,costCenterId:doc.costCenterId||doc.projectCode||"",projectCode:doc.projectCode||""},{accountCode:cash,debit:0,credit:amount,description:doc.description}];
    }else if(movement==="tax_payment"){
     const taxAccount=id(doc.taxAccountCode||"2110");
     if(!["2110","2120"].includes(taxAccount))throw new Error("كود حساب الضريبة غير معتمد لسداد الضرائب.");
@@ -4001,6 +4029,45 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     if(generatedPatches.length){
      const existingPatches=Array.isArray(sourceRootUpdate)?sourceRootUpdate:(sourceRootUpdate?[sourceRootUpdate]:[]);
      sourceRootUpdate=existingPatches.concat(generatedPatches);
+    }
+   }
+  if(doc.type==="cash"&&j&&doc.projectCode&&adminReadRoot){
+    const projectCode=id(doc.projectCode),project=await adminReadRoot("projects/"+projectCode);
+    if(!project)throw new Error("المشروع المرتبط بحركة الخزينة غير موجود؛ لم يتم حفظ ربط الحدث.");
+    const movement=String(doc.movementType||"");
+    const cashEventMap={
+     customer_receipt:{actionCode:"customer_collection",actionName:"تحصيل من عميل",effect:"cash_in",partyType:"client"},
+     supplier_payment:{actionCode:"supplier_payment",actionName:"سداد إلى مورد",effect:"cash_out",partyType:"vendor"},
+     other_receipt:{actionCode:"cash_received",actionName:"استلام نقدية / إيراد آخر",effect:"cash_in",partyType:""},
+     other_payment:{actionCode:"cash_payment",actionName:"مصروف / مدفوعات أخرى",effect:"cash_out",partyType:""},
+     employee_custody:{actionCode:"advance_paid",actionName:"تسليم عهدة لموظف",effect:"cash_out",partyType:""},
+     employee_custody_return:{actionCode:"cash_received",actionName:"استرداد عهدة من موظف",effect:"cash_in",partyType:""},
+     employee_advance:{actionCode:"advance_paid",actionName:"صرف سلفة لموظف",effect:"cash_out",partyType:""},
+     employee_advance_recovery:{actionCode:"cash_received",actionName:"تحصيل سلفة من موظف",effect:"cash_in",partyType:""}
+    };
+    const mapped=cashEventMap[movement];
+    if(mapped){
+     const partyCode=txt(doc.partyId||"",120),projectPartyType=mapped.partyType;
+     if(projectPartyType&&partyCode){
+      const linkedCodes=projectPartyType==="vendor"?(Array.isArray(project.vendorCodes)?project.vendorCodes:[]):(Array.isArray(project.clientCodes)?project.clientCodes:(project.clientCode?[project.clientCode]:[]));
+      if(!linkedCodes.map(String).includes(String(partyCode)))throw new Error("الطرف في حركة الخزينة لم يعد مرتبطًا بالمشروع؛ راجع بيانات المشروع قبل الترحيل.");
+     }
+     const projectEvents=project.events&&typeof project.events==="object"?project.events:{};
+     const existingEntry=Object.entries(projectEvents).find(([,event])=>event&&String(event.sourceDocumentId||event.sourceCashDocumentId||"")===String(doc.id));
+     const eventId=existingEntry?String(existingEntry[0]):"FINCASH_"+String(doc.id).replace(/[^A-Za-z0-9_-]/g,"_");
+     const event={
+      ...(existingEntry&&existingEntry[1]||{}),id:eventId,projectCode,type:mapped.effect==="cash_in"?"customer_collection":"supplier_payment",
+      actionCode:mapped.actionCode,actionName:mapped.actionName,financialEffect:mapped.effect,
+      partyType:projectPartyType,partyCode,partyName:txt(doc.partyName||doc.employeeName||"",180),
+      date:doc.date,referenceNo:txt(doc.reference||doc.id,120),amount:Number(doc.amount||0),settledAmount:Number(doc.amount||0),
+      currency:doc.currency||"EGP",status:"posted",accountingStatus:"posted",accountingImpact:true,
+      accountingDocumentId:doc.id,accountingJournalId:j.id,sourceDocumentId:doc.id,sourceCashDocumentId:doc.id,
+      sourceJournalId:j.id,linkedCashDocumentId:doc.id,note:txt(doc.description||"",1000),
+      createdBy:doc.createdBy||claims.sub,createdByName:doc.createdByName||txt(profile.fullName||profile.username||profile.email,120),
+      createdAt:existingEntry&&existingEntry[1].createdAt||doc.createdAt||now,updatedAt:now,
+      accountingApprovedAt:now,accountingApprovedBy:claims.sub
+     };
+     sourceRootUpdate={path:"projects/"+projectCode+"/events/"+eventId,value:event};
     }
    }
   if(doc.type==="invoice"&&j&&adminReadRoot){
