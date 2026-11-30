@@ -2703,7 +2703,8 @@ test("unposting and reapproving a partner current-account transfer uses an atomi
   assert.equal(adminPatchRootCalls.length,rootPatchCount+1,"approval and source movement must be persisted in one root multi-location PATCH");
   assert.equal(adminPatchRootAtCalls.length,childPatchCount,"approval must not send slash-delimited keys to a child PATCH body");
   const committed=adminPatchRootCalls[adminPatchRootCalls.length-1];
-  assert.ok(committed["financial/documents/"+journalId],"the financial journal and ledger updates must be in the same root transaction");
+  assert.ok(committed["financial/journals/"+journalId],"the posted journal must be in the same root transaction as the source movement");
+  assert.ok(committed["financial/ledger/TEST-PARTNER-EXP/2026-11/"+journalId+"_1"],"the journal ledger rows must be in the same root transaction as the source movement");
   assert.equal(committed["cashCustodies/"+ownerUid+"/transactions/"+transactionId+"/partnerCurrentAccountTransfer/active"],true);
   assert.equal(committed["cashCustodies/"+ownerUid+"/transactions/"+transactionId+"/partnerCurrentAccountTransfer/pending"],false);
   assert.equal(read("journals/"+journalId+"/status"),"posted");
