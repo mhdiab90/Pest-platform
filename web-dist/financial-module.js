@@ -3419,7 +3419,7 @@ const renderJournal = function() {
    const journalLabel=line.journalNumber||journal&&(journal.number||journal.journalNumber)||line.journalId||"—";
    const partyLabel=line.partyName||((line.partyType==="vendor"?allVendors:line.partyType==="customer"?allClients:line.partyType==="financingParty"?financingParties:line.partyType==="securityDepositParty"?securityDepositParties:staff)
     .find(item=>String(item.uid||item.employeeUid||item.code||item.id)===String(line.partyId||""))||{}).name||line.partyId||"";
-   return h("tr",{key:String(line.journalId||"row")+"-"+String(line.lineNo||index)+"-"+index,className:"border-t hover:bg-blue-50"},
+   return h("tr",Object.assign({key:String(line.journalId||"row")+"-"+String(line.lineNo||index)+"-"+index,className:"border-t hover:bg-blue-50 cursor-pointer"},statementJournalRowProps(line)),
     h("td",{className:"p-2 whitespace-nowrap"},line.date||"—"),
     h("td",{className:"p-2"},line.reference||line.invoiceNumber||"—"),
     h("td",{className:"p-2"},line.journalId?h("button",{type:"button",className:"font-bold text-blue-700 underline whitespace-nowrap",onClick:()=>openStatementJournal(line.journalId)},journalLabel):"—"),
@@ -3489,7 +3489,7 @@ const renderJournal = function() {
     ):null,
     selectedEntity?table(["التاريخ","المرجع","رقم القيد","الحساب","البيان والمرفقات","الطرف / مركز التكلفة","مدين","دائن","الرصيد"],movementTableRows):h("div",{className:"rounded-lg border border-dashed p-6 text-center text-sm text-slate-500"},"اختر نوع الكشف وابحث عن الحساب أو الطرف لعرض التفاصيل."),
     selectedEntity&&!movementRows.length?h("div",{className:"rounded-lg bg-slate-50 p-3 text-sm text-slate-500"},"لا توجد حركات خلال الفترة المحددة. الرصيد الافتتاحي يظهر بالأعلى إذا كانت هناك حركات سابقة."):null,
-    selectedEntity?statementJournalModal:null
+    null
    ))
   );
  };
@@ -3497,11 +3497,15 @@ const renderPartnerCurrent=()=>{
  const selected=partnerCurrentAccounts.find(item=>item.uid===partnerCurrentSelectedUid);
  const partnerBalance=selected?(selected.entries||[]).reduce((sum,line)=>sum+n(line.credit)-n(line.debit),0):0;
  const totalDebit=selected?(selected.entries||[]).reduce((sum,line)=>sum+n(line.debit),0):0,totalCredit=selected?(selected.entries||[]).reduce((sum,line)=>sum+n(line.credit),0):0;
- const movements=(selected&&selected.transactions||[]).filter(item=>!partnerCurrentSearch||[item.date,item.description,item.reference,item.projectCode,item.type,item.id].join(' ').toLowerCase().includes(partnerCurrentSearch.toLowerCase()));
+ const movements=(selected&&selected.transactions||[]).filter(item=>{
+  const marker=item.partnerCurrentAccountTransfer||{};
+  if(marker.pending===true||marker.pendingJournalId||marker.pendingTransferId||marker.expenseCorrectionPendingJournalId||marker.expenseCorrectionStatus==='pending_review')return false;
+  return !partnerCurrentSearch||[item.date,item.description,item.reference,item.projectCode,item.type,item.id].join(' ').toLowerCase().includes(partnerCurrentSearch.toLowerCase());
+ });
  const legacyExpenseCorrectionCount=selected?(selected.transactions||[]).filter(transaction=>transaction.type==='expense'&&transaction.partnerCurrentAccountTransfer&&transaction.partnerCurrentAccountTransfer.active===true&&transaction.partnerCurrentAccountTransfer.transferTreatment!=='personalWithdrawal'&&transaction.partnerCurrentAccountTransfer.expenseCorrectionStatus!=='posted'&&!transaction.partnerCurrentAccountTransfer.expenseCorrectionPendingJournalId).length:0;
  let running=0;
- const statementRows=(selected&&selected.entries||[]).map((line,index)=>{running+=n(line.credit)-n(line.debit);return h('tr',{key:(line.journalId||'entry')+'-'+index,className:'border-t'},h('td',{className:'p-2 whitespace-nowrap'},line.date||'—'),h('td',{className:'p-2'},line.journalNumber||line.journalId||'—'),h('td',{className:'p-2 min-w-56'},h('div',{className:'flex flex-wrap items-center gap-2'},statementDescriptionLink(line,line.description),statementAttachmentAction(line))),h('td',{className:'p-2'},line.reference||'—'),h('td',{className:'p-2 text-end'},fmt(line.debit)),h('td',{className:'p-2 text-end'},fmt(line.credit)),h('td',{className:'p-2 text-end font-bold'},fmt(running)));});
- const movementRows=movements.map(transaction=>{const marker=transaction.partnerCurrentAccountTransfer||{},incoming=['receipt','topup','refund','opening_balance','adjustment_in','transfer_in'].includes(transaction.type),linkedJournalId=marker.lastJournalId||marker.transferJournalId||marker.expenseCorrectionJournalId||transaction.financialJournalId||transaction.journalId||'';return h('tr',{key:transaction.id,className:'border-t align-top'},h('td',{className:'p-2 whitespace-nowrap'},transaction.date||'—'),h('td',{className:'p-2'},incoming?'وارد':'منصرف'),h('td',{className:'p-2 min-w-56'},h('div',{className:'flex flex-wrap items-center gap-2'},statementDescriptionLink({journalId:linkedJournalId},transaction.description),statementAttachmentActionForReferences([{entityType:'cashCustody',entityId:selected.uid+'--'+transaction.id}]))),h('td',{className:'p-2'},transaction.reference||'—'),h('td',{className:'p-2 text-end font-bold'},fmt(transaction.amount)+' '+(transaction.currency||'EGP')),h('td',{className:'p-2'},transaction.projectCode||'—'),h('td',{className:'p-2'},marker.lastJournalId||marker.transferJournalId||'—'),h('td',{className:'p-2'},h('div',{className:'flex flex-wrap gap-2'},currentUser&&currentUser.role==='admin'?button(marker.pending?'بانتظار المراجعة':'إرسال إعادة إلى العهدة للمراجعة',()=>transferPartnerCustodyMovement(selected,transaction),'primary',busy||marker.pending):null)));});
+ const statementRows=(selected&&selected.entries||[]).map((line,index)=>{running+=n(line.credit)-n(line.debit);return h('tr',Object.assign({key:(line.journalId||'entry')+'-'+index,className:'border-t hover:bg-blue-50 cursor-pointer'},statementJournalRowProps(line)),h('td',{className:'p-2 whitespace-nowrap'},line.date||'—'),h('td',{className:'p-2'},line.journalNumber||line.journalId||'—'),h('td',{className:'p-2 min-w-56'},h('div',{className:'flex flex-wrap items-center gap-2'},statementDescriptionLink(line,line.description),statementAttachmentAction(line))),h('td',{className:'p-2'},line.reference||'—'),h('td',{className:'p-2 text-end'},fmt(line.debit)),h('td',{className:'p-2 text-end'},fmt(line.credit)),h('td',{className:'p-2 text-end font-bold'},fmt(running)));});
+ const movementRows=movements.map(transaction=>{const marker=transaction.partnerCurrentAccountTransfer||{},incoming=['receipt','topup','refund','opening_balance','adjustment_in','transfer_in'].includes(transaction.type),linkedJournalId=marker.lastJournalId||marker.transferJournalId||marker.expenseCorrectionJournalId||transaction.financialJournalId||transaction.journalId||'';return h('tr',Object.assign({key:transaction.id,className:'border-t align-top hover:bg-blue-50 cursor-pointer'},statementJournalRowProps({journalId:linkedJournalId})),h('td',{className:'p-2 whitespace-nowrap'},transaction.date||'—'),h('td',{className:'p-2'},incoming?'وارد':'منصرف'),h('td',{className:'p-2 min-w-56'},h('div',{className:'flex flex-wrap items-center gap-2'},statementDescriptionLink({journalId:linkedJournalId},transaction.description),statementAttachmentActionForReferences([{entityType:'cashCustody',entityId:selected.uid+'--'+transaction.id}]))),h('td',{className:'p-2'},transaction.reference||'—'),h('td',{className:'p-2 text-end font-bold'},fmt(transaction.amount)+' '+(transaction.currency||'EGP')),h('td',{className:'p-2'},transaction.projectCode||'—'),h('td',{className:'p-2'},marker.lastJournalId||marker.transferJournalId||'—'),h('td',{className:'p-2'},h('div',{className:'flex flex-wrap gap-2'},currentUser&&currentUser.role==='admin'?button(marker.pending?'بانتظار المراجعة':'إرسال إعادة إلى العهدة للمراجعة',()=>transferPartnerCustodyMovement(selected,transaction),'primary',busy||marker.pending):null)));});
  return h('div',{className:'space-y-4'},
   h('div',{className:'grid md:grid-cols-2 gap-3'},...partnerCurrentAccounts.map(account=>{const balance=(account.entries||[]).reduce((sum,line)=>sum+n(line.credit)-n(line.debit),0);return h('button',{type:'button',onClick:()=>{setPartnerCurrentSelectedUid(account.uid||'');setPartnerCurrentAttachmentView(null);},className:'text-start rounded-xl border p-4 '+(account.uid===partnerCurrentSelectedUid?'border-blue-500 bg-blue-50':'bg-white')},h('div',{className:'flex items-start justify-between gap-2'},h('div',null,h('div',{className:'font-bold'},account.partnerName),h('div',{className:'text-xs text-slate-500 mt-1'},account.accountCode+' — '+account.accountName)),h('span',{className:'text-xs rounded-full px-2 py-1 '+(account.linked&&account.active?'bg-emerald-50 text-emerald-700':'bg-amber-50 text-amber-800')},account.linked?(account.active?'مرتبط بالمستخدم':'المستخدم غير نشط'):'لم يتم العثور على المستخدم')),h('div',{className:'text-2xl font-extrabold mt-3'},fmt(balance)+' ج.م'),h('div',{className:'text-xs text-slate-500 mt-1'},'عدد الحركات: '+(account.transactions||[]).length));})),
   selected?panel('حساب '+selected.partnerName,'الحساب التحليلي '+selected.accountCode+' مرتبط بالمستخدم '+selected.username+'. حركات العهدة التي تم تحويلها تظهر هنا دون تكرار، ويظل ملف المرفقات مربوطًا بنفس سجل الحركة الأصلي.',h('div',{className:'space-y-3'},h('div',{className:'grid grid-cols-2 xl:grid-cols-4 gap-3'},metric('الحساب المحاسبي',selected.accountCode),metric('إجمالي المدين',fmt(totalDebit)+' ج.م'),metric('إجمالي الدائن',fmt(totalCredit)+' ج.م'),metric('الرصيد الدائن / (المدين)',fmt(Math.abs(partnerBalance))+(partnerBalance>=0?' دائن':' مدين')+' ج.م')),h('div',{className:'flex flex-wrap gap-2 items-center'},field('بحث في حركات الجاري',partnerCurrentSearch,setPartnerCurrentSearch),button('تحديث الحسابات',()=>loadPartnerCurrentAccounts(),'muted',busy),currentUser&&currentUser.role==='admin'?button('تصحيح المصروفات السابقة ('+legacyExpenseCorrectionCount+')',()=>repairPartnerCurrentExpenseTransfers(selected),'primary',busy||legacyExpenseCorrectionCount===0):null),legacyExpenseCorrectionCount?h('p',{className:'text-xs text-amber-700'},'يوجد '+legacyExpenseCorrectionCount+' حركة مصروف قديمة محولة إلى الجاري. سيتم إنشاء قيود تصحيح منفصلة للمطابقة فقط، وتبقى بانتظار اعتماد المراجع قبل تغير الأرصدة والقوائم.'):null,h('h4',{className:'font-bold'},'حركات العهدة المحولة إلى الجاري'),table(['التاريخ','الاتجاه','البيان','المرجع','المبلغ','المشروع','رقم قيد التحويل','الإجراءات'],movementRows),movements.length?null:h('p',{className:'text-sm text-slate-500 p-3 text-center'},'لا توجد حركات محولة إلى جاري هذا الشريك.'),h('h4',{className:'font-bold pt-3'},'كشف الحساب المحاسبي التفصيلي'),table(['التاريخ','رقم القيد','البيان','المرجع','مدين','دائن','الرصيد'],statementRows),h('div',{className:'text-sm font-bold text-slate-800'},'الرصيد الختامي: '+fmt(Math.abs(running))+(running>=0?' دائن':' مدين')+' ج.م'))):panel('جاري الشركاء','اختر حساب أحد الشريكين لعرض حركاته وكشف حسابه.',h('p',{className:'text-sm text-slate-500'},partnerCurrentAccounts.length?'لا يوجد مستخدم مرتبط بالحسابات حتى الآن. تحقق من اسم المستخدم في إدارة المستخدمين.':'تعذر العثور على حسابات الجاري. حدّث الشاشة بعد تهيئة دليل الحسابات.')),
@@ -4390,10 +4394,26 @@ const renderReview=()=>panel('مركز المراجعة والفحص والاع�
    setStatementJournalLoadingId(current=>current===key?'':current);
   }
  };
+ const statementJournalIdForLine=line=>String(line&&(line.journalId||line.journal_id||line.accountingJournalId)||'').trim();
+ const statementJournalRowProps=line=>{
+  const journalId=statementJournalIdForLine(line);
+  if(!journalId)return {};
+  const isInteractiveTarget=event=>{
+   const target=event&&event.target;
+   return Boolean(target&&typeof target.closest==='function'&&target.closest('button,a,input,select,textarea,[data-stop-journal-open="true"]'));
+  };
+  const openFromRow=()=>{void openStatementJournal(journalId);};
+  return {
+   role:'button',tabIndex:0,title:'اضغط على الصف لعرض القيد المرتبط',
+   onClick:event=>{if(!isInteractiveTarget(event))openFromRow();},
+   onKeyDown:event=>{if((event.key==='Enter'||event.key===' ')&&!isInteractiveTarget(event)){event.preventDefault();openFromRow();}}
+  };
+ };
  const statementDescriptionLink=(line,description)=>{
   const label=description||line&&line.journalDescription||'—';
-  return line&&line.journalId
-   ?h('button',{type:'button',className:'text-right whitespace-pre-wrap text-blue-700 hover:text-blue-950 hover:underline',onClick:()=>openStatementJournal(line.journalId),title:'اضغط لعرض تفاصيل القيد'},label)
+  const journalId=statementJournalIdForLine(line);
+  return journalId
+   ?h('button',{type:'button',className:'text-right whitespace-pre-wrap text-blue-700 hover:text-blue-950 hover:underline',onClick:()=>openStatementJournal(journalId),title:'اضغط لعرض تفاصيل القيد'},label)
    :h('span',{className:'whitespace-pre-wrap'},label);
  };
  const accountDetailData=accountDetailCode?statementAccountByCode.get(String(accountDetailCode)):null;
@@ -4405,7 +4425,7 @@ const renderReview=()=>panel('مركز المراجعة والفحص والاع�
   const account=accounts.find(item=>String(item.code)===String(line.accountCode));
   const costCenter=centers.find(item=>String(item.code)===String(line.costCenterId));
   const runningLabel=Math.abs(accountRunningNet)<0.005?'0.00':fmt(Math.abs(accountRunningNet))+(accountRunningNet>=0?' مدين':' دائن');
-  return h('tr',{key:String(line.journalId)+'-'+String(line.lineNo),className:'border-t hover:bg-blue-50'},
+  return h('tr',Object.assign({key:String(line.journalId)+'-'+String(line.lineNo),className:'border-t hover:bg-blue-50 cursor-pointer'},statementJournalRowProps(line)),
    h('td',{className:'p-2 whitespace-nowrap'},line.date||'—'),
    h('td',{className:'p-2'},h('button',{type:'button',className:'font-bold text-blue-700 underline',onClick:()=>openStatementJournal(line.journalId)},line.journalNumber||line.journalId)),
    h('td',{className:'p-2'},line.accountCode+' — '+(account&&account.name||'')),
@@ -4503,13 +4523,12 @@ const renderReview=()=>panel('مركز المراجعة والفحص والاع�
     h('div',{className:'space-y-2 rounded-xl border border-blue-200 bg-blue-50/60 p-3'},
      h('div',{className:'font-bold text-sm'},'إجراءات القيد'),
      h('div',{className:'flex flex-wrap gap-2'},
-      canFinance('journal','edit')?button('تعديل القيد',()=>void startJournalRevision(statementJournal,'edit'),'primary',busy||!statementJournalPosted||!statementJournalManual||statementJournalHasLinkedAction||!canFinance('review','edit')):null,
-      canFinance('journal','edit')?button('إرجاع للمراجعة',()=>void startJournalRevision(statementJournal,'return'),'muted',busy||!statementJournalPosted||!statementJournalManual||statementJournalHasLinkedAction||!canFinance('review','edit')):null,
-      canFinance('journal','edit')?button(statementJournalPosted?'إنشاء قيد عكسي للمراجعة':'إلغاء القيد',()=>statementJournalPosted?void reverseJournal(statementJournal):void cancelJournal(statementJournal),'danger',busy||statementJournalHasLinkedAction||(statementJournalPosted&&!statementJournalReversible)):null,
-       canFinance('journal','delete')?button(statementJournalPosted&&!statementJournalManual?'حذف القيد ومصدره':'حذف القيد',()=>void deleteJournalDocument(statementJournal),'danger',busy):null
-      ),
-      statementJournalPosted&&!statementJournalManual&&statementJournal.sourceType==='invoice'?h('p',{className:'w-full text-xs text-amber-800'},'قيد الفاتورة المرحّل: يمكنك إنشاء قيد عكسي للمراجعة أو حذف القيد ومصدره. إذا كانت هناك حركات مخزنية لاحقة فقد يرفض اعتماد القيد العكسي، لكن الحذف متاح مع تسجيل أثر المخزون في سجل التدقيق.'):null,
-      statementJournalPosted&&!statementJournalManual&&statementJournal.sourceType!=='invoice'?h('p',{className:'w-full text-xs text-amber-800'},'القيد مرتبط بمستند مصدر ('+String(statementJournal.sourceType||'غير محدد')+'). تتم معالجة تصحيحه من شاشة المصدر الأصلية.'):null,
+      canFinance('journal','delete')&&canFinance('review','edit')?button('تعديل / فك الترحيل وإرجاع للمراجعة',()=>void unpostJournalDocument(statementJournal),'primary',busy||!statementJournalPosted||Boolean(statementJournal.inventoryMovementChange)):null,
+      canFinance('journal','edit')?button(statementJournalPosted?'إنشاء قيد عكسي للمراجعة':'إلغاء القيد',()=>statementJournalPosted?void reverseJournal(statementJournal):void cancelJournal(statementJournal),'muted',busy||statementJournalHasLinkedAction||(statementJournalPosted&&!statementJournalReversible)):null,
+      canFinance('journal','delete')?button(statementJournalPosted&&!statementJournalManual?'حذف القيد ومصدره':'حذف القيد',()=>void deleteJournalDocument(statementJournal),'danger',busy):null
+     ),
+      statementJournalPosted?h('p',{className:'w-full text-xs text-slate-600'},'عند اختيار تعديل / فك الترحيل سيُزال أثر القيد من الأستاذ وكشوف الحسابات ويعود إلى المراجعة. لن يظهر في الكشوف المرحلة حتى إعادة اعتماده.'):null,
+      statementJournal.inventoryMovementChange?h('p',{className:'w-full text-xs text-amber-800'},'هذا القيد مرتبط بتسوية حركة مخزون؛ استخدم شاشة حركة المخزون لتعديلها بدل فك الترحيل من هنا.'):null,
       statementJournalPosted&&statementJournalManual&&statementJournalHasLinkedAction?h('p',{className:'w-full text-xs text-amber-800'},'هذا القيد مرتبط بطلب تعديل أو إلغاء أو قيد عكسي سابق؛ راجع القيد المرتبط قبل إنشاء إجراء جديد.'):null,
      !canFinance('journal','edit')?h('p',{className:'w-full text-xs text-slate-600'},'لا تتوفر لديك صلاحية تعديل أو إلغاء القيود.'):null
     ),
@@ -4604,7 +4623,7 @@ const renderReview=()=>panel('مركز المراجعة والفحص والاع�
   else if(line.sourceType==='projectEvent')sourceLabel='حدث مشروع';
   else if(line.sourceType)sourceLabel=String(line.sourceType);
   const amount=n(line.debit)-n(line.credit);
-  return h('tr',{key:String(line.journalId)+'-'+String(line.lineNo||index),className:'border-t hover:bg-blue-50'},
+  return h('tr',Object.assign({key:String(line.journalId)+'-'+String(line.lineNo||index),className:'border-t hover:bg-blue-50 cursor-pointer'},statementJournalRowProps(line)),
    h('td',{className:'p-2 whitespace-nowrap'},line.date||'—'),
    h('td',{className:'p-2'},h('button',{type:'button',className:'font-bold text-blue-700 underline',onClick:()=>openStatementJournal(line.journalId)},line.journalNumber||line.journalId||'—')),
    h('td',{className:'p-2'},line.accountCode+' — '+(account&&account.name||'')),
@@ -4628,7 +4647,7 @@ const renderReview=()=>panel('مركز المراجعة والفحص والاع�
  const inventoryPurchaseInvoiceCount=new Set(inventoryPurchaseAudit.map(line=>String(line.sourceId||'')).filter(Boolean)).size;
  const inventoryPurchaseRows=inventoryPurchaseAudit.map((line,index)=>{
   const sourceDocument=documents.find(item=>String(item.id)===String(line.sourceId));
-  return h('tr',{key:String(line.journalId)+'-'+String(line.lineNo||index),className:'border-t'},
+  return h('tr',Object.assign({key:String(line.journalId)+'-'+String(line.lineNo||index),className:'border-t hover:bg-blue-50 cursor-pointer'},statementJournalRowProps(line)),
    h('td',{className:'p-2 whitespace-nowrap'},line.date||'—'),
    h('td',{className:'p-2'},h('button',{type:'button',className:'font-bold text-blue-700 underline',onClick:()=>openStatementJournal(line.journalId)},line.journalNumber||line.journalId||'—')),
    h('td',{className:'p-2'},sourceDocument&&sourceDocument.number||line.reference||line.sourceId||'—'),
@@ -5007,7 +5026,7 @@ const criticalAccountConfiguration=[
  ));
  const cashMovementRows=flat.filter(line=>cashCodeSet.has(String(line.accountCode))).slice().sort((a,b)=>String(a.date).localeCompare(String(b.date))).map((line,index)=>{
   const account=accounts.find(item=>String(item.code)===String(line.accountCode));
-  return h('tr',{key:String(line.journalId)+'-'+index,className:'border-t hover:bg-blue-50'},
+  return h('tr',Object.assign({key:String(line.journalId)+'-'+index,className:'border-t hover:bg-blue-50 cursor-pointer'},statementJournalRowProps(line)),
    h('td',{className:'p-2'},line.date),
    h('td',{className:'p-2'},h('button',{type:'button',className:'text-blue-700 underline font-bold',onClick:()=>openStatementJournal(line.journalId)},line.journalNumber||line.journalId)),
    h('td',{className:'p-2'},h('button',{type:'button',className:'text-blue-700 underline',onClick:()=>openStatementAccount(line.accountCode)},line.accountCode+' — '+(account&&account.name||''))),
@@ -5023,7 +5042,7 @@ const criticalAccountConfiguration=[
  );
  const ledgerRows=flat.filter(line=>!search||[line.accountCode,line.description,line.journalId,line.journalNumber,line.reference].join(' ').toLowerCase().includes(search.toLowerCase())).slice().sort((a,b)=>String(a.date).localeCompare(String(b.date))).map((line,index)=>{
   const account=accounts.find(item=>String(item.code)===String(line.accountCode));
-  return h('tr',{key:String(line.journalId)+'-'+index,className:'border-t hover:bg-blue-50'},
+  return h('tr',Object.assign({key:String(line.journalId)+'-'+index,className:'border-t hover:bg-blue-50 cursor-pointer'},statementJournalRowProps(line)),
    h('td',{className:'p-2'},line.date),
    h('td',{className:'p-2'},h('button',{type:'button',className:'font-bold text-blue-700 underline',onClick:()=>openStatementJournal(line.journalId)},line.journalNumber||line.journalId)),
    h('td',{className:'p-2'},h('button',{type:'button',className:'text-blue-700 underline',onClick:()=>openStatementAccount(line.accountCode)},line.accountCode+' — '+(account&&account.name||''))),
@@ -5061,7 +5080,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   report==='cashflow'?cashflowContent():null,
   report==='ledger'?ledgerContent():null,
   button('تصدير ميزان المراجعة CSV',()=>dl('financial-trial-balance.csv',[['Code','Account','Opening Debit','Opening Credit','Period Debit','Period Credit','Closing Debit','Closing Credit'],...balanceTrial.map(x=>[x.account.code,x.account.name,x.opening.debit,x.opening.credit,x.activity.debit,x.activity.credit,x.ending.debit,x.ending.credit])].map(row=>row.map(value=>'"'+String(value==null?'':value).replace(/"/g,'""')+'"').join(',')).join('\n'))),
-  accountDetailModal,statementJournalModal
+  null
  ));
 
  const accountAnalysisLabelForParty=(type,partyId)=>{
@@ -5155,7 +5174,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
    const account=accounts.find(item=>String(item.code)===String(line.accountCode));
    const center=centers.find(item=>String(item.code)===String(line.costCenterId));
    const runningText=accountAnalysisBalanceText(running);
-   return h('tr',{key:String(line.journalId)+'-'+String(line.lineNo)+'-'+index,className:'border-t hover:bg-blue-50'},
+   return h('tr',Object.assign({key:String(line.journalId)+'-'+String(line.lineNo)+'-'+index,className:'border-t hover:bg-blue-50 cursor-pointer'},statementJournalRowProps(line)),
     h('td',{className:'p-2 whitespace-nowrap'},line.date||'—'),
     h('td',{className:'p-2'},h('button',{type:'button',className:'font-bold text-blue-700 underline',onClick:()=>openStatementJournal(line.journalId)},line.journalNumber||line.journalId||'—')),
     h('td',{className:'p-2'},String(line.accountCode||'')+' — '+(account&&account.name||'حساب غير موجود')),
@@ -5208,7 +5227,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
      detailRows.length?null:h('p',{className:'text-sm text-slate-500 text-center p-4'},'لا توجد حركات لهذا التصنيف.')
     )
    ):h('div',{className:'rounded-xl border p-4 text-sm text-slate-500 text-center'},accountAnalysisCode?'لا توجد حركات أو رصيد لهذا الحساب ضمن القيود المرحلة.':'اختر حسابًا لعرض رصيده وتحليله.'),
-   accountDetailModal,statementJournalModal
+   null
   ));
  };
 
@@ -5606,7 +5625,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   const movementRows=partyLines.map((line,index)=>{
    const header=journalById.get(String(line.journalId||''))||{};
    const account=accounts.find(item=>String(item.code)===String(line.accountCode))||{};
-   return h('tr',{key:String(line.journalId)+'-'+String(line.lineNo)+'-'+index,className:'border-t'},
+   return h('tr',Object.assign({key:String(line.journalId)+'-'+String(line.lineNo)+'-'+index,className:'border-t hover:bg-blue-50 cursor-pointer'},statementJournalRowProps(line)),
     h('td',{className:'p-2'},line.date||'—'),
     h('td',{className:'p-2'},h('button',{type:'button',className:'text-blue-700 underline',onClick:()=>openStatementJournal(line.journalId)},line.journalNumber||header.number||line.journalId||'—')),
     h('td',{className:'p-2'},String(line.accountCode||'')+' — '+(account.name||'')),
@@ -5618,7 +5637,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   });
   const unmatchedRows=unmatchedPayments.map((line,index)=>{
    const header=journalById.get(String(line.journalId||''))||{};
-   return h('tr',{key:String(line.journalId)+'-u-'+index,className:'border-t'},
+   return h('tr',Object.assign({key:String(line.journalId)+'-u-'+index,className:'border-t hover:bg-blue-50 cursor-pointer'},statementJournalRowProps(line)),
     h('td',{className:'p-2'},line.date||'—'),
     h('td',{className:'p-2'},h('button',{type:'button',className:'text-blue-700 underline',onClick:()=>openStatementJournal(line.journalId)},line.journalNumber||header.number||line.journalId||'—')),
     h('td',{className:'p-2'},line.reference||header.reference||'بدون مرجع فاتورة'),
@@ -5629,7 +5648,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   const detailLines=selected?selected.lines.slice().sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))||String(a.journalId||'').localeCompare(String(b.journalId||''))||n(a.lineNo)-n(b.lineNo)):[];
   const generalRows=detailLines.map((line,index)=>{
    const account=accounts.find(item=>String(item.code)===String(line.accountCode))||{};
-   return h('tr',{key:String(line.journalId)+'-'+String(line.lineNo)+'-'+index,className:'border-t'},
+   return h('tr',Object.assign({key:String(line.journalId)+'-'+String(line.lineNo)+'-'+index,className:'border-t hover:bg-blue-50 cursor-pointer'},statementJournalRowProps(line)),
     h('td',{className:'p-2'},line.date||'—'),
     h('td',{className:'p-2'},h('button',{type:'button',className:'text-blue-700 underline',onClick:()=>openStatementJournal(line.journalId)},line.journalNumber||line.journalId||'—')),
     h('td',{className:'p-2'},String(line.accountCode||'')+' — '+(account.name||'')),
@@ -6022,9 +6041,9 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   h('header',{className:'flex flex-wrap items-center justify-between gap-3'},h('div',null,h('h2',{className:'text-2xl font-extrabold'},masterDirectoryOnly?t('دليل الأكواد والبيانات الأساسية','Master Codes & Master Data'):t('النظام المالي والمحاسبي','Financial & Accounting System')),h('p',{className:'text-xs text-slate-500'},masterDirectoryOnly?t('مكان موحد لكل الأكواد والبيانات الأساسية وربطها بكل الحقول المستخدمة في النظام.','One directory for master codes used throughout the application.'):t('دفتر أستاذ مستقل — لا ترحيل قبل المراجعة والاعتماد','Separate General Ledger — No Posting Before Review & Approval'))),button(busy?t('جارٍ التحديث','Updating'):t('تحديث البيانات','Refresh Data'),refresh,'muted',busy)),
   h('nav',{className:'flex flex-wrap gap-2'},visibleNav.map(x=>button(rtl?x[1]:x[2],()=>{setTab(x[0]);setNotice('');setError('');setScreenTableSearch('');},tab===x[0]?'primary':'muted'))),
   h('div',{className:'grid grid-cols-1 md:grid-cols-3 gap-2 items-end'},searchablePicker(t('الحساب','Account'),screenAccountFilter,setScreenAccountFilter,screenAccountFilterOptions,'global-screen-account-filter'),searchablePicker(t('مركز التكلفة','Cost Center'),screenCostCenterFilter,setScreenCostCenterFilter,screenCostCenterFilterOptions,'global-screen-cost-center-filter'),button(t('مسح فلاتر الحساب ومركز التكلفة','Clear account and cost center filters'),()=>{setScreenAccountFilter('');setScreenCostCenterFilter('');},'muted')),
-  noticeElement,content,renderQuickAdd(),statementAttachmentListModal,statementAttachmentPreviewModal,busy?h('p',{className:'text-xs text-slate-500'},'جارٍ تحميل البيانات...'):null,
+  noticeElement,content,accountDetailModal,statementJournalModal,renderQuickAdd(),statementAttachmentListModal,statementAttachmentPreviewModal,busy?h('p',{className:'text-xs text-slate-500'},'جارٍ تحميل البيانات...'):null,
   h('p',{className:'text-xs text-slate-400'},'الأرصدة القديمة في متابعة المشروعات والعهد لا تُنقل تلقائيًا إلى الحسابات. يلزم إعداد واعتماد الأرصدة الافتتاحية.'))
 }
 window.PEST_FINANCE_MODULE=FinanceModule;
- window.PEST_FINANCE_MODULE_VERSION="20261130-statement-journal-drilldown-rtdb-atomic-v32";
+ window.PEST_FINANCE_MODULE_VERSION="20261130-statement-drilldown-global-modal-review-actions-v33";
 })();
