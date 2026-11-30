@@ -2666,3 +2666,44 @@ test("analytic party ledger matches the selected customer or supplier code again
   assert.ok(vendorRows.some(row=>row.journalId==="JRN-VENDOR-STATEMENT-01"&&row.credit===125));
   assert.ok(customerRows.some(row=>row.journalId==="JRN-CUSTOMER-STATEMENT-01"&&row.debit===250));
 });
+
+
+test("unposting and reapproving a partner current-account transfer uses an atomic root multi-location update", async () => {
+  await invoke("GET","?resource=bootstrap");
+  const ownerUid="PARTNERUNPOSTOWNER",transactionId="PARTNERUNPOSTTXN",transferId="PARTNERUNPOSTTRF";
+  const journalId="PARTNER-UNPOST-REAPPROVE-01",sourceId=ownerUid+"--"+transactionId+"--"+transferId;
+  const lines=[
+    {accountCode:"6100",debit:125,credit:0,description:"Partner transfer expense"},
+    {accountCode:"1110",debit:0,credit:125,description:"Partner transfer cash"}
+  ];
+  const journal={id:journalId,type:"journal",status:"posted",date:"2026-11-18",sourceType:"partnerCurrentAccountTransfer",
+    sourceId,transferDirection:"toCurrent",transferTreatment:"custodyReclassification",description:"Partner current transfer reapproval test",currency:"EGP",lines};
+  write("journals/"+journalId,journal);
+  write("documents/"+journalId,journal);
+  write("cashCustodies/"+ownerUid+"/transactions/"+transactionId,{
+    id:transactionId,ownerUid,bookScope:"personal",type:"expense",amount:125,date:"2026-11-18",status:"approved",
+    partnerCurrentAccountTransfer:{active:true,pending:false,transferId,lastJournalId:journalId}
+  });
+  write("periods/2026-11/entries/"+journalId,{id:journalId,status:"posted",date:journal.date});
+  write("ledger/6100/2026-11/"+journalId+"_1",{accountCode:"6100",debit:125,credit:0});
+  write("ledger/1110/2026-11/"+journalId+"_2",{accountCode:"1110",debit:0,credit:125});
+
+  const unposted=await invoke("POST","",{action:"unpostJournal",id:journalId,reason:"Return partner transfer to review"});
+  assert.equal(unposted.unposted,true);
+  assert.equal(read("documents/"+journalId+"/status"),"pending_review");
+  assert.equal(read("cashCustodies/"+ownerUid+"/transactions/"+transactionId+"/partnerCurrentAccountTransfer/pending"),true);
+  assert.equal(read("cashCustodies/"+ownerUid+"/transactions/"+transactionId+"/partnerCurrentAccountTransfer/pendingJournalId"),journalId);
+
+  const rootPatchCount=adminPatchRootCalls.length;
+  const childPatchCount=adminPatchRootAtCalls.length;
+  const approved=await invoke("POST","",{action:"review",id:journalId,decision:"approve",reason:"Reapprove after unposting"});
+  assert.equal(approved.status,"posted");
+  assert.equal(adminPatchRootCalls.length,rootPatchCount+1,"approval and source movement must be persisted in one root multi-location PATCH");
+  assert.equal(adminPatchRootAtCalls.length,childPatchCount,"approval must not send slash-delimited keys to a child PATCH body");
+  const committed=adminPatchRootCalls[adminPatchRootCalls.length-1];
+  assert.ok(committed["financial/documents/"+journalId],"the financial journal and ledger updates must be in the same root transaction");
+  assert.equal(committed["cashCustodies/"+ownerUid+"/transactions/"+transactionId+"/partnerCurrentAccountTransfer/active"],true);
+  assert.equal(committed["cashCustodies/"+ownerUid+"/transactions/"+transactionId+"/partnerCurrentAccountTransfer/pending"],false);
+  assert.equal(read("journals/"+journalId+"/status"),"posted");
+  assert.equal(read("cashCustodies/"+ownerUid+"/transactions/"+transactionId+"/partnerCurrentAccountTransfer/lastReviewStatus"),"posted");
+});

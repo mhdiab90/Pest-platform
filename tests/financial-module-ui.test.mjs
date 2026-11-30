@@ -994,3 +994,17 @@ test("comprehensive journal search includes hidden line-level account, party and
   assert.match(source, /'data-search':journalRecordSearchText\(x\)/);
   assert.match(indexHtml, /20261129-party-statements-global-search-v31/);
 });
+
+
+test("statement descriptions open full journal details and load an uncached journal by ID", () => {
+  assert.match(source, /const openStatementJournal=async journalId=>/);
+  assert.match(source, /api\('\?resource=document&id='/);
+  assert.match(source, /const statementDescriptionLink=\(line,description\)=>/);
+  assert.match(source, /statementJournalRemote/);
+  assert.match(source, /statementJournalLoadingId===statementJournalId/);
+  const partner = source.slice(source.indexOf("const renderPartnerCurrent=()=>{"), source.indexOf("const renderCostCenterAnalysis"));
+  assert.match(partner, /statementDescriptionLink\(line,line\.description\)/);
+  assert.match(partner, /statementDescriptionLink\(\{journalId:linkedJournalId\},transaction\.description\)/);
+  const partyStatements = source.slice(source.indexOf("const renderPartyStatements"), source.indexOf("const renderPartnerCurrent=()=>{"));
+  assert.match(partyStatements, /statementDescriptionLink\(line,line\.description\|\|line\.journalDescription\)/);
+});

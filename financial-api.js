@@ -459,6 +459,39 @@ function invoiceReviewErrors(inv,taxCodes,chart,items){
 }
 async function sha(v){const a=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(v));return Array.from(new Uint8Array(a)).map(x=>x.toString(16).padStart(2,"0")).join("");}
 
+function nestRtdbPatchObject(updates) {
+ const result={};
+ Object.entries(updates||{}).forEach(([rawPath,value])=>{
+  const parts=String(rawPath||"").split("/").filter(Boolean);
+  if(!parts.length)return;
+  let cursor=result;
+  parts.forEach((part,index)=>{
+   if(index===parts.length-1){cursor[part]=value;return;}
+   if(!cursor[part]||typeof cursor[part]!=="object"||Array.isArray(cursor[part]))cursor[part]={};
+   cursor=cursor[part];
+  });
+ });
+ return result;
+}
+
+async function persistFinancialReviewUpdates(financialUpdates,sourceRootUpdate,secondaryRootUpdate,adminPatch,adminPatchRoot,adminPatchRootAt) {
+ const hasExternalUpdates=Boolean(sourceRootUpdate||secondaryRootUpdate);
+ if(hasExternalUpdates&&adminPatchRoot){
+  const rootUpdates={};
+  Object.entries(financialUpdates||{}).forEach(([path,value])=>{rootUpdates["financial/"+path]=value;});
+  [sourceRootUpdate,secondaryRootUpdate].filter(Boolean).forEach(patch=>{
+   Object.entries(patch.value||{}).forEach(([path,value])=>{rootUpdates[patch.path+"/"+path]=value;});
+  });
+  await adminPatchRoot(rootUpdates);
+  return;
+ }
+ await adminPatch(financialUpdates||{});
+ for(const patch of [sourceRootUpdate,secondaryRootUpdate].filter(Boolean)){
+  if(!adminPatchRootAt)throw new Error("تعذر تحديث سجل المصدر الخارجي؛ راجع مسؤول النظام قبل اعتماد القيد.");
+  await adminPatchRootAt(patch.path,nestRtdbPatchObject(patch.value));
+ }
+}
+
 export async function handleFinancialRequest(ctx){
  const {request,url,body,claims,profile,env,hasPermission,requirePermission,adminRead,adminPatch,adminReadRoot,adminPutRoot,adminPatchRoot,adminPatchRootAt}=ctx;
  const patchExternalBranch=async(path,updates)=>{
@@ -714,7 +747,10 @@ export async function handleFinancialRequest(ctx){
    return out;
   }
   if(res==="document"){
-   const docId=id(url.searchParams.get("id")),item=await adminRead("documents/"+docId);
+   const docId=id(url.searchParams.get("id"));
+   const savedDocument=await adminRead("documents/"+docId);
+   const postedJournal=savedDocument?null:await adminRead("journals/"+docId);
+   const item=savedDocument||(postedJournal&&typeof postedJournal==="object"?{...postedJournal,id:postedJournal.id||docId,type:"journal"}:null);
    if(!item)throw new Error("المستند المطلوب غير موجود أو تم نقله من قائمة المراجعة.");
    const activeAssignment=item.status==="assigned"&&item.assignedTo===claims.sub&&item.assignmentId&&await adminRead("assignments/"+claims.sub+"/"+id(item.assignmentId));
    if(!hasFinanceArea("review","view")&&!hasFinanceArea(documentPermissionArea(item),"view")&&!activeAssignment)throw new Error("ليس لديك صلاحية عرض هذا المستند.");
@@ -3286,16 +3322,7 @@ if(action==="submitCash"){
      ["partnerCurrentAccountTransferHistory/"+correctionId+"/reviewReason"]:txt(body.reason,1000)
     }};
    }
-await adminPatch(u);
-   if(sourceRootUpdate&&secondaryRootUpdate&&adminPatchRoot){
-    const rootUpdates={};
-    Object.entries(sourceRootUpdate.value).forEach(([key,value])=>{rootUpdates[sourceRootUpdate.path+"/"+key]=value;});
-    Object.entries(secondaryRootUpdate.value).forEach(([key,value])=>{rootUpdates[secondaryRootUpdate.path+"/"+key]=value;});
-    await adminPatchRoot(rootUpdates);
-   }else{
-    if(sourceRootUpdate)await adminPatchRootAt(sourceRootUpdate.path,sourceRootUpdate.value);
-    if(secondaryRootUpdate)await adminPatchRootAt(secondaryRootUpdate.path,secondaryRootUpdate.value);
-   }
+await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,adminPatch,adminPatchRoot,adminPatchRootAt);
    return {success:true,status};
   }
   if(decision!=="approve"&&decision!=="approveDuplicate")throw new Error("قرار المراجعة غير صحيح");const updates={};let j,sourceRootUpdate=null,secondaryRootUpdate=null;
@@ -3694,16 +3721,7 @@ await adminPatch(u);
      ["partnerCurrentAccountTransferHistory/"+correctionId+"/approvedBy"]:claims.sub
     }};
    }
-  await adminPatch(updates);
-  if(sourceRootUpdate&&secondaryRootUpdate&&adminPatchRoot){
-   const rootUpdates={};
-   Object.entries(sourceRootUpdate.value).forEach(([key,value])=>{rootUpdates[sourceRootUpdate.path+"/"+key]=value;});
-   Object.entries(secondaryRootUpdate.value).forEach(([key,value])=>{rootUpdates[secondaryRootUpdate.path+"/"+key]=value;});
-   await adminPatchRoot(rootUpdates);
-  }else{
-   if(sourceRootUpdate)await adminPatchRootAt(sourceRootUpdate.path,sourceRootUpdate.value);
-   if(secondaryRootUpdate)await adminPatchRootAt(secondaryRootUpdate.path,secondaryRootUpdate.value);
-  }
+  await persistFinancialReviewUpdates(updates,sourceRootUpdate,secondaryRootUpdate,adminPatch,adminPatchRoot,adminPatchRootAt);
   return {success:true,status:"posted",journalId:j.id};
  }
  if(action==="returnToReview"){requireFinanceArea("review","edit");throw new Error("إعادة الإرسال المباشر غير مسموح بها لأنها تتجاوز التحقق المحاسبي. أعد حفظ القيد أو الفاتورة من الشاشة المخصصة ليُعاد احتساب الأخطاء والتحقق من البيانات قبل دخول قائمة المراجعة.");}
