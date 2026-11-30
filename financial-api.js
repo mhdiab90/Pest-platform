@@ -3486,7 +3486,7 @@ if(action==="submitCash"){
      if(custody&&custody.reversalOf){
       const originalPath="cashCustodies/"+ownerUid+"/transactions/"+id(custody.reversalOf),original=adminReadRoot?await adminReadRoot(originalPath):null;
       if(original&&String(original.reversalTransactionId||"")===transactionId)secondaryRootUpdate=[{path:originalPath,value:{reversalTransactionId:null,reversalRejectedAt:now,reversalRejectedBy:claims.sub,reversalReviewReason:txt(body.reason,1000)}}];
-      if(custody&&custody.linkedProjectEventId&&custody.projectCode)secondaryRootUpdate=(Array.isArray(secondaryRootUpdate)?secondaryRootUpdate:[]).concat([{path:"projects/"+id(custody.projectCode)+"/events/"+id(custody.linkedProjectEventId),value:{accountingStatus:status,accountingReviewReason:txt(body.reason,1000),accountingReviewedAt:now,accountingReviewedBy:claims.sub}}]);
+      if(custody&&custody.linkedProjectEventId&&custody.projectCode)secondaryRootUpdate=(Array.isArray(secondaryRootUpdate)?secondaryRootUpdate:[]).concat([{path:"projects/"+id(custody.projectCode)+"/events/"+id(custody.linkedProjectEventId),value:{status:status==="rejected"?"needs_correction":status,accountingStatus:status,accountingReviewReason:txt(body.reason,1000),accountingReviewedAt:now,accountingReviewedBy:claims.sub}}]);
      }
     }
    }else if(doc.type==="journal"&&doc.sourceType==="cashCustodyTransfer"&&doc.sourceId&&adminPatchRootAt){
@@ -3900,7 +3900,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
       if(!original||String(original.reversalTransactionId||"")!==transactionId)throw new Error("حدث العهدة الأصلي لا يطابق طلب العكس؛ أوقف الترحيل وراجع سجل النظام.");
       secondaryRootUpdate=[{path:originalPath,value:{status:"reversed",reversedByTransactionId:transactionId,reversedByJournalId:j.id,reversedAt:now,reversedBy:claims.sub}}];
       if(custody.linkedProjectEventId&&custody.projectCode){
-       secondaryRootUpdate.push({path:"projects/"+id(custody.projectCode)+"/events/"+id(custody.linkedProjectEventId),value:{accountingStatus:"posted",accountingImpact:true,accountingDocumentId:j.id,accountingJournalId:j.id,accountingApprovedAt:now,accountingApprovedBy:claims.sub}});
+       secondaryRootUpdate.push({path:"projects/"+id(custody.projectCode)+"/events/"+id(custody.linkedProjectEventId),value:{status:"posted",accountingStatus:"posted",accountingImpact:true,accountingDocumentId:j.id,accountingJournalId:j.id,accountingApprovedAt:now,accountingApprovedBy:claims.sub}});
        if(custody.projectEventReversal&&custody.projectEventReversal.reversesEventId)secondaryRootUpdate.push({path:"projects/"+id(custody.projectCode)+"/events/"+id(custody.projectEventReversal.reversesEventId),value:{status:"reversed",reversedByEventId:id(custody.linkedProjectEventId),reversedByJournalId:j.id,reversedAt:now}});
       }
      }
