@@ -1057,8 +1057,19 @@ test("Jasper bank statements with Transaction Type and Amount columns are accept
   assert.match(source, /debit\|withdrawal\|outgoing\|صادر\|مدين/);
 });
 
+test("bank drafts render double-entry previews and clearly state that balances remain unchanged before approval", () => {
+  assert.match(source, /const proposals=movements\.flatMap/);
+  assert.match(source, /const pair=incoming\?\[\[bankLabel,amount,0\],\[offsetLabel,0,amount\]\]:\[\[offsetLabel,amount,0\],\[bankLabel,0,amount\]\]/);
+  assert.match(source, /هذه معاينة قيود مسودة وليست قيودًا مرحلة/);
+  assert.match(source, /لن تؤثر على كشف الأستاذ أو رصيد البنك قبل المراجعة والاعتماد/);
+  assert.match(source, /إرسال الحركات إلى المراجعة/);
+});
+
 test("bank statement coding is reviewed before posting and can reuse saved analytic coding rules", () => {
-  assert.match(source, /action:"submitBankImport"/);
+  assert.match(source, /action:"prepareBankImport"/);
+  assert.match(source, /action:"sendBankImportForReview"/);
+  assert.match(source, /\?resource=bank/);
+  assert.match(source, /كشوف الحساب البنكي المحفوظة/);
   assert.match(source, /action:"setBankOffset"/);
   assert.match(source, /rememberRule:selected\.rememberCodingRule!==false/);
   assert.match(source, /bankAnalyticOptionsFor/);

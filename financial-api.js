@@ -871,7 +871,12 @@ export async function handleFinancialRequest(ctx){
   if(res==="inventory"){requireFinanceArea("inventory","view");return {items:(await adminRead("inventory"))||{}};}
   if(res==="tax"){requireFinanceArea("tax","view");return {items:(await adminRead("tax"))||{}};}
   if(res==="audit"){requireFinanceArea("reports","view");return {items:(await adminRead("audit"))||{}};}
-  if(res==="bank"){requireFinanceArea("bank","view");return {items:(await adminRead("bankImports"))||{},accounts:(await adminRead("bankAccounts"))||{}};}
+  if(["bank","bankImport","bankImports","bankStatement","bankStatements"].includes(res)){
+   requireFinanceArea("bank","view");
+   const imports=(await adminRead("bankImports"))||{},documents=(await adminRead("documents"))||{};
+   const lines=Object.values(documents).filter(document=>document&&document.type==="bankLine"&&document.importId);
+   return {items:imports,accounts:(await adminRead("bankAccounts"))||{},lines};
+  }
   if(res==="accountReviews"){requireFinanceArea("reports","view");return {items:(await adminRead("accountReviewDecisions"))||{}};}
   if(res==="accountReviewSettings"){
    requireFinanceArea("reports","view");
@@ -1014,7 +1019,7 @@ export async function handleFinancialRequest(ctx){
    sentOutput.sort((a,b)=>Number(b.createdAt||0)-Number(a.createdAt||0));
    return {items:output,sentItems:sentOutput};
   }
-  throw new Error("Unknown financial data resource.");
+  throw new Error("Unknown financial data resource: "+res+".");
  }
  if(request.method!=="POST")throw new Error("Method not allowed.");const action=txt(body.action,80),now=Date.now();
  if(action==="saveAccountReviewSettings"){
@@ -3119,8 +3124,9 @@ if(action==="submitCash"){
   const u={};u["documents/"+doc.id]=doc;u["reviewQueue/"+doc.id]=reviewRecord({...doc,title:doc.movementType+" — "+(doc.partyName||doc.employeeName||doc.description)});u["audit/"+uid("AUD")]={action:"submit_cash",movementType,documentId:doc.id,uid:claims.sub,createdAt:now};await adminPatch(u);
   return {success:true,id:doc.id,status:doc.status};
  }
- if(action==="submitBankImport"){
+ if(action==="prepareBankImport"||action==="submitBankImport"){
   requireFinanceArea("bank","add");
+  const draftOnly=action==="prepareBankImport";
   const importId=id(body.id||uid("BANK")),rows=Array.isArray(body.rows)?body.rows.slice(0,500):[];
   if(!rows.length)throw new Error("ملف البنك لا يحتوي على حركات.");
   if(Array.isArray(body.rows)&&body.rows.length>500)throw new Error("يمكن استيراد 500 حركة كحد أقصى في العملية الواحدة. قسّم الكشوف إلى دفعات.");
@@ -3147,7 +3153,7 @@ if(action==="submitCash"){
     currency:txt(row.currency||"EGP",8),bankAccountCode:bankCode,
     bankAccountNumber:txt(row.bankAccountNumber||body.bankAccountNumber||"",32),
     sourceFileName:txt(row.sourceFileName||body.fileName||"",180),sourceRowNumber:Math.max(0,Math.floor(num(row.sourceRowNumber||0))),
-    fingerprint,status:duplicate?"duplicate_review":"pending_review",
+    fingerprint,status:draftOnly?"draft":duplicate?"duplicate_review":"pending_review",
     duplicateOf:duplicate&&(duplicate.documentId||duplicate.id)||"",
     warnings:duplicate?["تكرار محتمل لحركة "+String(duplicate.documentId||duplicate.id||"سابقة")]:[],
     offsetAccountCode:rule?String(rule.offsetAccountCode||""):"",
@@ -3165,14 +3171,39 @@ if(action==="submitCash"){
     seenInBatch[fingerprint]={documentId:docId,id:docId};
    }
    updates["documents/"+docId]=doc;
-   updates["reviewQueue/"+docId]=reviewRecord(doc);
+   if(!draftOnly)updates["reviewQueue/"+docId]=reviewRecord(doc);
    count++;
   }
+  if(!count)throw new Error("لم يتم العثور على حركات بمبالغ صحيحة في ملف البنك.");
   const fileNames=Array.isArray(body.fileNames)?body.fileNames.slice(0,20).map(name=>txt(name,180)).filter(Boolean):[txt(body.fileName,180)].filter(Boolean);
-  updates["bankImports/"+importId]={id:importId,bankAccountCode:bankCode,bankAccountNumber:txt(body.bankAccountNumber||"",32),fileName:fileNames[0]||"",fileNames,rowCount:count,duplicateCount:duplicates.length,createdAt:now,createdBy:claims.sub};
-  updates["audit/"+uid("AUD")]={action:"bank_import",importId,rowCount:count,duplicates:duplicates.length,fileNames,bankAccountCode:bankCode,uid:claims.sub,createdAt:now};
+  updates["bankImports/"+importId]={id:importId,bankAccountCode:bankCode,bankAccountNumber:txt(body.bankAccountNumber||"",32),fileName:fileNames[0]||"",fileNames,rowCount:count,duplicateCount:duplicates.length,status:draftOnly?"draft":"submitted_for_review",createdAt:now,createdBy:claims.sub};
+  updates["audit/"+uid("AUD")]={action:draftOnly?"bank_import_draft":"bank_import",importId,rowCount:count,duplicates:duplicates.length,fileNames,bankAccountCode:bankCode,uid:claims.sub,createdAt:now};
   await adminPatch(updates);
-  return {success:true,importId,rows:count,duplicates:duplicates.length,fileNames};
+  return {success:true,importId,rows:count,duplicates:duplicates.length,fileNames,status:draftOnly?"draft":"submitted_for_review"};
+ }
+ if(action==="sendBankImportForReview"){
+  requireFinanceArea("bank","add");
+  const importId=id(body.importId),importRecord=await adminRead("bankImports/"+importId);
+  if(!importRecord)throw new Error("كشف البنك المطلوب غير موجود.");
+  if(importRecord.createdBy!==claims.sub&&profile.role!=="admin")throw new Error("لا يمكنك إرسال مسودة كشف بنك أنشأها مستخدم آخر.");
+  if(importRecord.status!=="draft")throw new Error("هذا الكشف ليس مسودة قابلة للإرسال أو سبق إرساله للمراجعة.");
+  const documents=(await adminRead("documents"))||{},sourceLines=Object.values(documents).filter(document=>document&&document.type==="bankLine"&&document.importId===importId);
+  if(!sourceLines.length)throw new Error("لا توجد حركات محفوظة داخل مسودة كشف البنك.");
+  const updates={};let sent=0,duplicates=0;
+  for(const doc of sourceLines){
+   if(doc.status!=="draft")throw new Error("توجد حركة في حالة غير متوقعة داخل مسودة كشف البنك: "+String(doc.id||""));
+   const status=doc.duplicateOf?"duplicate_review":"pending_review",next={...doc,status,submittedAt:now,submittedBy:claims.sub};
+   updates["documents/"+doc.id]=next;
+   updates["reviewQueue/"+doc.id]=reviewRecord(next);
+   if(doc.duplicateOf)duplicates++;
+   sent++;
+  }
+  updates["bankImports/"+importId+"/status"]="submitted_for_review";
+  updates["bankImports/"+importId+"/submittedAt"]=now;
+  updates["bankImports/"+importId+"/submittedBy"]=claims.sub;
+  updates["audit/"+uid("AUD")]={action:"submit_bank_import_for_review",importId,rowCount:sent,duplicates,uid:claims.sub,createdAt:now};
+  await adminPatch(updates);
+  return {success:true,importId,rows:sent,duplicates,status:"submitted_for_review"};
  }
  if(action==="addAttachment"){
   const documentId=id(body.documentId),document=await adminRead("documents/"+documentId),attachment=body.attachment||{},attachmentId=id(attachment.id);
@@ -3249,7 +3280,7 @@ if(action==="submitCash"){
  if(action==="setBankOffset"){
   requireFinanceArea("bank","edit");
   const docId=id(body.id),doc=await adminRead("documents/"+docId);
-  if(!doc||doc.type!=="bankLine"||!["pending_review","duplicate_review"].includes(doc.status))throw new Error("حركة البنك غير متاحة للتعديل.");
+  if(!doc||doc.type!=="bankLine"||!["draft","pending_review","duplicate_review"].includes(doc.status))throw new Error("حركة البنك غير متاحة للتعديل.");
   const offset=id(body.offsetAccountCode),chartAccount=await adminRead("chartOfAccounts/"+offset);
   if(!chartAccount||chartAccount.isGroup||chartAccount.active===false)throw new Error("اختر حسابًا فعالًا قابلًا للترحيل.");
   const requiredType=chartAccount.subledgerType||(isRefundableThirdPartyDepositAccount(chartAccount)?"securityDepositParty":String(offset)==="2150"?"financingParty":"");
@@ -3267,7 +3298,8 @@ if(action==="submitCash"){
    ruleId=await sha([String(doc.bankAccountCode||"1120"),String(doc.direction||"out"),normalizedPattern].join("|"));
   }
   const patch={offsetAccountCode:offset,partyType,partyId,partyName:txt(body.partyName||"",180),costCenterId,bankRulePattern:pattern,updatedAt:now,updatedBy:claims.sub};
-  const updates={};Object.entries(patch).forEach(([key,value])=>{updates["documents/"+docId+"/"+key]=value;updates["reviewQueue/"+docId+"/"+key]=value;});
+  const updates={};Object.entries(patch).forEach(([key,value])=>{updates["documents/"+docId+"/"+key]=value;});
+  if(await adminRead("reviewQueue/"+docId))Object.entries(patch).forEach(([key,value])=>{updates["reviewQueue/"+docId+"/"+key]=value;});
   if(ruleId)updates["bankCodingRules/"+ruleId]={id:ruleId,bankAccountCode:String(doc.bankAccountCode||"1120"),direction:String(doc.direction||"out"),pattern,normalizedPattern:normalizeBankCodingText(pattern),offsetAccountCode:offset,partyType,partyId,partyName:patch.partyName,costCenterId,active:true,createdAt:now,createdBy:claims.sub,updatedAt:now,updatedBy:claims.sub};
   updates["audit/"+uid("AUD")]={action:"set_bank_offset",documentId:docId,accountCode:offset,partyType,partyId,costCenterId,ruleId,uid:claims.sub,createdAt:now};
   await adminPatch(updates);
