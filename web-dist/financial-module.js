@@ -2801,11 +2801,17 @@ const submitJournal=async()=>{
     const matrix=window.XLSX.utils.sheet_to_json(sheet,{header:1,defval:"",raw:true});
     const headerIndex=matrix.findIndex(row=>{
      const names=(row||[]).map(normalizeHeader);
-     return names.some(x=>x==="transdate"||x==="transactiondate"||x==="date")&&
-      names.some(x=>x.includes("transactiondescription")||x==="description"||x==="narration")&&
-      (names.some(x=>x==="credit"||x==="deposit"||x==="دائن")||names.some(x=>x==="debit"||x==="withdrawal"||x==="مدين"));
+     const hasDate=names.some(x=>x==="transdate"||x==="transactiondate"||x==="date");
+     const hasDescription=names.some(x=>x.includes("transactiondescription")||x==="description"||x==="narration");
+     const hasSeparateDebitCredit=
+      names.some(x=>["credit","deposit","دائن"].some(alias=>x===alias||x.includes(alias)))||
+      names.some(x=>["debit","withdrawal","مدين"].some(alias=>x===alias||x.includes(alias)));
+     const hasAmountByTransactionType=
+      names.some(x=>x==="transactiontype"||x==="type"||x==="نوعالحركة")&&
+      names.some(x=>x.includes("amount")||x==="مبلغ"||x==="القيمة");
+     return hasDate&&hasDescription&&(hasSeparateDebitCredit||hasAmountByTransactionType);
     });
-    if(headerIndex<0)throw new Error("لم أجد صف عناوين كشف البنك داخل الملف "+file.name+". تأكد من أن الملف هو تقرير حركات الحساب.");
+    if(headerIndex<0)throw new Error("لم أجد صف عناوين كشف البنك داخل الملف "+file.name+". يجب أن يحتوي على التاريخ والوصف وأعمدة Credit/Debit أو Transaction Type وAmount.");
     const headers=(matrix[headerIndex]||[]).map(normalizeHeader);
     const column=aliases=>headers.findIndex(name=>aliases.some(alias=>name===alias||name.includes(alias)));
     const dateCol=column(["transdate","transactiondate","date","تاريخ"]);
@@ -2838,8 +2844,8 @@ const submitJournal=async()=>{
      const row=matrix[rowIndex]||[],transactionDate=parseDate(get(row,dateCol));
      if(!/^\d{4}-\d{2}-\d{2}$/.test(transactionDate))continue;
      const description=String(get(row,descriptionCol)||"").trim(),transactionType=String(get(row,typeCol)||"").trim();
-     const credit=parseAmount(get(row,creditCol)),debit=parseAmount(get(row,debitCol)),rawAmount=parseAmount(get(row,amountCol));
-     let amount=credit>0&&debit>0?Math.abs(credit-debit):credit||debit||rawAmount;
+     const credit=Math.abs(parseAmount(get(row,creditCol))),debit=Math.abs(parseAmount(get(row,debitCol))),rawAmount=Math.abs(parseAmount(get(row,amountCol)));
+     const amount=credit>0&&debit>0?Math.abs(credit-debit):credit||debit||rawAmount;
      if(!amount)continue;
      const typeText=normalizeHeader(transactionType);
      let direction=credit>0&&debit===0?"in":debit>0&&credit===0?"out":(/credit|deposit|incoming|وارد|دائن/.test(typeText)?"in":/debit|withdrawal|outgoing|صادر|مدين/.test(typeText)?"out":"");
