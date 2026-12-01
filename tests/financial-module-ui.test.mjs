@@ -18,6 +18,8 @@ test("duplicate invoices expose the original document and permanent delete remov
   assert.match(source, /\?resource=document&id=/);
   assert.match(source, /renderDuplicateSourcePanel\(selected\)/);
   assert.match(source, /button\('عرض الأصل'/);
+  assert.match(source, /button\("حذف الأصل نهائيًا"/);
+  assert.match(apiSource, /"cancelled","canceled","deleted"/);
   assert.match(source, /const removeInvoiceAttachmentsBeforeDelete=async doc=>/);
   assert.match(source, /الحذف النهائي للفاتورة/);
   assert.match(apiSource, /updates\["documents\/"\+docId\]=null/);
