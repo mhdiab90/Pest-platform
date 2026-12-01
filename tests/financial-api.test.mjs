@@ -2987,6 +2987,7 @@ test("bank statement imports retain source columns, detect duplicates across sel
 test("invoice accounting proposal edits persist and flow into approved purchase and sales journals", async () => {
   await invoke("GET","?resource=bootstrap");
   await invoke("POST","",{action:"saveMaster",kind:"costCenters",item:{code:"CC-INV-PROP",name:"Invoice Proposal Cost Center",active:true}});
+  write("chartOfAccounts/6501",{code:"6501",name:"Maintenance Expense Override",type:"expense",nature:"debit",active:true,isGroup:false});
   write("vendors/VENDOR-PROPOSAL-01",{code:"VENDOR-PROPOSAL-01",name:"Proposal Supplier",partyType:"vendor"});
   write("clients/CUSTOMER-PROPOSAL-01",{code:"CUSTOMER-PROPOSAL-01",name:"Proposal Customer",partyType:"customer"});
 
