@@ -4028,8 +4028,8 @@ const renderIntegrityAuditPanel=()=>{
   );
  });
  return panel(
-  'تقرير الفحص الذكي — '+new Date(integrityAudit.createdAt).toLocaleString('ar-EG-u-nu-latn'),
-  'تم فحص '+integrityAudit.journalCount+' قيدًا ('+integrityAudit.postedCount+' مرحّل) للفترة حتى '+(integrityAudit.period.to||'—')+'. تظهر المشكلة وسببها والتوصية، ولا ينفذ أي تعديل قبل قرار المستخدم.',
+  'نتائج فحص سلامة القيود والترحيل — '+new Date(integrityAudit.createdAt).toLocaleString('ar-EG-u-nu-latn'),
+  'تم فحص '+integrityAudit.journalCount+' قيدًا ('+integrityAudit.postedCount+' مرحّل) للفترة حتى '+(integrityAudit.period.to||'—')+'. يعرض هذا التقرير سلامة بنية القيود وربطها؛ أما تحليل الأرصدة والانحرافات فيظهر في فاحص المراجع الذكي أدناه. لا ينفذ أي تعديل قبل قرار المستخدم.',
   h('div',{className:'space-y-3'},
    h('div',{className:'grid grid-cols-2 md:grid-cols-4 gap-2'},
     metric('أخطاء واجبة المعالجة',String(integrityAudit.errors)),
@@ -4061,30 +4061,9 @@ const renderIntegrityAuditPanel=()=>{
   return list.filter(item=>code(item)).map(item=>({value:code(item),label:code(item)+" — "+name(item),name:name(item)}));
  };
  const bankAnalyticTypeForAccount=account=>account&&(account.subledgerType||(account.code==="2150"?"financingParty":""))||"";
-const renderReview=()=>panel('مركز المراجعة والفحص والاعتماد','شاشة موحدة تجمع مراجعة المستندات والقيود، فحص سلامة الأستاذ العام والمساعد، تحليل الحسابات والأطراف، التوصيات وقرارات المراجع.',h('div',{className:'space-y-3'},
-  h('div',{className:'flex flex-wrap items-center justify-between gap-2'},h('strong',null,'مستندات بانتظار القرار: '+review.length),h('div',{className:'flex flex-wrap gap-2'},button(integrityAuditBusy?'جارٍ الفحص...':'تشغيل الفحص الموحد',runUnifiedReview,'primary',integrityAuditBusy||!canFinance("journal","view")),button('تحديث القائمة الآن',()=>refreshReviewQueue(false),'muted'))),
+const renderReview=()=>panel('مركز المراجعة والاعتماد','مراجعة المستندات والقيود غير المرحلة، وفحص البيانات والمرفقات، ثم اتخاذ قرار الاعتماد أو الرفض أو الإرجاع للتصحيح. لا تظهر هنا أدوات الإقفال أو فحص أرصدة الأستاذ.',h('div',{className:'space-y-3'},
+  h('div',{className:'flex flex-wrap items-center justify-between gap-2'},h('strong',null,'مستندات بانتظار القرار: '+review.length),h('div',{className:'flex flex-wrap gap-2'},button('تحديث قائمة المراجعة',()=>refreshReviewQueue(false),'muted'))),
 
-  panel('قواعد الفحص المطبقة','هذه الضوابط تعمل ضمن الفحص الموحد، ويظهر سبب كل مخالفة والمعالجة المقترحة في تقرير النتائج.',   h('div',{className:'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2'},
-    ...[
-     {title:'سلامة القيد والتوازن',description:'وجود سطرين على الأقل، وصحة المبالغ، وعدم وجود قيم سالبة أو تحميل المدين والدائن في السطر نفسه، ومطابقة إجمالي الطرفين حتى مستوى القرش.'},
-     {title:'صحة الحساب والتوجيه',description:'التأكد من وجود الحساب في الدليل، وأنه نشط ويقبل الترحيل وليس حسابًا تجميعيًا، وأن كل سطر موجّه إلى كود صحيح.'},
-     {title:'الأطراف التحليلية',description:'التأكد من إلزامية الطرف التحليلي وصحة نوعه وكوده، ومطابقة العملاء والموردين وجهات التمويل مع سجلاتها المستقلة.'},
-     {title:'جهات التمويل',description:'حساب 2150 يرتبط بدليل جهات التمويل المستقل فقط، ولا يقبل كود مورد. تتم مطابقة اسم الممول الوارد في بيان القيد مع سجل الممول.'},
-     {title:'مراكز التكلفة',description:'التحقق من أن مركز التكلفة المرتبط بكل سطر موجود في دليل مراكز التكلفة.'},
-     {title:'توجيه الضرائب',description:'قيمة مضافة مدخلات إلى 1410، ومخرجات إلى 2110، وخصم/إضافة إلى 2120، مع مراجعة توافق نوع الكود الضريبي مع حسابه المحاسبي.'},
-     {title:'الفواتير وربط الأطراف',description:'مطابقة حساب المورد 281 أو العميل 1210 مع طرف الفاتورة المصدر، والتأكد من عدم سقوط حساب الرقابة أو تغيير كود الطرف.'},
-     {title:'ضريبة الخصم والإضافة',description:'مقارنة الطرف التحليلي على 2120 بالطرف المقابل في حساب المورد 281 أو العملاء 1210، وإظهار اختلاف الكود والسبب.'},
-     {title:'السداد والتحصيل',description:'فحص توجيه مدفوعات الموردين وتحصيلات العملاء، ومطابقة سداد الضرائب واسترداد القيمة المضافة مع مبالغ المستند والحسابات المقابلة.'},
-     {title:'مطابقة الأستاذ المساعد',description:'مقارنة حركة كل حساب رقابي بإجمالي الأطراف التحليلية التابعة له، وإظهار فروق المدين والدائن حتى 0.01 جنيه.'},
-     {title:'دفتر الأستاذ وميزان المراجعة',description:'مطابقة القيود المرحّلة مع فهرس الأستاذ حسب الحساب والفترة، واكتشاف الفهرس المفقود أو غير المؤرخ، وفحص اتزان إجمالي ميزان المراجعة.'},
-     {title:'إعدادات الحسابات الرئيسية',description:'مراجعة نوع الحساب وطبيعته وربطه بالأستاذ المساعد للحسابات 1410 و2110 و2120 و2150 و281 و1210، مع التنبيه للقيود المعادة للتصحيح.'}
-    ].map((rule,index)=>h('div',{key:index,className:'rounded-lg border border-slate-200 bg-white p-3 min-w-0'},
-     h('div',{className:'text-xs font-extrabold text-slate-800 mb-1'},String(index+1)+'. '+rule.title),
-     h('p',{className:'text-xs leading-6 text-slate-600'},rule.description)
-    ))
-   )),
-  renderIntegrityAuditPanel(),
-  canFinance('reports','view')?renderAccountReview():null,
   selected?h('div',{className:'space-y-3'},
    h('div',{className:'flex items-center justify-between'},h('strong',null,selected.type==='journal'&&selected.number?'رقم القيد: '+selected.number+(selected.title&&selected.title!=='قيد رقم '+selected.number?' — '+selected.title:''):selected.title||selected.number||selected.id),button('إغلاق',()=>setSelected(null))),
    h('p',{className:'text-sm'},t('النوع: ','Type: ')+(selected.type==='invoice'?(selected.invoiceType==='purchase'?t('فاتورة مشتريات','Purchase Invoice'):t('فاتورة مبيعات','Sales Invoice')):documentType(selected.type))+' · '+t('التاريخ: ','Date: ')+(selected.date||'—')+' · '+t('الحالة: ','Status: ')+status(selected.status)),
