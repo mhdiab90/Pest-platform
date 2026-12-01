@@ -1388,6 +1388,8 @@ test("invoice drafts and review invoices are permanently deleted and their finge
   assert.equal(originalLookup.item.id,pending.id,"the review UI can fetch one original invoice directly by its ID");
   const original=read("documents/"+pending.id),fingerprint=original.fingerprint;
   assert.ok(fingerprint);
+  // Model an existing fingerprint lock that may be left by an earlier invoice attempt.
+  write("documentFingerprints/"+fingerprint,{documentId:pending.id,createdAt:Date.now()});
   assert.equal(read("documentFingerprints/"+fingerprint).documentId,pending.id);
   const removedPending=await invoke("POST","",{action:"deleteInvoice",id:pending.id,reason:"uploaded by mistake"});
   assert.equal(removedPending.status,"deleted");
