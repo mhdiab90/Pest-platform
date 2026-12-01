@@ -3173,7 +3173,7 @@ if(action==="forwardInvoiceAssignment"){
     if(isCurrentAssignee&&(!activeAssignment||activeAssignment.status!=="open"))throw new Error("مهمة التحويل لم تعد مفتوحة؛ لا يمكن حذف هذه الفاتورة من حساب المستلم.");
     assignedRecipient=true;
    }else requireFinanceArea("invoices","delete");
-   const allowed=["draft","needs_correction","returned_to_creator","pending_review","duplicate_review","rejected","assigned"];
+   const allowed=["draft","needs_correction","returned_to_creator","pending_review","duplicate_review","rejected","assigned","cancelled","canceled","deleted"];
    if(!allowed.includes(previous.status))throw new Error("لا يمكن حذف الفاتورة في حالتها الحالية.");
    const updates={};
    // Permanently remove the invoice and its review-queue record. Keep only the audit event.
