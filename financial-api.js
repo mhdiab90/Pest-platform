@@ -422,6 +422,70 @@ function invoiceTotals(inv){
  const tax=rnd(vat+otherTax);
  return {net,vat,otherTax,tax,total:rnd(net+tax)};
 }
+function invoiceJournalOverrideRow(inv,key){
+ const overrides=inv&&inv.journalLineOverrides;
+ if(!overrides||typeof overrides!=="object"||Array.isArray(overrides))return null;
+ const row=overrides[key];
+ return row&&typeof row==="object"&&!Array.isArray(row)?row:null;
+}
+function invoiceJournalOverrideErrors(inv,chart,centers){
+ const errors=[],overrides=inv&&inv.journalLineOverrides;
+ if(overrides===undefined||overrides===null)return errors;
+ if(typeof overrides!=="object"||Array.isArray(overrides)){
+  errors.push("بيانات تعديل المقترح المحاسبي غير صحيحة.");
+  return errors;
+ }
+ const purchase=inv.invoiceType==="purchase",allowed=new Set(["party"]);
+ (inv.lines||[]).forEach((line,index)=>allowed.add("invoiceLine:"+index));
+ const hasVat=invoiceTotals(inv).vat>0;
+ if(hasVat)allowed.add("primaryVat");
+ normalizeInvoiceOtherTaxes(inv.otherTaxes).forEach((tax,index)=>allowed.add("otherTax:"+index));
+ Object.keys(overrides).forEach(key=>{
+  if(!allowed.has(key))errors.push("سطر غير معروف في تعديلات القيد المقترح: "+key);
+  const row=overrides[key];
+  if(!row||typeof row!=="object"||Array.isArray(row)){
+   errors.push("بيانات تعديل السطر "+key+" غير صحيحة.");
+   return;
+  }
+  Object.keys(row).forEach(field=>{
+   if(!["accountCode","description","costCenterId"].includes(field))errors.push("حقل غير مسموح في تعديل السطر "+key+": "+field);
+  });
+  if(row.description!==undefined&&String(row.description).length>250)errors.push("بيان السطر "+key+" أطول من الحد المسموح.");
+  if(row.costCenterId!==undefined&&String(row.costCenterId||"").trim()&&!centers[String(row.costCenterId).trim()])errors.push("مركز التكلفة المحدد في السطر "+key+" غير موجود أو غير نشط.");
+  if(row.accountCode===undefined||String(row.accountCode).trim()==="")return;
+  const code=txt(row.accountCode,32),account=chart[code];
+  if(!account||account.isGroup||account.active===false){
+   errors.push("الحساب المحدد في السطر "+key+" غير موجود أو غير قابل للترحيل.");
+   return;
+  }
+  if(key==="primaryVat"){
+   const expected=purchase?"1410":"2110";
+   if(code!==expected)errors.push("حساب ضريبة القيمة المضافة الأساسية ثابت على "+expected+" لضمان صحة تقارير الضريبة.");
+  }else if(key==="party"){
+   const expectedSubledger=purchase?"vendor":"customer";
+   if(account.subledgerType!==expectedSubledger)errors.push("حساب الطرف في القيد يجب أن يكون حساب مراقبة تحليليًا من نوع "+(purchase?"مورد":"عميل")+".");
+  }else if(key.startsWith("invoiceLine:")){
+   const index=Number(key.slice("invoiceLine:".length)),line=(inv.lines||[])[index];
+   if(!line||!Number.isInteger(index)||index<0)return;
+   if(purchase&&line.kind==="stock"){
+    if(code!=="1300")errors.push("حساب بند المخزون في فاتورة المشتريات ثابت على 1300 لربطه بحركة المخزون.");
+   }else{
+    const expected=purchase?"expense":"revenue";
+    if(account.type!==expected)errors.push("الحساب المختار في السطر "+(index+1)+" يجب أن يكون "+(purchase?"مصروفًا":"إيرادًا")+".");
+   }
+  }
+ });
+ return [...new Set(errors)];
+}
+function applyInvoiceJournalOverride(inv,key,line){
+ const row=invoiceJournalOverrideRow(inv,key);
+ if(!row)return line;
+ const next={...line};
+ if(row.accountCode!==undefined&&String(row.accountCode).trim())next.accountCode=txt(row.accountCode,32);
+ if(row.description!==undefined)next.description=txt(row.description,250);
+ if(row.costCenterId!==undefined)next.costCenterId=txt(row.costCenterId||"",80);
+ return next;
+}
 function invoiceReviewErrors(inv,taxCodes,chart,items){
  const errors=[],lines=Array.isArray(inv.lines)?inv.lines:[],rawDate=String(inv.date||"");
  if(!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)||!Number.isFinite(Date.parse(rawDate+"T00:00:00Z")))errors.push("تاريخ الفاتورة مطلوب أو غير صحيح.");
