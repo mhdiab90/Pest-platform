@@ -26,6 +26,9 @@ test("duplicate invoices expose the original document and permanent delete remov
   assert.match(apiSource, /updates\["reviewQueue\/"\+docId\]=null/);
   assert.match(apiSource, /updates\["documentFingerprints\/"\+previous\.fingerprint\]=null/);
   assert.match(apiSource, /delete_invoice_permanently/);
+  assert.match(apiSource, /invoice_duplicate_detected_before_post/);
+  assert.match(source, /includes\("الفاتورة مكررة ومربوطة بالمستند"\)/);
+  assert.match(source, /await loadDuplicateSource\(current\)/);
 });
 
 test("account analysis drills from account balance to analytical source and posted journal lines", () => {
