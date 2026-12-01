@@ -2995,7 +2995,7 @@ test("invoice accounting proposal edits persist and flow into approved purchase 
     partyId:"VENDOR-PROPOSAL-01",partyName:"Proposal Supplier",currency:"EGP",taxCode:"VAT-IN-14",taxRate:14,
     lines:[{description:"Maintenance service",kind:"service",accountCode:"6100",quantity:1,unitPrice:100}],
     journalLineOverrides:{
-      "invoiceLine:0":{accountCode:"6901",description:"Edited maintenance expense",costCenterId:"CC-INV-PROP"},
+      "invoiceLine:0":{accountCode:"6501",description:"Edited maintenance expense",costCenterId:"CC-INV-PROP"},
       primaryVat:{description:"Edited input VAT description",costCenterId:"CC-INV-PROP"},
       party:{accountCode:"281",description:"Edited supplier control line",costCenterId:"CC-INV-PROP"}
     }
@@ -3009,7 +3009,7 @@ test("invoice accounting proposal edits persist and flow into approved purchase 
   const inputVat=purchaseJournal.lines.find(line=>line.description==="Edited input VAT description");
   const supplier=purchaseJournal.lines.find(line=>line.description==="Edited supplier control line");
   assert.ok(expense);
-  assert.equal(expense.accountCode,"6901");
+  assert.equal(expense.accountCode,"6501");
   assert.equal(expense.debit,100);
   assert.equal(expense.costCenterId,"CC-INV-PROP");
   assert.ok(inputVat);
