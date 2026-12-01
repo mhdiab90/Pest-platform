@@ -423,21 +423,21 @@ test("financing account 2150 uses an isolated financier registry rather than sup
   assert.match(source,/\['partnerCurrentAccount','financingParty'\]\.includes\(account\.subledgerType\)/);
 });
 
-test("review page exposes a precision accounting audit with actionable findings", () => {
+test("smart closing page exposes a precision accounting audit with actionable findings", () => {
   assert.match(source,/const runIntegrityAudit=async\(\)=>/);
   assert.match(source,/Math\.abs\(Math\.round\(difference\*100\)\)>0/);
   assert.match(source,/Math\.abs\(Math\.round\(debitDiff\*100\)\)>0/);
   assert.match(source,/مطابقة الأستاذ العام مع الأستاذ المساعد/);
   assert.match(source,/مطابقة مبلغ السداد الضريبي/);
   assert.match(source,/اختلاف طرف ضريبة الخصم/);
-  assert.match(source,/button\(integrityAuditBusy\?'جارٍ الفحص\.\.\.'\s*:\s*'تشغيل الفحص الموحد',runUnifiedReview/);
-  assert.match(source,/تقرير الفحص الذكي/);
+  assert.match(source,/button\(integrityAuditBusy\?'جارٍ الفحص\.\.\.'\s*:\s*'تشغيل فحص سلامة القيود',runUnifiedReview/);
+  assert.match(source,/نتائج فحص سلامة القيود والترحيل/);
   assert.match(source,/توجيه الضريبة/);
   assert.match(source,/جهة التمويل/);
 });
 
-test("review screen visibly lists the accounting audit rule catalog", () => {
-  assert.match(source,/قواعد الفحص المطبقة/);
+test("smart closing screen visibly lists the accounting audit rule catalog", () => {
+  assert.match(source,/نطاق الفحص/);
   assert.match(source,/سلامة القيد والتوازن/);
   assert.match(source,/جهات التمويل/);
   assert.match(source,/توجيه الضرائب/);
@@ -687,7 +687,7 @@ test("financing-party analytics are resolved from the 2150 account and journal d
   assert.match(source, /openQuickAdd\("financingParties",onChange,\{name:extractFinancingPartyName\(description\)\}\)/);
 });
 
-test("Review smart audit checks cents, analytical control balances, account mappings and withholding party codes", () => {
+test("Smart closing audit checks cents, analytical control balances, account mappings and withholding party codes", () => {
   const audit = source.slice(source.indexOf("const runIntegrityAudit=async()=>{"), source.indexOf("const openReviewItem=async"));
   assert.match(audit, /api\(periodQuery\)\.catch\(\(\)=>null\)/);
   assert.match(audit, /auditBalanceFlat=flattenJournals\(auditBalanceJournals\)/);
@@ -698,7 +698,7 @@ test("Review smart audit checks cents, analytical control balances, account mapp
   assert.match(audit, /مطابقة مبلغ السداد الضريبي/);
   assert.match(audit, /Math\.round\(difference\*100\)/);
   assert.match(source, /renderIntegrityAuditPanel\(\)/);
-  assert.match(source, /button\(integrityAuditBusy\?'جارٍ الفحص\.\.\.'\s*:\s*'تشغيل الفحص الموحد',runUnifiedReview/);
+  assert.match(source, /button\(integrityAuditBusy\?'جارٍ الفحص\.\.\.'\s*:\s*'تشغيل فحص سلامة القيود',runUnifiedReview/);
 });
 
 test("withholding invoice journal lines inherit the same supplier/customer analytical code as their source invoice", () => {
@@ -736,7 +736,7 @@ test("review approval and smart closing tools use separate workspaces", () => {
   const reviewStart = source.indexOf("const renderReview=()=>");
   const reviewEnd = source.indexOf("const renderCash=", reviewStart);
   const approvalScreen = source.slice(reviewStart, reviewEnd);
-  assert.doesNotMatch(approvalScreen, /renderAccountReview\(\)|renderIntegrityAuditPanel\(\)|runUnifiedReview|قواعد الفحص المطبقة/);
+  assert.doesNotMatch(approvalScreen, /renderAccountReview\(\)|renderIntegrityAuditPanel\(\)|runUnifiedReview|نطاق الفحص/);
   const smartStart = source.indexOf("const renderSmartClosingReview=()=>");
   const smartEnd = source.indexOf("const renderQuickAdd = function()", smartStart);
   const smartScreen = source.slice(smartStart, smartEnd);
