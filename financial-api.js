@@ -3863,7 +3863,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
    const projectCenter=inv.projectCode?Object.values(centers).find(function(center){return center&&(center.projectCode===inv.projectCode||center.code===inv.projectCode);}):null;
 
    const fingerprintMatch=await resolveInvoiceFingerprintDuplicate(inv.fingerprint,doc.id);
-   if(fingerprintMatch.documentId){
+   if(fingerprintMatch.documentId&&decision!=="approveDuplicate"){
     const linkedId=String(fingerprintMatch.documentId),warning="مستند مشابه مسجل سابقًا: "+linkedId;
     const duplicateDocument={...inv,duplicateOf:linkedId,warnings:[...new Set([...(Array.isArray(inv.warnings)?inv.warnings:[]),warning])],status:"duplicate_review",updatedAt:now};
     await adminPatch({
@@ -3872,6 +3872,10 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
      ["audit/"+uid("AUD")]:{action:"invoice_duplicate_detected_before_post",documentId:doc.id,duplicateOf:linkedId,uid:claims.sub,createdAt:now}
     });
     throw new Error("الفاتورة مكررة ومربوطة بالمستند "+linkedId+"؛ تم إيقاف الترحيل وفتح رابط المستند الأصلي للمراجعة.");
+   }
+   if(fingerprintMatch.documentId&&decision==="approveDuplicate"){
+    const linkedId=String(fingerprintMatch.documentId),warning="تم اعتماد التكرار صراحةً بعد مراجعة المستند الأصلي: "+linkedId;
+    inv.duplicateOf=linkedId;inv.warnings=[...new Set([...(Array.isArray(inv.warnings)?inv.warnings:[]),warning])];
    }
    if(fingerprintMatch.stale&&inv.fingerprint)updates["documentFingerprints/"+id(inv.fingerprint)]=null;
    const invoiceAmounts=invoiceLineAmounts(inv);
