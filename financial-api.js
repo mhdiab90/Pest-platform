@@ -1810,7 +1810,7 @@ export async function handleFinancialRequest(ctx){
       const invoiceType=partyType==="vendor"?"purchase":"sales",fingerprint=await sha([invoiceType,partyCode,referenceKey,dateValue,amount.toFixed(2)].join("|").toLowerCase());
       const registered=await resolveInvoiceFingerprintDuplicate(fingerprint);
       if(registered.documentId)throw new Error("الفاتورة مسجلة بالفعل في النظام المالي بالمستند "+registered.documentId+". اربط الحدث بالفاتورة المسجلة بدل تكرارها.");
-      if(registered.stale)await adminPatch({"documentFingerprints/"+fingerprint:null});
+      if(registered.stale)await adminPatch({["documentFingerprints/"+fingerprint]:null});
      }
     }
    }
