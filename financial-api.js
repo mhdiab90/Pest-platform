@@ -3166,20 +3166,18 @@ if(action==="forwardInvoiceAssignment"){
     const isCurrentAssignee=Boolean(assignedOwnerUid&&assignedOwnerUid===claims.sub);
     const isSender=String(previous.assignmentSenderUid||previous.createdBy||"")===String(claims.sub);
     const canManageAssigned=!isCurrentAssignee&&(profile.role==="admin"||isSender);
-    if(!isCurrentAssignee&&!canManageAssigned)throw new Error("إلغاء الفاتورة المحوّلة متاح للمستخدم الموجود في عهدته أو لمنشئ التحويل/مدير النظام بصلاحية حذف الفواتير.");
+    if(!isCurrentAssignee&&!canManageAssigned)throw new Error("حذف الفاتورة المحوّلة متاح للمستخدم الموجود في عهدته أو لمنشئ التحويل/مدير النظام بصلاحية حذف الفواتير.");
     if(isCurrentAssignee)requireFinanceArea("assignments","edit");
     else requireFinanceArea("invoices","delete");
     activeAssignment=previous.assignmentId&&assignedOwnerUid?await adminRead("assignments/"+assignedOwnerUid+"/"+id(previous.assignmentId)):null;
-    if(isCurrentAssignee&&(!activeAssignment||activeAssignment.status!=="open"))throw new Error("مهمة التحويل لم تعد مفتوحة؛ لا يمكن إلغاء هذه الفاتورة من حساب المستلم.");
+    if(isCurrentAssignee&&(!activeAssignment||activeAssignment.status!=="open"))throw new Error("مهمة التحويل لم تعد مفتوحة؛ لا يمكن حذف هذه الفاتورة من حساب المستلم.");
     assignedRecipient=true;
    }else requireFinanceArea("invoices","delete");
    const allowed=["draft","needs_correction","returned_to_creator","pending_review","duplicate_review","rejected","assigned"];
    if(!allowed.includes(previous.status))throw new Error("لا يمكن حذف الفاتورة في حالتها الحالية.");
-   const nextStatus=["pending_review","duplicate_review","assigned"].includes(previous.status)?"cancelled":"deleted",updates={};
-   updates["documents/"+docId+"/status"]=nextStatus;
-   updates["documents/"+docId+"/deletedAt"]=now;
-   updates["documents/"+docId+"/deletedBy"]=claims.sub;
-   updates["documents/"+docId+"/deleteReason"]=txt(body.reason||(assignedRecipient?"إلغاء من المستخدم المحال إليه":"حذف/إلغاء بطلب المستخدم"),300);
+   const updates={};
+   // Permanently remove the invoice and its review-queue record. Keep only the audit event.
+   updates["documents/"+docId]=null;
    updates["reviewQueue/"+docId]=null;
    if(assignedRecipient){
     const assignmentId=id(previous.assignmentId||activeAssignment&&activeAssignment.id||"");
@@ -3190,21 +3188,21 @@ if(action==="forwardInvoiceAssignment"){
     if(assignmentId&&assignedUid){
      updates["assignments/"+assignedUid+"/"+assignmentId+"/status"]="cancelled";
      updates["assignments/"+assignedUid+"/"+assignmentId+"/completedAt"]=now;
-     updates["assignments/"+assignedUid+"/"+assignmentId+"/decision"]="cancelled_by_manager";
+     updates["assignments/"+assignedUid+"/"+assignmentId+"/decision"]="deleted_with_invoice";
     }
     if(assignmentId&&senderUid){
      updates["sentAssignments/"+senderUid+"/"+assignmentId+"/status"]="cancelled";
-     updates["sentAssignments/"+senderUid+"/"+assignmentId+"/decision"]="cancelled_by_manager";
+     updates["sentAssignments/"+senderUid+"/"+assignmentId+"/decision"]="deleted_with_invoice";
     }
     if(taskId&&assignedUid)await patchExternalBranch("tasks",{[assignedUid+"/"+taskId+"/status"]:"completed",[assignedUid+"/"+taskId+"/completedAt"]:now});
    }
    if(previous.fingerprint){
     const fingerprint=await adminRead("documentFingerprints/"+previous.fingerprint);
-    if(fingerprint&&fingerprint.documentId===docId)updates["documentFingerprints/"+previous.fingerprint]=null;
+    if(fingerprint&&String(fingerprint.documentId||"")===docId)updates["documentFingerprints/"+previous.fingerprint]=null;
    }
-   updates["audit/"+uid("AUD")]={action:nextStatus==="cancelled"?"cancel_invoice":"delete_invoice",documentId:docId,previousStatus:previous.status,uid:claims.sub,createdAt:now};
+   updates["audit/"+uid("AUD")]={action:"delete_invoice_permanently",documentId:docId,invoiceNumber:txt(previous.number||"",120),previousStatus:previous.status,attachmentCount:Object.keys(previous.attachments||{}).length,uid:claims.sub,createdAt:now};
    await adminPatch(updates);
-   return {success:true,id:docId,deleted:nextStatus==="deleted",status:nextStatus,assignmentCancelled:assignedRecipient,assignmentOwnerUid:assignedOwnerUid};
+   return {success:true,id:docId,deleted:true,status:"deleted",permanent:true,assignmentCancelled:assignedRecipient,assignmentOwnerUid:assignedOwnerUid,attachmentsToRemove:Object.values(previous.attachments||{})};
   }
   if(action==="submitInvoice"){
    if(!["purchase","sales"].includes(body.type))throw new Error("حدد هل الفاتورة مشتريات من مورد أم مبيعات لعميل.");
