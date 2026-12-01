@@ -876,7 +876,7 @@ test("PDF editing libraries are loaded only when attachment annotation needs the
 });
 
 test("financial statement attachment manager opens in a modal over the current screen", () => {
-  assert.match(indexHtml, /onManageRecordAttachments=\{\(entityType,entityId,label,onDelete\)=>\{openRecordAttachmentManager\(entityType,entityId,label,onDelete\);\}\}/);
+  assert.match(indexHtml, /onManageRecordAttachments=\{\(entityType,entityId,label,onDelete,onChanged\)=>\{openRecordAttachmentManager\(entityType,entityId,label,onDelete,onChanged\);\}\}/);
   assert.match(indexHtml, /expanded:true,loading:true,error:''/);
   assert.match(indexHtml, /screenAttachmentModalOpen&&attachmentManagerContext/);
   assert.match(indexHtml, /fixed inset-0 z-\[170\]/);
@@ -928,7 +928,7 @@ test("journal register filters entries by account code or account name across al
 });
 
 test("financial attachment manager uses the financial API to unlink invoice metadata", () => {
-  assert.match(source, /props\.onManageRecordAttachments\(reference\.entityType,reference\.entityId,label,attachment=>deleteStatementAttachment\(attachment,invoiceDocumentIdForAttachment\(attachment\)\)\)/);
+  assert.match(source, /props\.onManageRecordAttachments\(reference\.entityType,reference\.entityId,label,attachment=>deleteStatementAttachment\(attachment,invoiceDocumentIdForAttachment\(attachment\)\),attachments=>\{/);
 });
 
 
