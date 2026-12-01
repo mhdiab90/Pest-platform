@@ -1208,10 +1208,10 @@ function FinanceModuleSlot(props){
       script.src=target;
       script.onload=()=>{
         if(attemptFinished||settled)return;
-        attemptFinished=true;
         clearTimer();
         if(!active)return;
         if(typeof window.PEST_FINANCE_MODULE==='function'&&window.PEST_FINANCE_MODULE_VERSION===FINANCE_MODULE_BUILD){
+          attemptFinished=true;
           settled=true;
           currentScript=null;
           setFinanceModule(()=>window.PEST_FINANCE_MODULE);
