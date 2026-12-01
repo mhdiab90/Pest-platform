@@ -1593,14 +1593,16 @@ test("daily journals can be reversed through review and unposted entries can be 
   assert.equal(posted.status,"posted");
   const reversal=await invoke("POST","",{action:"reverseJournal",id:postedDraft.id});
   assert.equal(reversal.status,"pending_review");
+  const originalMonth=String(read("journals/"+postedDraft.id+"/date")).slice(0,7);
+  const reversalMonth=String(read("documents/"+reversal.id+"/date")).slice(0,7);
   assert.equal(read("documents/"+reversal.id+"/lines/0/debit"),0);
   assert.equal(read("documents/"+reversal.id+"/lines/0/credit"),300);
-  assert.equal(read("ledger/6100/2026-11/"+reversal.id+"_1"),null,"the reversal has no ledger effect before review");
+  assert.equal(read("ledger/6100/"+reversalMonth+"/"+reversal.id+"_1"),null,"the reversal has no ledger effect before review");
   const reversed=await invoke("POST","",{action:"review",id:reversal.id,decision:"approve",reason:"Approve reversal"});
   assert.equal(reversed.status,"posted");
   assert.equal(read("journals/"+postedDraft.id+"/reversedByJournalId"),reversal.id);
-  assert.equal(read("ledger/6100/2026-11/"+postedDraft.id+"_1").debit,300);
-  assert.equal(read("ledger/6100/2026-11/"+reversal.id+"_1").credit,300);
+  assert.equal(read("ledger/6100/"+originalMonth+"/"+postedDraft.id+"_1").debit,300);
+  assert.equal(read("ledger/6100/"+reversalMonth+"/"+reversal.id+"_1").credit,300);
   write("journals/"+postedDraft.id+"/reversedByJournalId",null);
   write("documents/"+postedDraft.id+"/reversedByJournalId",null);
   const removedFamily=await invoke("POST","",{action:"deleteJournal",id:postedDraft.id,reason:"Clean financial initialization"});
@@ -1608,8 +1610,8 @@ test("daily journals can be reversed through review and unposted entries can be 
   assert.equal(removedFamily.deletedIds.length,2,"original and approved reversal are both removed");
   assert.equal(read("journals/"+postedDraft.id),null);
   assert.equal(read("journals/"+reversal.id),null);
-  assert.equal(read("ledger/6100/2026-11/"+postedDraft.id+"_1"),null);
-  assert.equal(read("ledger/6100/2026-11/"+reversal.id+"_1"),null);
+  assert.equal(read("ledger/6100/"+originalMonth+"/"+postedDraft.id+"_1"),null);
+  assert.equal(read("ledger/6100/"+reversalMonth+"/"+reversal.id+"_1"),null);
 
   const draft=await invoke("POST","",{action:"submitJournal",date:"2026-11-19",description:"Journal to cancel",reference:"REV-CANCEL-01",
     lines:[{accountCode:"6100",debit:50,credit:0,description:"Expense"},{accountCode:"1110",debit:0,credit:50,description:"Cash"}]});
@@ -1829,6 +1831,7 @@ test("personal custody corrections create a linked inverse event and reverse the
 
   const reversal=await invoke("POST","",{action:"reverseCashCustodyTransaction",ownerUid,transactionId:originalId});
   assert.equal(reversal.status,"pending_review");
+  const reversalMonth=String(read("documents/"+reversal.journalId+"/date")).slice(0,7);
   assert.ok(reversal.journalId);
   const reversedMovement=read("cashCustodies/"+ownerUid+"/transactions/"+reversal.reversalId);
   assert.equal(reversedMovement.reversalOf,originalId);
@@ -1845,7 +1848,7 @@ test("personal custody corrections create a linked inverse event and reverse the
   assert.equal(posted.status,"posted");
   assert.equal(read("cashCustodies/"+ownerUid+"/transactions/"+originalId+"/status"),"reversed");
   assert.equal(read("cashCustodies/"+ownerUid+"/transactions/"+reversal.reversalId+"/status"),"approved");
-  assert.ok(read("ledger/6100/2026-11/"+reversal.journalId+"_2"),"the inverse movement credits expense only after approval");
+  assert.ok(read("ledger/6100/"+reversalMonth+"/"+reversal.journalId+"_2"),"the inverse movement credits expense only after approval");
   await assert.rejects(invoke("POST","",{action:"reverseCashCustodyTransaction",ownerUid,transactionId:originalId}),/حركة العهدة الأصلية غير موجودة|لا يمكن عكس حركة|حدث عكسي/);
 });
 
@@ -1884,12 +1887,14 @@ test("partner current accounts create separate analytical ledgers and transfer a
 
   const transferred=await invoke("POST","",{action:"transferPartnerCurrentAccount",ownerUid:haithamUid,transactionId,direction:"toCurrent"});
   assert.equal(transferred.status,"pending_review");
+  const transferMonth=String(read("documents/"+transferred.journalId+"/date")).slice(0,7);
+  const sourceMonth=String(read("journals/"+draft.id+"/date")).slice(0,7);
   assert.equal(transferred.accountCode,"3201");
   assert.equal(read("documents/"+transferred.journalId+"/status"),"pending_review");
   assert.ok(read("reviewQueue/"+transferred.journalId),"partner transfer must wait in the accounting review queue");
   assert.notEqual(read("cashCustodies/"+haithamUid+"/transactions/"+transactionId+"/partnerCurrentAccountTransfer/active"),true);
   assert.deepEqual(read("cashCustodies/"+haithamUid+"/transactions/"+transactionId+"/attachmentsManifest"),attachmentsManifest);
-  assert.equal(read("partyLedger/partnerCurrentAccount/"+haithamUid+"/2026-11"),null,"the partner ledger must not change before approval");
+  assert.equal(read("partyLedger/partnerCurrentAccount/"+haithamUid+"/"+transferMonth),null,"the partner ledger must not change before approval");
   const approvedTransfer=await invoke("POST","",{action:"review",id:transferred.journalId,decision:"approve",reason:"Approve partner custody reclassification"});
   assert.equal(approvedTransfer.status,"posted");
   const partnerTransferJournal=read("journals/"+transferred.journalId);
@@ -1898,10 +1903,10 @@ test("partner current accounts create separate analytical ledgers and transfer a
   assert.equal(partnerTransferJournal.lines.some(line=>line.accountCode==="1220"),false,"the original custody credit remains as the cash reduction already recorded by the source journal");
   assert.equal(read("cashCustodies/"+haithamUid+"/transactions/"+transactionId+"/partnerCurrentAccountTransfer/active"),true);
   assert.deepEqual(read("cashCustodies/"+haithamUid+"/transactions/"+transactionId+"/attachmentsManifest"),attachmentsManifest);
-  assert.ok(read("partyLedger/partnerCurrentAccount/"+haithamUid+"/2026-11"),"partner account subledger receives the reclassification only after approval");
-  const partnerLedgerAfterTransfer=Object.values(read("partyLedger/partnerCurrentAccount/"+haithamUid+"/2026-11")||{});
+  assert.ok(read("partyLedger/partnerCurrentAccount/"+haithamUid+"/"+transferMonth),"partner account subledger receives the reclassification only after approval");
+  const partnerLedgerAfterTransfer=Object.values(read("partyLedger/partnerCurrentAccount/"+haithamUid+"/"+transferMonth)||{});
   assert.equal(partnerLedgerAfterTransfer.reduce((sum,row)=>sum+row.credit-row.debit,0),-350,"personal withdrawals create a debit balance in partner current");
-  const custodyLedgerAfterTransfer=Object.values(read("partyLedger/employeeCustody/"+haithamUid+"/2026-11")||{});
+  const custodyLedgerAfterTransfer=Object.values(read("partyLedger/employeeCustody/"+haithamUid+"/"+sourceMonth)||{});
   assert.equal(custodyLedgerAfterTransfer.reduce((sum,row)=>sum+row.debit-row.credit,0),-350,"the source custody credit remains intact and is not duplicated by the partner-current correction");
   const currentListing=await invoke("GET","?resource=partnerCurrentAccounts");
   assert.equal(currentListing.items.find(item=>item.uid===haithamUid).transactions.length,1);
@@ -1915,9 +1920,10 @@ test("partner current accounts create separate analytical ledgers and transfer a
   assert.equal(approvedReturn.status,"posted");
   assert.equal(read("cashCustodies/"+haithamUid+"/transactions/"+transactionId+"/partnerCurrentAccountTransfer/active"),false);
   assert.deepEqual(read("cashCustodies/"+haithamUid+"/transactions/"+transactionId+"/attachmentsManifest"),attachmentsManifest);
-  const partnerLedgerAfterReturn=Object.values(read("partyLedger/partnerCurrentAccount/"+haithamUid+"/2026-11")||{});
-  assert.equal(partnerLedgerAfterReturn.reduce((sum,row)=>sum+row.credit-row.debit,0),0,"returning the row fully reverses the partner current-account balance");
-  const custodyLedgerAfterReturn=Object.values(read("partyLedger/employeeCustody/"+haithamUid+"/2026-11")||{});
+  const partnerLedgerPeriods=read("partyLedger/partnerCurrentAccount/"+haithamUid)||{};
+  const partnerLedgerAfterReturn=Object.values(partnerLedgerPeriods).flatMap(monthRows=>Object.values(monthRows||{}));
+  assert.equal(partnerLedgerAfterReturn.reduce((sum,row)=>sum+row.credit-row.debit,0),0,"returning the row fully reverses the partner current-account balance across periods");
+  const custodyLedgerAfterReturn=Object.values(read("partyLedger/employeeCustody/"+haithamUid+"/"+sourceMonth)||{});
   assert.equal(custodyLedgerAfterReturn.reduce((sum,row)=>sum+row.debit-row.credit,0),-350,"reversing the partner-current reclassification restores the original expense while preserving the source custody credit");
   const finalListing=await invoke("GET","?resource=partnerCurrentAccounts");
   assert.equal(finalListing.items.find(item=>item.uid===haithamUid).transactions.length,0);
@@ -1935,11 +1941,12 @@ test("partner current accounts create separate analytical ledgers and transfer a
   const thabetJournalApproval=await invoke("POST","",{action:"review",id:thabetDraft.id,decision:"approve"});
   assert.equal(thabetJournalApproval.status,"posted");
   const thabetTransfer=await invoke("POST","",{action:"transferPartnerCurrentAccount",ownerUid:thabetUid,transactionId:thabetTransactionId,direction:"toCurrent"});
+  const thabetTransferMonth=String(read("documents/"+thabetTransfer.journalId+"/date")).slice(0,7);
   assert.equal(thabetTransfer.accountCode,"3202","the exact active email must use Thabet account 3202");
   const thabetTransferApproval=await invoke("POST","",{action:"review",id:thabetTransfer.journalId,decision:"approve"});
   assert.equal(thabetTransferApproval.status,"posted");
   assert.equal(read("cashCustodies/"+thabetUid+"/transactions/"+thabetTransactionId+"/partnerCurrentAccountTransfer/active"),true);
-  assert.ok(read("partyLedger/partnerCurrentAccount/"+thabetUid+"/2026-11"));
+  assert.ok(read("partyLedger/partnerCurrentAccount/"+thabetUid+"/"+thabetTransferMonth));
   assert.equal(read("partyLedger/partnerCurrentAccount/"+inactiveThabetUid+"/2026-11"),null,"the inactive duplicate account must never receive Thabet's partner balance");
 
   const bulkRows=[
@@ -2043,6 +2050,7 @@ test("legacy partner-current expense transfers can be corrected safely through r
   assert.equal(submitted.failed,0);
   assert.equal(submitted.totalAmount,100);
   const correctionId=submitted.journalIds[0],correction=read("documents/"+correctionId);
+  const correctionMonth=String(correction.date||"").slice(0,7);
   assert.equal(correction.status,"pending_review");
   assert.equal(correction.sourceType,"partnerCurrentAccountExpenseCorrection");
   assert.equal(read("reviewQueue/"+correctionId).status,"pending_review");
@@ -2060,7 +2068,7 @@ test("legacy partner-current expense transfers can be corrected safely through r
   assert.equal(read("cashCustodies/"+ownerUid+"/transactions/"+transactionId+"/partnerCurrentAccountTransfer/expenseCorrectionStatus"),"posted");
   assert.equal(read("cashCustodies/"+ownerUid+"/transactions/"+transactionId+"/partnerCurrentAccountTransfer/transferTreatment"),"personalWithdrawal");
   assert.equal(read("cashCustodies/"+ownerUid+"/transactions/"+transactionId+"/partnerCurrentAccountTransfer/expenseCorrectionPendingJournalId"),null);
-  assert.equal(read("ledger/6100/2026-11/"+correctionId+"_4").credit,100,"the correction posts the credit that removes the personal amount from operating expenses");
+  assert.equal(read("ledger/6100/"+correctionMonth+"/"+correctionId+"_4").credit,100,"the correction posts the credit that removes the personal amount from operating expenses");
   const secondRun=await invoke("POST","",{action:"repairPartnerCurrentAccountExpenseTransfers",ownerUid});
   assert.equal(secondRun.submitted,0,"a corrected movement must not create a duplicate correction journal");
   assert.equal(secondRun.skipped,1);
