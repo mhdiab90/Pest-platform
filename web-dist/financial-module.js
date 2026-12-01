@@ -676,7 +676,12 @@ function FinanceModule(props){
   if(!attachments.length&&!manageableReferences.length)return null;
   return h("span",{className:"inline-flex flex-wrap items-center gap-1"},
    attachments.length?h("button",{type:"button",title:attachments.map(item=>item.fileName).join("، "),className:"inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2 py-1 text-xs font-bold text-blue-700 hover:bg-blue-100 whitespace-nowrap",onClick:event=>{event.stopPropagation();if(attachments.length===1)void openStatementAttachmentFile(attachments[0]);else setStatementAttachmentList({title:"مرفقات البيان",attachments});}},"📎 "+(attachments.length===1?"مرفق":String(attachments.length)+" مرفقات")):null,
-   ...manageableReferences.map((reference,index)=>h("button",{key:reference.entityType+":"+reference.entityId,type:"button",title:reference.entityType==="cashCustody"?"إضافة أو إدارة مرفقات حركة العهدة":"إضافة أو إدارة مرفقات المستند الأصلي",className:"inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2 py-1 text-xs font-bold text-indigo-700 hover:bg-indigo-100 whitespace-nowrap",onClick:event=>{event.stopPropagation();const label=reference.entityType==="cashCustody"?t("مرفقات حركة العهدة","Cash custody attachments"):reference.entityType==="financial"?t("مرفقات المستند أو القيد","Source document or journal attachments"):t("مرفقات البيان الأصلي","Source record attachments");props.onManageRecordAttachments(reference.entityType,reference.entityId,label,attachment=>deleteStatementAttachment(attachment,invoiceDocumentIdForAttachment(attachment)));}},"＋ "+t("إدارة","Manage")))
+   ...manageableReferences.map((reference,index)=>h("button",{key:reference.entityType+":"+reference.entityId,type:"button",title:reference.entityType==="cashCustody"?"إضافة أو إدارة مرفقات حركة العهدة":"إضافة أو إدارة مرفقات المستند الأصلي",className:"inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2 py-1 text-xs font-bold text-indigo-700 hover:bg-indigo-100 whitespace-nowrap",onClick:event=>{event.stopPropagation();const label=reference.entityType==="cashCustody"?t("مرفقات حركة العهدة","Cash custody attachments"):reference.entityType==="financial"?t("مرفقات المستند أو القيد","Source document or journal attachments"):t("مرفقات البيان الأصلي","Source record attachments");props.onManageRecordAttachments(reference.entityType,reference.entityId,label,attachment=>deleteStatementAttachment(attachment,invoiceDocumentIdForAttachment(attachment)),attachments=>{
+       const key=statementAttachmentKey(reference);
+       const normalized=(Array.isArray(attachments)?attachments:[]).map(item=>Object.assign({},item,{entityType:reference.entityType,entityId:reference.entityId}));
+       statementAttachmentCacheRef.current.add(key);
+       setStatementAttachmentIndex(previous=>Object.assign({},previous,{[key]:normalized}));
+      });}},"＋ "+t("إدارة","Manage")))
   );
  };
  const statementAttachmentAction=record=>statementAttachmentActionForReferences(statementAttachmentReferences(record));
@@ -6313,5 +6318,5 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   h('p',{className:'text-xs text-slate-400'},'الأرصدة القديمة في متابعة المشروعات والعهد لا تُنقل تلقائيًا إلى الحسابات. يلزم إعداد واعتماد الأرصدة الافتتاحية.'))
 }
 window.PEST_FINANCE_MODULE=FinanceModule;
- window.PEST_FINANCE_MODULE_VERSION="20261201-journal-auto-balance-v1";
+ window.PEST_FINANCE_MODULE_VERSION="20261201-attachment-manager-save-v1";
 })();
