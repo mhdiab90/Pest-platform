@@ -2167,8 +2167,8 @@ const panelNode=tableNode&&tableNode.closest("section[data-pest-export-scope='pa
   if(!indices.size)return null;
   return Array.from(indices).map(index=>screenSearchText(cells[index])).join(' ');
  };
- const table=(headers,data,scrollStyle)=>{
-  const query=normalizeMatch(screenTableSearch||'');
+ const table=(headers,data,scrollStyle,options)=>{
+  const showSearch=!(options&&options.hideSearch),query=showSearch?normalizeMatch(screenTableSearch||''):'';
   const accountOption=screenAccountFilterOptions.find(item=>String(item.value)===String(screenAccountFilter||''))||null;
   const centerOption=screenCostCenterFilterOptions.find(item=>String(item.value)===String(screenCostCenterFilter||''))||null;
   const source=Array.isArray(data)?data:[];
@@ -2200,10 +2200,10 @@ const panelNode=tableNode&&tableNode.closest("section[data-pest-export-scope='pa
    scrollbarGutter:'stable'
   },scrollStyle||{});
   return h('div',{'data-pest-export-scope':'table','data-pest-export-title':exportTitle,className:'min-w-0 pest-finance-table-container'},
-   h('div',{className:'flex flex-wrap items-end justify-between gap-2 mb-2 no-print'},
+   showSearch?h('div',{className:'flex flex-wrap items-end justify-between gap-2 mb-2 no-print'},
     h('div',{className:'min-w-[220px] flex-1 max-w-xl'},field(t('بحث شامل','Comprehensive search'),screenTableSearch,setScreenTableSearch,'search')),
     screenTableSearch?button(t('مسح البحث','Clear search'),()=>setScreenTableSearch(''),'muted'):null
-   ),
+   ):null,
    canExportFinancialReport()?h('div',{className:'flex justify-end mb-2'},exportToolbar(null,exportTitle)):null,
    h('div',{role:'region','aria-label':'جدول '+exportTitle+' — مساحة تمرير مستقلة',tabIndex:0,className:'overflow-auto border border-slate-200 rounded-xl max-w-full bg-white shadow-sm pest-finance-table-wrap',style:tableScrollStyle},
     h('table',{dir:rtl?'rtl':'ltr',className:'w-full text-sm text-right pest-finance-table'},
@@ -3297,7 +3297,7 @@ const renderJournal = function() {
     button('مسح الفاتورة',clearInvoiceEntry,'danger',busy||!!invoice.id&&!canFinance('invoices','delete'))
    )
   );
-  const invoiceHead = panel('بيانات الفاتورة','صورة الفاتورة تساعد في استخراج البيانات. كود القيمة المضافة الأساسي ثابت 14%، ويمكن إضافة ضرائب أخرى عند الحاجة.',headFields);
+  const invoiceHead = h('section',{className:'space-y-3 min-w-0'},h('div',{className:'space-y-1'},h('h3',{className:'text-sm font-extrabold text-slate-800'},'بيانات الفاتورة'),h('p',{className:'text-xs text-slate-500 leading-5'},'أدخل بيانات الطرف والتاريخ والعملة والمشروع، أو ارفع صورة الفاتورة لقراءة البيانات تلقائيًا.')),headFields);
   const otherTaxRows=(invoice.otherTaxes||[]).map(function(tax,index){
    return h('div',{key:'other-tax-'+index,className:'grid grid-cols-1 md:grid-cols-12 gap-2 rounded-xl border bg-slate-50 p-3'},
     h('div',{className:'md:col-span-3'},field('وصف الضريبة / الرسم',tax.description||'',v=>updateInvoiceOtherTax(index,'description',v))),
@@ -3307,7 +3307,7 @@ const renderJournal = function() {
     h('div',{className:'md:col-span-2 flex items-end'},button('حذف الضريبة',()=>setInvoice(old=>Object.assign({},old,{otherTaxes:(old.otherTaxes||[]).filter((x,j)=>j!==index)})),'danger'))
    );
   });
-  const otherTaxesPanel=panel('ضرائب ورسوم أخرى (اختياري)','تُحسب النسبة على صافي الفاتورة عند ترك القيمة الثابتة فارغة. اختر حسابًا محاسبيًا لكل ضريبة أو رسم إضافي حتى يظهر منفصلًا في القيد.',h('div',{className:'space-y-2'},...otherTaxRows,button('إضافة ضريبة / رسم آخر',()=>setInvoice(old=>Object.assign({},old,{otherTaxes:(old.otherTaxes||[]).concat([{description:'',taxCode:'',rate:'',amount:'',accountCode:''}])})),'muted')));
+  const otherTaxesPanel=h('section',{className:'space-y-3 min-w-0 border-t border-slate-200 pt-4'},h('div',{className:'space-y-1'},h('h4',{className:'text-sm font-bold text-slate-800'},'ضرائب ورسوم أخرى (اختياري)'),h('p',{className:'text-xs text-slate-500 leading-5'},'تُحسب النسبة على صافي الفاتورة عند ترك القيمة الثابتة فارغة. اختر حسابًا محاسبيًا لكل ضريبة أو رسم إضافي حتى يظهر منفصلًا في القيد.')),h('div',{className:'space-y-2'},...otherTaxRows,button('إضافة ضريبة / رسم آخر',()=>setInvoice(old=>Object.assign({},old,{otherTaxes:(old.otherTaxes||[]).concat([{description:'',taxCode:'',rate:'',amount:'',accountCode:''}])})),'muted')));
   const invoiceRows = invoice.lines.map(function(line,index) {
    const itemOptions=[{value:'',label:'اختر الصنف'}].concat(activeItems.map(function(x){return {value:x.code,label:x.code+' — '+x.name+' '+(x.version||'')};}));
    const expectedAccountType=invoice.type==='purchase'?'expense':'revenue';
@@ -3325,21 +3325,22 @@ const renderJournal = function() {
    );
   });
   const addInvoiceLine = button('إضافة بند',function(){setInvoice(function(old){return Object.assign({},old,{lines:old.lines.concat([{description:'',kind:'stock',itemCode:'',quantity:'1',unit:'قطعة',unitPrice:'',discount:'',accountCode:'6100',incomeAccountCode:'4100',costCenterId:'',warehouseCode:'default'}])});});});
-  const invoiceLines = panel('تصنيف بنود الفاتورة','يمكن أن تحتوي الفاتورة الواحدة على بضاعة تدخل المخزون ومصروفات أو خدمات. حدّد طبيعة كل بند بشكل مستقل، ثم اختر حساب المصروف المناسب.',h('div',{className:'space-y-3'},...invoiceRows,addInvoiceLine));
+  const invoiceLines = h('section',{className:'space-y-3 min-w-0 border-t border-slate-200 pt-4'},h('div',{className:'space-y-1'},h('h3',{className:'text-sm font-extrabold text-slate-800'},'تصنيف بنود الفاتورة'),h('p',{className:'text-xs text-slate-500 leading-5'},'يمكن أن تحتوي الفاتورة الواحدة على بضاعة تدخل المخزون ومصروفات أو خدمات. حدّد طبيعة كل بند بشكل مستقل، ثم اختر الحساب المناسب.')),h('div',{className:'space-y-3'},...invoiceRows,addInvoiceLine));
   const suggestionCards=[];
   if(ocrSuggestions.party)suggestionCards.push(h('div',{key:'suggest-party',className:'flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl border bg-amber-50'},h('div',{className:'min-w-0'},h('b',null,(ocrSuggestions.party.partyType==='vendor'?'مورد':'عميل')+' غير مسجل: '+ocrSuggestions.party.name),h('p',{className:'text-xs text-slate-600'},'الكود المقترح '+ocrSuggestions.party.code+' — افتح شاشة التكويد لمراجعة البيانات وحفظها')),button('تكويد الطرف واختياره',()=>{
    const suggested=ocrSuggestions.party;
-   openPartyMaster((code,createdItem)=>{
+   openQuickAdd('parties',(code,createdItem)=>{
     const saved=createdItem||suggested;
     setInvoice(old=>Object.assign({},old,{partyId:code,partyName:partyName(saved),partyTaxNumber:partyTaxNumber(saved)}));
     setInvoicePartySearch(partyName(saved));
     setOcrSuggestions(old=>Object.assign({},old,{party:null}));
+    if(!(ocrSuggestions.items||[]).length)setInvoiceCodingModalOpen(false);
    },{code:suggested.code,name:suggested.name,partyType:suggested.partyType,taxNumber:suggested.taxNumber});
   },'primary')));
   ocrSuggestions.items.forEach(function(item){
-   suggestionCards.push(h('div',{key:'suggest-'+item.index,className:'flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl border bg-amber-50'},h('div',{className:'min-w-0'},h('b',null,'صنف مخزني غير مسجل: '+item.name),h('p',{className:'text-xs text-slate-600'},'الكود المقترح '+item.code+' — سيتم ربطه ببند الفاتورة بعد الحفظ')),button('تكويد الصنف واختياره',()=>openQuickAdd('items',code=>{setInvoice(old=>Object.assign({},old,{lines:old.lines.map((line,index)=>index===item.index?Object.assign({},line,{itemCode:code}):line)}));setOcrSuggestions(old=>Object.assign({},old,{items:old.items.filter(x=>x.index!==item.index)}));},{code:item.code,name:item.name,unit:'قطعة',warehouseCode:'default',itemType:'stock'}),'primary')));
+   suggestionCards.push(h('div',{key:'suggest-'+item.index,className:'flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl border bg-amber-50'},h('div',{className:'min-w-0'},h('b',null,'صنف مخزني غير مسجل: '+item.name),h('p',{className:'text-xs text-slate-600'},'الكود المقترح '+item.code+' — سيتم ربطه ببند الفاتورة بعد الحفظ')),button('تكويد الصنف واختياره',()=>openQuickAdd('items',(code,savedItem)=>{setInvoice(old=>Object.assign({},old,{lines:old.lines.map((line,index)=>index===item.index?Object.assign({},line,{itemCode:code}):line)}));setOcrSuggestions(old=>Object.assign({},old,{items:old.items.filter(x=>x.index!==item.index)}));const remainingItems=(ocrSuggestions.items||[]).filter(x=>x.index!==item.index);if(!ocrSuggestions.party&&!remainingItems.length)setInvoiceCodingModalOpen(false);},{code:item.code,name:item.name,unit:'قطعة',warehouseCode:'default',itemType:'stock'}),'primary')));
   });
-  const suggestionsPanel=suggestionCards.length?panel('اقتراحات التكويد بعد قراءة الفاتورة','تم اكتشاف '+suggestionCards.length+' سجل غير موجود في دليل البيانات. افتح شاشة التكويد لمراجعة الأكواد وحفظها؛ لن يتم إنشاء أي سجل تلقائيًا.',h('div',{className:'flex flex-wrap items-center gap-2'},button('فتح شاشة مراجعة التكويد ('+suggestionCards.length+')',()=>setInvoiceCodingModalOpen(true),'primary'),h('span',{className:'text-xs text-slate-500'},'بعد الحفظ سيتم اختيار الطرف والصنف تلقائيًا في الفاتورة.'))):null;
+  const suggestionsPanel=suggestionCards.length?h('div',{className:'rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-2'},h('div',{className:'font-bold text-sm text-amber-900'},'اقتراحات التكويد بعد قراءة الفاتورة'),h('p',{className:'text-xs text-amber-800 leading-5'},'تم اكتشاف '+suggestionCards.length+' سجل غير موجود في دليل البيانات. راجع الأكواد واحفظها؛ لن يتم إنشاء أي سجل تلقائيًا.'),h('div',{className:'flex flex-wrap items-center gap-2'},button('فتح شاشة مراجعة التكويد ('+suggestionCards.length+')',()=>setInvoiceCodingModalOpen(true),'primary'),h('span',{className:'text-xs text-slate-600'},'بعد الحفظ سيتم اختيار الطرف والصنف تلقائيًا في الفاتورة.'))):null;
   const invoiceCodingModal=invoiceCodingModalOpen&&suggestionCards.length?h('div',{className:'fixed inset-0 z-[220] flex items-center justify-center bg-slate-950/75 p-2 sm:p-4',onClick:()=>setInvoiceCodingModalOpen(false)},
    h('section',{className:'w-full max-w-4xl max-h-[92vh] overflow-auto rounded-2xl bg-white shadow-2xl',onClick:event=>event.stopPropagation()},
     h('header',{className:'sticky top-0 z-10 flex items-center justify-between gap-3 rounded-t-2xl bg-slate-900 p-3 sm:p-4 text-white'},
@@ -3375,9 +3376,9 @@ const renderJournal = function() {
    previewRows.push(h('tr',{key:'extra-tax-'+index,className:'border-t'},h('td',{className:'p-2 min-w-[190px]'},accountControl),h('td',{className:'p-2'},extra.description||'ضريبة/رسم إضافي'),h('td',{className:'p-2'},'—'),h('td',{className:'p-2'},fmt(invoice.type==='purchase'?amount:0)),h('td',{className:'p-2'},fmt(invoice.type==='sales'?amount:0))));
   });
   previewRows.push(h('tr',{key:'party',className:'border-t font-bold bg-slate-50'},h('td',{className:'p-2'},invoice.type==='purchase'?'281 — الموردون':'1210 — العملاء'),h('td',{className:'p-2'},invoice.partyName||'الطرف المختار'),h('td',{className:'p-2'},'—'),h('td',{className:'p-2'},fmt(invoice.type==='sales'?total:0)),h('td',{className:'p-2'},fmt(invoice.type==='purchase'?total:0))));
-  const journalPreview=panel('المقترح المحاسبي قبل الحفظ','يمكنك تعديل حساب بند الخدمة ومركز التكلفة مباشرة من المقترح. مراكز التكلفة اختيارية، أما حسابات المخزون ومراقبة الطرف والضريبة الأساسية فتظل مرتبطة بإعدادات النظام.',table(['الحساب / التعديل','البيان','مركز التكلفة','مدين','دائن'],previewRows));
+  const journalPreview=h('section',{className:'space-y-3 min-w-0 border-t border-slate-200 pt-4'},h('div',{className:'space-y-1'},h('h3',{className:'text-sm font-extrabold text-slate-800'},'المقترح المحاسبي قبل الحفظ (قيد اليومية)'),h('p',{className:'text-xs text-slate-500 leading-5'},'يمكنك تعديل حساب بند الخدمة ومركز التكلفة مباشرة من المقترح. مراكز التكلفة اختيارية، أما حسابات المخزون ومراقبة الطرف والضريبة الأساسية فتظل مرتبطة بإعدادات النظام.')),table(['الحساب / التعديل','البيان','مركز التكلفة','مدين','دائن'],previewRows,null,{hideSearch:true}));
   const activeEmployees=(userDirectory||[]).filter(u=>u.uid&&u.uid!==currentUser.uid&&["active","نشط","مفعل","enabled"].includes(String(u.status||"").toLowerCase()));
-  const delegationPanel=panel('تحويل المسودة لمستخدم آخر','عند نقص تصنيف مخزني أو بيانات، احفظ الفاتورة كمسودة وحوّلها لموظف مختص. ستعود إليك بعد استكمال المطلوب لتراجعها وترسلها للمراجعة.',h('div',{className:'grid md:grid-cols-3 gap-3'},
+  const delegationPanel=h('section',{className:'space-y-3 min-w-0 border-t border-slate-200 pt-4'},h('div',{className:'space-y-1'},h('h3',{className:'text-sm font-extrabold text-slate-800'},'التحويل إلى مستخدم آخر'),h('p',{className:'text-xs text-slate-500 leading-5'},'عند نقص تصنيف مخزني أو بيانات، احفظ الفاتورة كمسودة وحوّلها لموظف مختص. ستعود إليك بعد استكمال المطلوب لتراجعها وترسلها للمراجعة.')),h('div',{className:'grid md:grid-cols-3 gap-3'},
    select('المستخدم المسؤول عن الاستكمال',assignmentUserUid,v=>setAssignmentUserUid(v),[{value:'',label:'اختر المستخدم'},...activeEmployees.map(u=>({value:u.uid,label:(u.fullName||u.username||u.email)+' — '+(u.jobTitle||'')}))]),
    h('div',{className:'md:col-span-2'},field('المطلوب منه',assignmentInstruction,setAssignmentInstruction)),
    button('حفظ كمسودة فقط',saveInvoiceDraft,'muted',busy||!canFinance("invoices",invoice.id?"edit":"add")),
@@ -3393,8 +3394,9 @@ const renderJournal = function() {
    const reason=[...(x.errors||[]),x.reviewReason||''].filter(Boolean).join(' · ');
    return h('tr',{key:x.id,className:'border-t'},h('td',{className:'p-2'},x.number||x.id),h('td',{className:'p-2'},x.partyName),h('td',{className:'p-2'},x.date),h('td',{className:'p-2'},status(x.status)),h('td',{className:'p-2 text-xs text-rose-700 min-w-[180px]'},reason||(x.status==='draft'?'مسودة لم تُرسل للمراجعة بعد':'لا يوجد سبب محفوظ؛ افتح الفاتورة وراجع بياناتها')),h('td',{className:'p-2'},h('div',{className:'flex flex-wrap gap-1'},button('تعديل واستكمال',function(){editDoc(x);},'muted',!canFinance("invoices","edit")),button('حذف',function(){void deleteInvoiceRecord(x);},'danger',!canFinance("invoices","delete")))));
   });
-  const correctionPanel = panel('فواتير تحتاج تصحيح','هذه الفواتير لم تدخل قائمة الاعتماد بعد، أو أعادها المراجع للتصحيح. راجع السبب واستكملها ثم أرسلها للمراجعة.',table(['الفاتورة','الطرف','التاريخ','الحالة','سبب عدم ظهورها في المراجعة','إجراء'],correctionRows));
-  return h('div',{className:'space-y-4'},invoiceDecisionDoc?decisionPanel:null,invoiceHead,otherTaxesPanel,suggestionsPanel,invoiceCodingModal,invoiceLines,journalPreview,totalsBox,delegationPanel,correctionPanel);
+  const correctionPanel = panel('فواتير تحتاج تصحيح','هذه الفواتير لم تدخل قائمة الاعتماد بعد، أو أعادها المراجع للتصحيح. راجع السبب واستكملها ثم أرسلها للمراجعة.',table(['الفاتورة','الطرف','التاريخ','الحالة','سبب عدم ظهورها في المراجعة','إجراء'],correctionRows,null,{hideSearch:true}));
+  const invoiceEditorPanel=panel('فاتورة العملاء والموردين','إدخال بيانات الفاتورة ومراجعة القيد وتصنيف البنود والتحويل للمستخدم التالي من مجموعة واحدة.',h('div',{className:'space-y-5'},invoiceHead,otherTaxesPanel,suggestionsPanel,journalPreview,invoiceLines,delegationPanel,totalsBox));
+  return h('div',{className:'space-y-4'},invoiceDecisionDoc?decisionPanel:null,invoiceEditorPanel,invoiceCodingModal,correctionPanel);
  };
  const renderMaster=kind=>{
   const currentFormCodeSuggestion=getCodeSuggestion(masterForm.kind,masterForm);
@@ -6338,5 +6340,5 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   h('p',{className:'text-xs text-slate-400'},'الأرصدة القديمة في متابعة المشروعات والعهد لا تُنقل تلقائيًا إلى الحسابات. يلزم إعداد واعتماد الأرصدة الافتتاحية.'))
 }
 window.PEST_FINANCE_MODULE=FinanceModule;
- window.PEST_FINANCE_MODULE_VERSION="20261201-invoice-coding-review-modal-v1";
+ window.PEST_FINANCE_MODULE_VERSION="20261201-invoice-editor-unified-coding-stay-v1";
 })();
