@@ -3068,3 +3068,55 @@ test("invoice accounting proposal rejects an account with the wrong accounting n
   });
   assert.ok(submitted.errors.some(error=>error.includes("مصروفًا")));
 });
+
+
+test("invoice approval validates the actual warehouse and stale deleted-invoice fingerprints do not block retries", async () => {
+  await invoke("GET","?resource=bootstrap");
+  assert.equal(read("warehouses/default").active,true,"bootstrap always ensures the system default warehouse exists");
+  await assert.rejects(
+    invoke("POST","",{action:"deleteMaster",kind:"warehouses",code:"default"}),
+    /لا يمكن حذف المخزن الافتراضي/
+  );
+  write("vendors/VENDOR-WAREHOUSE-FIX",{code:"VENDOR-WAREHOUSE-FIX",name:"Warehouse Fix Supplier",partyType:"vendor"});
+  await invoke("POST","",{action:"saveMaster",kind:"items",item:{code:"ITEM-WAREHOUSE-FIX",name:"Warehouse Fix Stock",itemType:"stock",unit:"piece",warehouseCode:"default"}});
+  await invoke("POST","",{action:"saveMaster",kind:"warehouses",item:{code:"WH-WAREHOUSE-FIX",name:"Warehouse Fix Main"}});
+  const invoiceData={
+    action:"submitInvoice",type:"purchase",date:"2026-12-01",number:"PUR-WAREHOUSE-FIX-01",
+    partyId:"VENDOR-WAREHOUSE-FIX",partyName:"Warehouse Fix Supplier",currency:"EGP",taxCode:"VAT-IN-14",taxRate:14,
+    lines:[{description:"Warehouse validation stock",kind:"stock",itemCode:"ITEM-WAREHOUSE-FIX",quantity:2,unitPrice:100,warehouseCode:"WH-MISSING-FIX"}]
+  };
+  const submitted=await invoke("POST","",invoiceData);
+  assert.equal(submitted.status,"pending_review");
+  assert.ok(submitted.errors.some(error=>error.includes("WH-MISSING-FIX")),"a missing warehouse is made visible before approval");
+  await assert.rejects(
+    invoke("POST","",{action:"review",id:submitted.id,decision:"approve",reason:"warehouse must be selected"}),
+    /WH-MISSING-FIX/
+  );
+  const corrected=await invoke("POST","",{
+    action:"updateReviewInvoice",id:submitted.id,
+    lines:[{...read("documents/"+submitted.id).lines[0],warehouseCode:"WH-WAREHOUSE-FIX"}]
+  });
+  assert.equal(corrected.status,"pending_review");
+  assert.equal(corrected.errors.some(error=>error.includes("WH-MISSING-FIX")),false);
+  const posted=await invoke("POST","",{action:"review",id:submitted.id,decision:"approve",reason:"valid warehouse"});
+  assert.equal(posted.status,"posted");
+  assert.equal(read("inventory/balances/WH-WAREHOUSE-FIX/ITEM-WAREHOUSE-FIX").quantity,2,"stock posts to the warehouse selected on the invoice line");
+
+  write("vendors/VENDOR-STALE-FINGERPRINT",{code:"VENDOR-STALE-FINGERPRINT",name:"Stale Fingerprint Supplier",partyType:"vendor"});
+  const staleInvoiceData={
+    action:"submitInvoice",type:"purchase",date:"2026-12-01",number:"PUR-STALE-FINGERPRINT-01",
+    partyId:"VENDOR-STALE-FINGERPRINT",partyName:"Stale Fingerprint Supplier",currency:"EGP",taxCode:"VAT-IN-14",taxRate:14,
+    lines:[{description:"Service retry after cancellation",kind:"service",accountCode:"6100",quantity:1,unitPrice:250}]
+  };
+  const first=await invoke("POST","",staleInvoiceData);
+  const firstDocument=read("documents/"+first.id);
+  assert.equal(first.status,"pending_review");
+  await invoke("POST","",{action:"deleteInvoice",id:first.id,reason:"Remove incorrect first attempt"});
+  assert.equal(read("documents/"+first.id+"/status"),"cancelled");
+  write("documentFingerprints/"+firstDocument.fingerprint,{documentId:first.id,createdAt:Date.now()});
+  const retry=await invoke("POST","",staleInvoiceData);
+  assert.equal(retry.status,"pending_review","a fingerprint pointing to a cancelled invoice is not a live duplicate");
+  assert.deepEqual(retry.warnings,[]);
+  assert.equal(retry.id===first.id,false);
+  assert.equal(read("documentFingerprints/"+firstDocument.fingerprint),null,"the stale fingerprint is cleared when the retry is submitted");
+});
