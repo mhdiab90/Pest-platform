@@ -921,6 +921,7 @@ export async function handleFinancialRequest(ctx){
      status:document.status||record.status,
      errors:Array.isArray(document.errors)?document.errors:(record.errors||[]),
      warnings:Array.isArray(document.warnings)?document.warnings:(record.warnings||[]),
+     duplicateOf:document.duplicateOf||record.duplicateOf||"",
      attachmentUploadStatus:document.attachmentUploadStatus||record.attachmentUploadStatus||"",
      attachmentFileName:document.attachmentFileName||record.attachmentFileName||"",
      attachmentUploadError:document.attachmentUploadError||record.attachmentUploadError||""
@@ -964,6 +965,15 @@ export async function handleFinancialRequest(ctx){
     if(Object.keys(updates).length)await adminPatch(updates);
     return {items};
    }
+  if(res==="document"){
+   if(hasFinanceArea("review","view"))requireFinanceArea("review","view");
+   else requireFinanceArea("invoices","view");
+   const sourceId=txt(url.searchParams.get("id")||"",120);
+   if(!sourceId)throw new Error("معرّف المستند الأصلي غير محدد.");
+   const original=(await adminRead("documents/"+id(sourceId)))||null;
+   if(!original||original.type!=="invoice")throw new Error("المستند الأصلي المرتبط غير موجود أو لم يعد متاحًا.");
+   return {item:original};
+  }
   if(res==="documents"){
    const allowed=["invoices","journal","cash","bank"].filter(area=>hasFinanceArea(area,"view"));
    if(hasFinanceArea("reports","view"))allowed.push("invoices","journal","cash","bank");
@@ -3264,7 +3274,7 @@ if(action==="forwardInvoiceAssignment"){
     if(Object.keys(notificationUpdates).length)await patchExternalBranch("cashCustodyNotifications",notificationUpdates);reviewersNotified=reviewers.length;
    }catch(notificationError){console.error("Invoice entered review queue, but reviewer notifications could not be saved:",String(notificationError&&notificationError.message||notificationError));reviewPushNotifications=[];}
    if(previous&&previous.returnedTaskId){try{const taskId=id(previous.returnedTaskId),taskUpdates={};taskUpdates[claims.sub+"/"+taskId+"/status"]="completed";taskUpdates[claims.sub+"/"+taskId+"/completedAt"]=now;taskUpdates[claims.sub+"/"+taskId+"/completedBy"]=claims.sub;await patchExternalBranch("tasks",taskUpdates);}catch(taskError){console.error("Invoice was submitted to review, but its return-task could not be closed:",String(taskError&&taskError.message||taskError));}}
-   return {success:true,id:inv.id,status:inv.status,errors:inv.errors,warnings:inv.warnings,totals,reviewersNotified,pushNotifications:reviewPushNotifications};
+   return {success:true,id:inv.id,status:inv.status,duplicateOf:inv.duplicateOf||"",errors:inv.errors,warnings:inv.warnings,totals,reviewersNotified,pushNotifications:reviewPushNotifications};
   }
 if(action==="submitCash"){
   requireFinanceArea("cash","add");
