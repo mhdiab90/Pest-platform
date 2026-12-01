@@ -498,7 +498,7 @@ function invoiceReviewErrors(inv,taxCodes,chart,items){
   if(!(Number(line.quantity)>0))errors.push("الكمية غير صحيحة في البند "+(index+1)+".");
   if(!["stock","service"].includes(line.kind))errors.push("حدد طبيعة البند "+(index+1)+".");
   else if(line.kind==="stock"){if(!line.itemCode||!items[line.itemCode]||items[line.itemCode].active===false)errors.push("حدد صنفًا مخزنيًا نشطًا للبند "+(index+1)+".");}
-  else{const expected=inv.invoiceType==="purchase"?"expense":"revenue",code=String(inv.invoiceType==="purchase"?(line.accountCode||""):(line.incomeAccountCode||"")),account=chart[code];if(!account||account.isGroup||account.active===false||account.type!==expected)errors.push("حدد حساب "+(expected==="expense"?"مصروف":"إيراد")+" صحيحًا للبند "+(index+1)+".");}
+  else{const expected=inv.invoiceType==="purchase"?"expense":"revenue",override=invoiceJournalOverrideRow(inv,"invoiceLine:"+index),code=String(override&&override.accountCode|| (inv.invoiceType==="purchase"?(line.accountCode||""):(line.incomeAccountCode||""))),account=chart[code];if(!account||account.isGroup||account.active===false||account.type!==expected)errors.push("حدد حساب "+(expected==="expense"?"مصروف":"إيراد")+" صحيحًا للبند "+(index+1)+".");}
  });
  const rate=Number(inv.taxRate||0),expectedTaxType=inv.invoiceType==="purchase"?"vat_input":"vat_output";
  const standardVatCode=inv.invoiceType==="purchase"?"VAT-IN-14":"VAT-OUT-14",standardVat=taxCodes[standardVatCode];
@@ -3204,7 +3204,7 @@ if(action==="forwardInvoiceAssignment"){
     if(!(Number(line.quantity)>0))errors.push("الكمية غير صحيحة في البند "+(index+1));
     if(!["stock","service"].includes(line.kind))errors.push("حدد طبيعة البند "+(index+1)+" هل هو مخزني أم مصروف/خدمة");
     if(line.kind==="stock"&&(!line.itemCode||!invoiceItems[line.itemCode]||invoiceItems[line.itemCode].active===false))errors.push("حدد الصنف المخزني الصحيح في البند "+(index+1));
-    if(line.kind==="service"){const expected=inv.invoiceType==="purchase"?"expense":"revenue",code=txt(inv.invoiceType==="purchase"?(line.accountCode||""):(line.incomeAccountCode||""),32),account=invoiceChart[code];if(!account||account.isGroup||account.active===false||account.type!==expected)errors.push("حدد حساب "+(expected==="expense"?"مصروف صحيح":"إيراد صحيح")+" للبند "+(index+1));}
+    if(line.kind==="service"){const expected=inv.invoiceType==="purchase"?"expense":"revenue",override=invoiceJournalOverrideRow(inv,"invoiceLine:"+index),code=txt(override&&override.accountCode||(inv.invoiceType==="purchase"?(line.accountCode||""):(line.incomeAccountCode||"")),32),account=invoiceChart[code];if(!account||account.isGroup||account.active===false||account.type!==expected)errors.push("حدد حساب "+(expected==="expense"?"مصروف صحيح":"إيراد صحيح")+" للبند "+(index+1));}
    });
    let totals={net:0,tax:0,total:0};try{totals=invoiceTotals(inv);}catch(error){errors.push(String(error.message||error));}
    const fingerprint=inv.partyId&&inv.number&&inv.date&&/^\d{4}-\d{2}-\d{2}$/.test(inv.date)?await sha([inv.invoiceType,inv.partyId,inv.number,inv.date,Number(totals.total||0).toFixed(2)].join("|").toLowerCase()):"";
@@ -3841,16 +3841,16 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
    });
    if(purchase){
     lines.push(applyInvoiceJournalOverride(inv,"party",{accountCode:"281",debit:0,credit:tot.total,description:"فاتورة مشتريات",partyType:"vendor",partyId}));
-    const supplierLedger=await readAnalyticPartyLedger("vendor",partyId);
+    const supplierControlCode=txt(invoiceJournalOverrideRow(inv,"party")&&invoiceJournalOverrideRow(inv,"party").accountCode||"281",32),supplierLedger=await readAnalyticPartyLedger("vendor",partyId);
     const supplierAdvance=Object.values(supplierLedger).reduce((sum,periodRows)=>sum+Object.values(periodRows||{}).reduce((part,row)=>part+(row.accountCode==="1240"?Number(row.debit||0)-Number(row.credit||0):0),0),0);
     const applied=rnd(Math.min(tot.total,Math.max(0,supplierAdvance)));
-    if(applied)lines.push({accountCode:"281",debit:applied,credit:0,description:"تسوية دفعة مقدمة للمورد",partyType:"vendor",partyId},{accountCode:"1240",debit:0,credit:applied,description:"تسوية دفعة مقدمة للمورد",partyType:"vendor",partyId});
+    if(applied)lines.push({accountCode:supplierControlCode,debit:applied,credit:0,description:"تسوية دفعة مقدمة للمورد",partyType:"vendor",partyId},{accountCode:"1240",debit:0,credit:applied,description:"تسوية دفعة مقدمة للمورد",partyType:"vendor",partyId});
    }else{
     lines.push(applyInvoiceJournalOverride(inv,"party",{accountCode:"1210",debit:tot.total,credit:0,description:"فاتورة مبيعات",partyType:"customer",partyId}));
-    const customerLedger=await readAnalyticPartyLedger("customer",partyId);
+    const customerControlCode=txt(invoiceJournalOverrideRow(inv,"party")&&invoiceJournalOverrideRow(inv,"party").accountCode||"1210",32),customerLedger=await readAnalyticPartyLedger("customer",partyId);
     const customerAdvance=Object.values(customerLedger).reduce((sum,periodRows)=>sum+Object.values(periodRows||{}).reduce((part,row)=>part+(row.accountCode==="2130"?Number(row.credit||0)-Number(row.debit||0):0),0),0);
     const applied=rnd(Math.min(tot.total,Math.max(0,customerAdvance)));
-    if(applied)lines.push({accountCode:"2130",debit:applied,credit:0,description:"تسوية دفعة مقدمة من العميل",partyType:"customer",partyId},{accountCode:"1210",debit:0,credit:applied,description:"تسوية دفعة مقدمة من العميل",partyType:"customer",partyId});
+    if(applied)lines.push({accountCode:"2130",debit:applied,credit:0,description:"تسوية دفعة مقدمة من العميل",partyType:"customer",partyId},{accountCode:customerControlCode,debit:0,credit:applied,description:"تسوية دفعة مقدمة من العميل",partyType:"customer",partyId});
    }
    const bal=(await adminRead("inventory/balances"))||{};
    if(!purchase){for(const l of lines.filter(x=>x.itemCode)){const stock=bal[l.warehouseCode]&&bal[l.warehouseCode][l.itemCode]||{quantity:0,averageCost:0};if(Number(stock.quantity||0)<l.quantity)throw new Error("الرصيد غير كافٍ للصنف "+l.itemCode);const cost=rnd(l.quantity*Number(stock.averageCost||0));lines.push({accountCode:"5100",debit:cost,credit:0,description:"تكلفة مبيعات "+l.description,itemCode:l.itemCode,quantity:l.quantity,warehouseCode:l.warehouseCode,costCenterId:l.costCenterId||(projectCenter&&projectCenter.code)||"",projectCode:inv.projectCode||""},{accountCode:"1300",debit:0,credit:cost,description:"صرف مخزون "+l.description,itemCode:l.itemCode,quantity:l.quantity,warehouseCode:l.warehouseCode});}}
