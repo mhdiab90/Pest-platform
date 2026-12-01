@@ -3571,6 +3571,13 @@ if(action==="submitCash"){
     return {success:true,status:"posted",journalId:postedJournal.id||sourceLock.journalId,reconciled:true};
    }
   }
+  if(doc.type==="invoice"&&doc.status==="duplicate_review"&&doc.fingerprint){
+   const existingDuplicate=await resolveInvoiceFingerprintDuplicate(doc.fingerprint,docId);
+   if(!existingDuplicate.documentId){
+    doc.status="pending_review";doc.duplicateOf="";doc.warnings=[];
+    if(existingDuplicate.stale)await adminPatch({["documentFingerprints/"+doc.fingerprint]:null});
+   }
+  }
   if(!["pending_review","duplicate_review"].includes(doc.status))throw new Error("المستند ليس في قائمة المراجعة");
   if(decision==="approve"&&doc.status==="duplicate_review"&&doc.duplicateOf)throw new Error("هذه الحركة مكررة محتملة. لا تعتمدها إلا باستخدام قرار اعتماد التكرار الصريح.");
   if(decision==="approveDuplicate"&&doc.status!=="duplicate_review")throw new Error("هذا المستند ليس تكرارًا محتملاً.");
