@@ -1402,6 +1402,14 @@ test("invoice drafts and review invoices are permanently deleted and their finge
   const uploadedAgain=await invoke("POST","",invoiceData);
   assert.equal(uploadedAgain.status,"pending_review","a new upload is not blocked by the deleted invoice's old fingerprint");
   assert.equal(uploadedAgain.duplicateOf||"","");
+
+  const legacyId="INV-LEGACY-CANCELLED-CLEANUP",legacyFingerprint="FP-LEGACY-CANCELLED-CLEANUP";
+  write("documents/"+legacyId,{id:legacyId,type:"invoice",invoiceType:"purchase",status:"cancelled",createdBy:claims.sub,number:"OLD-CANCELLED-01",fingerprint:legacyFingerprint});
+  write("documentFingerprints/"+legacyFingerprint,{documentId:legacyId});
+  const cleanedLegacy=await invoke("POST","",{action:"deleteInvoice",id:legacyId,reason:"Permanently remove old cancelled invoice"});
+  assert.equal(cleanedLegacy.permanent,true,"legacy cancelled invoices can also be permanently cleaned up");
+  assert.equal(read("documents/"+legacyId),null);
+  assert.equal(read("documentFingerprints/"+legacyFingerprint),null);
 });
 
 
