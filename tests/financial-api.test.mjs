@@ -296,7 +296,7 @@ test("financial workflow: bootstrap, double-entry review, invoice stock costing 
     action:"submitInvoice",type:"purchase",date:"2026-11-18",number:"PUR-OTHER-TAX-01",
     partyId:"VENDOR-TAX-01",partyName:"Other Tax Supplier",currency:"EGP",taxCode:"",taxRate:4,taxAmount:"",
     otherTaxes:[{description:"Stamp tax",rate:1,amount:"",accountCode:"6200"}],
-    lines:[{description:"Maintenance service",kind:"service",accountCode:"OCR-WRONG-CODE",quantity:1,unitPrice:100}]
+    lines:[{description:"Maintenance service",kind:"service",accountCode:"6100",quantity:1,unitPrice:100}]
   });
   assert.equal(additionalTax.status,"pending_review");
   assert.equal(additionalTax.totals.vat,14,"the fixed primary VAT is calculated at 14%");
@@ -2993,7 +2993,7 @@ test("invoice accounting proposal edits persist and flow into approved purchase 
   const purchase=await invoke("POST","",{
     action:"submitInvoice",type:"purchase",date:"2026-12-01",number:"PUR-PROPOSAL-EDIT-01",
     partyId:"VENDOR-PROPOSAL-01",partyName:"Proposal Supplier",currency:"EGP",taxCode:"VAT-IN-14",taxRate:14,
-    lines:[{description:"Maintenance service",kind:"service",accountCode:"6100",quantity:1,unitPrice:100}],
+    lines:[{description:"Maintenance service",kind:"service",accountCode:"OCR-WRONG-CODE",quantity:1,unitPrice:100}],
     journalLineOverrides:{
       "invoiceLine:0":{accountCode:"6501",description:"Edited maintenance expense",costCenterId:"CC-INV-PROP"},
       primaryVat:{description:"Edited input VAT description",costCenterId:"CC-INV-PROP"},
@@ -3001,7 +3001,7 @@ test("invoice accounting proposal edits persist and flow into approved purchase 
     }
   });
   assert.equal(purchase.status,"pending_review");
-  assert.equal(read("documents/"+purchase.id).journalLineOverrides["invoiceLine:0"].accountCode,"6901");
+  assert.equal(read("documents/"+purchase.id).journalLineOverrides["invoiceLine:0"].accountCode,"6501");
   const purchaseApproved=await invoke("POST","",{action:"review",id:purchase.id,decision:"approve",reason:"Approve edited purchase proposal"});
   assert.equal(purchaseApproved.status,"posted");
   const purchaseJournal=read("journals/"+purchaseApproved.journalId);
