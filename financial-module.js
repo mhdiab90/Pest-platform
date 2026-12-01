@@ -450,7 +450,7 @@ function FinanceModule(props){
  const [journalFiles,setJournalFiles]=React.useState([]);
  const [invoice,setInvoice]=React.useState({id:'',type:'purchase',date:today(),number:'',partyId:'',partyName:'',partyTaxNumber:'',currency:'EGP',taxCode:'VAT-IN-14',taxRate:'14',taxAmount:'',discount:'',projectCode:'',lines:[{description:'',kind:'stock',itemCode:'',quantity:'1',unit:'قطعة',unitPrice:'',discount:'',accountCode:'6100',incomeAccountCode:'4100',costCenterId:'',warehouseCode:'default'}]});
  const [invoiceTypeManuallySelected,setInvoiceTypeManuallySelected]=React.useState(false);
- const [invoiceFile,setInvoiceFile]=React.useState(null),[invoicePartySearch,setInvoicePartySearch]=React.useState(''),[cashPartySearch,setCashPartySearch]=React.useState(''),[statementPartySearch,setStatementPartySearch]=React.useState(''),[ocrSuggestions,setOcrSuggestions]=React.useState({party:null,items:[]}),[cash,setCash]=React.useState({movementType:'customer_receipt',date:today(),amount:'',description:'',reference:'',partyType:'customer',partyId:'',partyName:'',employeeUid:'',employeeName:'',cashAccountCode:'1110',bankAccountCode:'1120',offsetAccountCode:'6100',taxAccountCode:'2110',projectCode:'',currency:'EGP'});
+ const [invoiceFile,setInvoiceFile]=React.useState(null),[invoicePartySearch,setInvoicePartySearch]=React.useState(''),[cashPartySearch,setCashPartySearch]=React.useState(''),[statementPartySearch,setStatementPartySearch]=React.useState(''),[ocrSuggestions,setOcrSuggestions]=React.useState({party:null,items:[]}),[invoiceCodingModalOpen,setInvoiceCodingModalOpen]=React.useState(false),[cash,setCash]=React.useState({movementType:'customer_receipt',date:today(),amount:'',description:'',reference:'',partyType:'customer',partyId:'',partyName:'',employeeUid:'',employeeName:'',cashAccountCode:'1110',bankAccountCode:'1120',offsetAccountCode:'6100',taxAccountCode:'2110',projectCode:'',currency:'EGP'});
  const [cashHistorySearch,setCashHistorySearch]=React.useState(''),[masterViewKind,setMasterViewKind]=React.useState('chartOfAccounts');
  const [bankFile,setBankFile]=React.useState(null),[bankFiles,setBankFiles]=React.useState([]),[bankRows,setBankRows]=React.useState([]),[bankAccount,setBankAccount]=React.useState('1120'),[bankAccountNumber,setBankAccountNumber]=React.useState('');
  const [bankImports,setBankImports]=React.useState({}),[bankImportLines,setBankImportLines]=React.useState([]);
@@ -1279,7 +1279,7 @@ const ledgerDebit=auditBalanceFlat.reduce((sum,line)=>sum+Number(line.debit||0),
   setBusy(true);setError('');
   try{
    const result=await api('','POST',{action:'deleteInvoice',id:doc.id,reason:'حذف بطلب المستخدم من شاشة الفواتير'});
-   if(invoice.id===doc.id){setInvoice(blankInvoice(invoice.type));setInvoiceFile(null);setInvoicePartySearch('');setOcrSuggestions({party:null,items:[]});}
+   if(invoice.id===doc.id){setInvoice(blankInvoice(invoice.type));setInvoiceFile(null);setInvoicePartySearch('');setOcrSuggestions({party:null,items:[]});setInvoiceCodingModalOpen(false);}
    setSelected(null);setInvoiceDecisionDoc(null);
    setNotice(result.status==='cancelled'?'تم إلغاء الفاتورة وإزالتها من قائمة المراجعة مع الاحتفاظ بسجلها.':'تم حذف المسودة من قائمة الفواتير مع الاحتفاظ بأثر العملية في سجل النظام.');
    await refresh();
@@ -1289,7 +1289,7 @@ const ledgerDebit=auditBalanceFlat.reduce((sum,line)=>sum+Number(line.debit||0),
  const clearInvoiceEntry=()=>{
   if(invoice.id){void deleteInvoiceRecord({id:invoice.id,number:invoice.number,status:'draft'});return;}
   if(!window.confirm('مسح بيانات الفاتورة الحالية والملف المرفق من شاشة الإدخال؟'))return;
-  setInvoice(blankInvoice(invoice.type));setInvoiceFile(null);setInvoicePartySearch('');setOcrSuggestions({party:null,items:[]});setNotice('تم مسح بيانات الفاتورة والملف المرفق من شاشة الإدخال.');
+  setInvoice(blankInvoice(invoice.type));setInvoiceFile(null);setInvoicePartySearch('');setOcrSuggestions({party:null,items:[]});setInvoiceCodingModalOpen(false);setNotice('تم مسح بيانات الفاتورة والملف المرفق من شاشة الإدخال.');
  };
  const assignInvoiceToUser=async()=>{
   if(!canFinance("assignments","add")){setError("ليس لديك صلاحية تحويل الإجراءات لمستخدم آخر.");return;}
@@ -2623,7 +2623,7 @@ const submitJournal=async()=>{
    if(queued){
     setInvoice(blankInvoice(invoice.type));
     setInvoiceTypeManuallySelected(false);
-    setInvoiceFile(null);setInvoicePartySearch('');setOcrSuggestions({party:null,items:[]});
+    setInvoiceFile(null);setInvoicePartySearch('');setOcrSuggestions({party:null,items:[]});setInvoiceCodingModalOpen(false);
     setTab(canFinance("review","view")?'review':'invoices');
     setSelected(Object.assign({},payload,{id:result.id,type:'invoice',invoiceType:payload.type,status:result.status,total:result.totals&&result.totals.total||0,createdAt:Date.now(),attachments:savedAttachment?{[savedAttachment.id]:savedAttachment}:{},attachmentUploadStatus:attachmentError?'pending':'',attachmentFileName:attachmentError&&invoiceFile?invoiceFile.name:'',attachmentUploadError:attachmentError}));
     setNotice(attachmentError
@@ -2739,13 +2739,17 @@ const submitJournal=async()=>{
     lines:extractedLines.length?extractedLines:old.lines
    }));
    setInvoicePartySearch(extractedParty);
-   setOcrSuggestions({party:extractedParty&&!matchedParty&&!directionMismatch?{name:extractedParty,taxNumber,partyType:targetPartyType,code:nextCode(targetPartyType==='vendor'?'VND':'CUS',partyList)}:null,items:unmatchedItems});
+   const detectedCodingSuggestions={party:extractedParty&&!matchedParty&&!directionMismatch?{name:extractedParty,taxNumber,partyType:targetPartyType,code:nextCode(targetPartyType==='vendor'?'VND':'CUS',partyList)}:null,items:unmatchedItems};
+   setOcrSuggestions(detectedCodingSuggestions);
+   setInvoiceCodingModalOpen(Boolean(detectedCodingSuggestions.party||(detectedCodingSuggestions.items||[]).length));
    const pageSummary=isPdf?'اكتملت قراءة '+pagesRead+' من '+totalPdfPages+' صفحة PDF.':'اكتملت قراءة صورة الفاتورة.';
    const detectedLabel=detectedDirection==='purchase'?'فاتورة مشتريات لصالح الشركة':detectedDirection==='sales'?'فاتورة مبيعات صادرة من الشركة':'';
    const directionNotice=detectedDirection
     ?' تم التعرف على '+detectedLabel+' لأن الرقم الضريبي للشركة '+COMPANY_TAX_REGISTRATION_NUMBER+' ظهر في خانة '+(detectedDirection==='purchase'?'Recipients (To) / المستلم':'Issuer (From) / المُصدر')+'.'+(invoiceTypeManuallySelected&&directionMismatch?' لكن تم الإبقاء على اختيارك اليدوي وعدم تغييره.':invoiceTypeManuallySelected?' تم الالتزام باختيارك اليدوي.':' وتم ضبط نوع الفاتورة تلقائيًا.')
     :(modelDirection&&modelDirection!==nextType?' تنبيه: اقتراح النموذج اختلف عن نوع الفاتورة المختار؛ تم الالتزام باختيارك اليدوي.':'');
-   setNotice(pageSummary+directionNotice+' راجع بيانات الطرف والبنود والحسابات قبل الإرسال.'+(isPdf?' تم الاحتفاظ بملف PDF الأصلي لربطه بالفاتورة.':'')+(isPdf&&totalPdfPages>pagesRead?' تنبيه: تم تحليل أول 12 صفحة فقط؛ راجع الصفحات المتبقية يدويًا.':''));
+   const codingCount=(detectedCodingSuggestions.party?1:0)+(detectedCodingSuggestions.items||[]).length;
+   const codingNotice=codingCount?' تم العثور على '+codingCount+' سجل غير مسجل؛ فُتحت شاشة مراجعة التكويد.':' لم يتم العثور على طرف أو صنف يحتاج إلى تكويد جديد.';
+   setNotice(pageSummary+directionNotice+codingNotice+' راجع بيانات الطرف والبنود والحسابات قبل الإرسال.'+(isPdf?' تم الاحتفاظ بملف PDF الأصلي لربطه بالفاتورة.':'')+(isPdf&&totalPdfPages>pagesRead?' تنبيه: تم تحليل أول 12 صفحة فقط؛ راجع الصفحات المتبقية يدويًا.':''));
   }catch(e){setError('تعذرت قراءة الفاتورة آليًا: '+(e.message||String(e))+' ويمكنك استكمال البيانات يدويًا.');}
   finally{setBusy(false);}
  };
@@ -3288,7 +3292,7 @@ const renderJournal = function() {
    field('الضريبة (قيمة ثابتة اختيارية)',invoice.taxAmount,function(v){setInvoice(function(old){return Object.assign({},old,{taxAmount:v});});},'number'),
    field('خصم الفاتورة',invoice.discount,function(v){setInvoice(function(old){return Object.assign({},old,{discount:v});});},'number'),
    h('div',{className:'md:col-span-3 flex flex-wrap items-end gap-3 p-3 border rounded-xl bg-blue-50/50'},
-    h('label',{className:'block text-sm font-bold flex-1 min-w-[220px]'},'صورة / PDF الفاتورة',h('input',{type:'file',accept:'image/jpeg,image/png,image/webp,application/pdf',onChange:function(e){const file=e.target.files&&e.target.files[0]||null;setInvoiceFile(file);setOcrSuggestions({party:null,items:[]});setNotice('');setError('');},className:'block mt-1 w-full text-sm'}),invoiceFile?h('small',{className:'block mt-1 text-slate-600 font-normal'},invoiceFile.name,invoiceFile.type==='application/pdf'?' — سيتم تحليل صفحات PDF وإرفاق الملف الأصلي':' — جاهز للقراءة'):null),
+    h('label',{className:'block text-sm font-bold flex-1 min-w-[220px]'},'صورة / PDF الفاتورة',h('input',{type:'file',accept:'image/jpeg,image/png,image/webp,application/pdf',onChange:function(e){const file=e.target.files&&e.target.files[0]||null;setInvoiceFile(file);setOcrSuggestions({party:null,items:[]});setInvoiceCodingModalOpen(false);setNotice('');setError('');},className:'block mt-1 w-full text-sm'}),invoiceFile?h('small',{className:'block mt-1 text-slate-600 font-normal'},invoiceFile.name,invoiceFile.type==='application/pdf'?' — سيتم تحليل صفحات PDF وإرفاق الملف الأصلي':' — جاهز للقراءة'):null),
     button(busy?'جارٍ قراءة الفاتورة...':'قراءة الصورة / PDF وملء الحقول',()=>readImage(invoiceFile),'primary',busy||!invoiceFile),
     button('مسح الفاتورة',clearInvoiceEntry,'danger',busy||!!invoice.id&&!canFinance('invoices','delete'))
    )
@@ -3323,7 +3327,7 @@ const renderJournal = function() {
   const addInvoiceLine = button('إضافة بند',function(){setInvoice(function(old){return Object.assign({},old,{lines:old.lines.concat([{description:'',kind:'stock',itemCode:'',quantity:'1',unit:'قطعة',unitPrice:'',discount:'',accountCode:'6100',incomeAccountCode:'4100',costCenterId:'',warehouseCode:'default'}])});});});
   const invoiceLines = panel('تصنيف بنود الفاتورة','يمكن أن تحتوي الفاتورة الواحدة على بضاعة تدخل المخزون ومصروفات أو خدمات. حدّد طبيعة كل بند بشكل مستقل، ثم اختر حساب المصروف المناسب.',h('div',{className:'space-y-3'},...invoiceRows,addInvoiceLine));
   const suggestionCards=[];
-  if(ocrSuggestions.party)suggestionCards.push(h('div',{className:'flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl border bg-amber-50'},h('div',null,h('b',null,'طرف غير مسجل: '+ocrSuggestions.party.name),h('p',{className:'text-xs text-slate-600'},'الكود المقترح '+ocrSuggestions.party.code+' — لن يتم حفظه إلا بعد موافقتك')),button('تكويد الطرف واختياره',()=>{
+  if(ocrSuggestions.party)suggestionCards.push(h('div',{key:'suggest-party',className:'flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl border bg-amber-50'},h('div',{className:'min-w-0'},h('b',null,(ocrSuggestions.party.partyType==='vendor'?'مورد':'عميل')+' غير مسجل: '+ocrSuggestions.party.name),h('p',{className:'text-xs text-slate-600'},'الكود المقترح '+ocrSuggestions.party.code+' — افتح شاشة التكويد لمراجعة البيانات وحفظها')),button('تكويد الطرف واختياره',()=>{
    const suggested=ocrSuggestions.party;
    openPartyMaster((code,createdItem)=>{
     const saved=createdItem||suggested;
@@ -3333,9 +3337,25 @@ const renderJournal = function() {
    },{code:suggested.code,name:suggested.name,partyType:suggested.partyType,taxNumber:suggested.taxNumber});
   },'primary')));
   ocrSuggestions.items.forEach(function(item){
-   suggestionCards.push(h('div',{key:'suggest-'+item.index,className:'flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl border bg-amber-50'},h('div',null,h('b',null,'صنف غير مسجل: '+item.name),h('p',{className:'text-xs text-slate-600'},'الكود المقترح '+item.code+' — يمكنك أيضًا اختيار خدمة/مصروف بدلًا من الصنف المخزني')),button('تكويد الصنف واختياره',()=>openQuickAdd('items',code=>{setInvoice(old=>Object.assign({},old,{lines:old.lines.map((line,index)=>index===item.index?Object.assign({},line,{itemCode:code}):line)}));setOcrSuggestions(old=>Object.assign({},old,{items:old.items.filter(x=>x.index!==item.index)}));},{code:item.code,name:item.name,unit:'قطعة',warehouseCode:'default'}),'primary')));
+   suggestionCards.push(h('div',{key:'suggest-'+item.index,className:'flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl border bg-amber-50'},h('div',{className:'min-w-0'},h('b',null,'صنف مخزني غير مسجل: '+item.name),h('p',{className:'text-xs text-slate-600'},'الكود المقترح '+item.code+' — سيتم ربطه ببند الفاتورة بعد الحفظ')),button('تكويد الصنف واختياره',()=>openQuickAdd('items',code=>{setInvoice(old=>Object.assign({},old,{lines:old.lines.map((line,index)=>index===item.index?Object.assign({},line,{itemCode:code}):line)}));setOcrSuggestions(old=>Object.assign({},old,{items:old.items.filter(x=>x.index!==item.index)}));},{code:item.code,name:item.name,unit:'قطعة',warehouseCode:'default',itemType:'stock'}),'primary')));
   });
-  const suggestionsPanel=suggestionCards.length?panel('اقتراحات التكويد بعد قراءة الفاتورة','هذه اقتراحات فقط. لا يتم إنشاء عميل أو مورد أو صنف إلا بعد ضغط المستخدم على زر التكويد.',h('div',{className:'space-y-2'},...suggestionCards)):null;
+  const suggestionsPanel=suggestionCards.length?panel('اقتراحات التكويد بعد قراءة الفاتورة','تم اكتشاف '+suggestionCards.length+' سجل غير موجود في دليل البيانات. افتح شاشة التكويد لمراجعة الأكواد وحفظها؛ لن يتم إنشاء أي سجل تلقائيًا.',h('div',{className:'flex flex-wrap items-center gap-2'},button('فتح شاشة مراجعة التكويد ('+suggestionCards.length+')',()=>setInvoiceCodingModalOpen(true),'primary'),h('span',{className:'text-xs text-slate-500'},'بعد الحفظ سيتم اختيار الطرف والصنف تلقائيًا في الفاتورة.'))):null;
+  const invoiceCodingModal=invoiceCodingModalOpen&&suggestionCards.length?h('div',{className:'fixed inset-0 z-[220] flex items-center justify-center bg-slate-950/75 p-2 sm:p-4',onClick:()=>setInvoiceCodingModalOpen(false)},
+   h('section',{className:'w-full max-w-4xl max-h-[92vh] overflow-auto rounded-2xl bg-white shadow-2xl',onClick:event=>event.stopPropagation()},
+    h('header',{className:'sticky top-0 z-10 flex items-center justify-between gap-3 rounded-t-2xl bg-slate-900 p-3 sm:p-4 text-white'},
+     h('div',{className:'min-w-0'},h('h3',{className:'font-extrabold text-base'},'مراجعة وتكويد البيانات غير المسجلة'),h('p',{className:'mt-1 text-xs text-slate-200'},'عدد السجلات التي تحتاج إلى تكويد: '+suggestionCards.length)),
+     button('إغلاق',()=>setInvoiceCodingModalOpen(false),'muted')
+    ),
+    h('div',{className:'space-y-2 p-3 sm:p-4'},
+     h('p',{className:'text-sm text-slate-700'},'راجع كل طرف أو صنف. عند الضغط على «تكويد» ستفتح شاشة البيانات الأساسية لإكمال الكود والاسم وبياناته ثم حفظه. لن يُنشأ أي سجل قبل الحفظ، وبعد الحفظ سيتم اختياره وربطه بالفاتورة الحالية.'),
+     ...suggestionCards
+    ),
+    h('footer',{className:'sticky bottom-0 flex justify-between gap-2 border-t bg-white p-3'},
+     h('span',{className:'self-center text-xs text-slate-500'},'يمكن إغلاق النافذة والعودة إليها من اقتراحات التكويد في الفاتورة.'),
+     button('العودة إلى الفاتورة',()=>setInvoiceCodingModalOpen(false),'muted')
+    )
+   )
+  ):null;
   const previewRows=[];
   const previewCenterOptions=[{value:'',label:'بدون مركز تكلفة (اختياري)'}].concat(activeCenters.map(x=>({value:x.code,label:x.code+' — '+x.name})));
   invoice.lines.forEach(function(line,index){
@@ -3374,7 +3394,7 @@ const renderJournal = function() {
    return h('tr',{key:x.id,className:'border-t'},h('td',{className:'p-2'},x.number||x.id),h('td',{className:'p-2'},x.partyName),h('td',{className:'p-2'},x.date),h('td',{className:'p-2'},status(x.status)),h('td',{className:'p-2 text-xs text-rose-700 min-w-[180px]'},reason||(x.status==='draft'?'مسودة لم تُرسل للمراجعة بعد':'لا يوجد سبب محفوظ؛ افتح الفاتورة وراجع بياناتها')),h('td',{className:'p-2'},h('div',{className:'flex flex-wrap gap-1'},button('تعديل واستكمال',function(){editDoc(x);},'muted',!canFinance("invoices","edit")),button('حذف',function(){void deleteInvoiceRecord(x);},'danger',!canFinance("invoices","delete")))));
   });
   const correctionPanel = panel('فواتير تحتاج تصحيح','هذه الفواتير لم تدخل قائمة الاعتماد بعد، أو أعادها المراجع للتصحيح. راجع السبب واستكملها ثم أرسلها للمراجعة.',table(['الفاتورة','الطرف','التاريخ','الحالة','سبب عدم ظهورها في المراجعة','إجراء'],correctionRows));
-  return h('div',{className:'space-y-4'},invoiceDecisionDoc?decisionPanel:null,invoiceHead,otherTaxesPanel,suggestionsPanel,invoiceLines,journalPreview,totalsBox,delegationPanel,correctionPanel);
+  return h('div',{className:'space-y-4'},invoiceDecisionDoc?decisionPanel:null,invoiceHead,otherTaxesPanel,suggestionsPanel,invoiceCodingModal,invoiceLines,journalPreview,totalsBox,delegationPanel,correctionPanel);
  };
  const renderMaster=kind=>{
   const currentFormCodeSuggestion=getCodeSuggestion(masterForm.kind,masterForm);
@@ -6318,5 +6338,5 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   h('p',{className:'text-xs text-slate-400'},'الأرصدة القديمة في متابعة المشروعات والعهد لا تُنقل تلقائيًا إلى الحسابات. يلزم إعداد واعتماد الأرصدة الافتتاحية.'))
 }
 window.PEST_FINANCE_MODULE=FinanceModule;
- window.PEST_FINANCE_MODULE_VERSION="20261201-attachment-manager-save-v1";
+ window.PEST_FINANCE_MODULE_VERSION="20261201-invoice-coding-review-modal-v1";
 })();
