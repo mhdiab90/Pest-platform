@@ -486,7 +486,7 @@ function applyInvoiceJournalOverride(inv,key,line){
  if(row.costCenterId!==undefined)next.costCenterId=txt(row.costCenterId||"",80);
  return next;
 }
-function invoiceReviewErrors(inv,taxCodes,chart,items){
+function invoiceReviewErrors(inv,taxCodes,chart,items,warehouses={}){
  const errors=[],lines=Array.isArray(inv.lines)?inv.lines:[],rawDate=String(inv.date||"");
  if(!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)||!Number.isFinite(Date.parse(rawDate+"T00:00:00Z")))errors.push("تاريخ الفاتورة مطلوب أو غير صحيح.");
  if(!txt(inv.number,120))errors.push("رقم الفاتورة مطلوب.");
@@ -497,7 +497,11 @@ function invoiceReviewErrors(inv,taxCodes,chart,items){
   if(!txt(line.description,250))errors.push("وصف البند "+(index+1)+" مطلوب.");
   if(!(Number(line.quantity)>0))errors.push("الكمية غير صحيحة في البند "+(index+1)+".");
   if(!["stock","service"].includes(line.kind))errors.push("حدد طبيعة البند "+(index+1)+".");
-  else if(line.kind==="stock"){if(!line.itemCode||!items[line.itemCode]||items[line.itemCode].active===false)errors.push("حدد صنفًا مخزنيًا نشطًا للبند "+(index+1)+".");}
+  else if(line.kind==="stock"){
+   if(!line.itemCode||!items[line.itemCode]||items[line.itemCode].active===false)errors.push("حدد صنفًا مخزنيًا نشطًا للبند "+(index+1)+".");
+   const warehouseCode=id(line.warehouseCode||"default"),warehouse=warehouseCode==="default"?{active:true}:warehouses[warehouseCode];
+   if(!warehouse||warehouse.active===false)errors.push("كود المخزن "+warehouseCode+" غير موجود أو غير نشط في دليل المخازن للبند "+(index+1)+".");
+  }
   else{const expected=inv.invoiceType==="purchase"?"expense":"revenue",override=invoiceJournalOverrideRow(inv,"invoiceLine:"+index),code=String(override&&override.accountCode|| (inv.invoiceType==="purchase"?(line.accountCode||""):(line.incomeAccountCode||""))),account=chart[code];if(!account||account.isGroup||account.active===false||account.type!==expected)errors.push("حدد حساب "+(expected==="expense"?"مصروف":"إيراد")+" صحيحًا للبند "+(index+1)+".");}
  });
  const rate=Number(inv.taxRate||0),expectedTaxType=inv.invoiceType==="purchase"?"vat_input":"vat_output";
@@ -567,6 +571,19 @@ export async function handleFinancialRequest(ctx){
   if(!adminPatchRootAt)throw new Error("خدمة التراجع عن تحديث المهمة غير متاحة.");
   const updates={};(keys||[]).forEach(key=>{updates[key]=null;});
   if(Object.keys(updates).length)await adminPatchRootAt(path,updates);
+ };
+ const resolveInvoiceFingerprintDuplicate=async(fingerprint,currentDocumentId="")=>{
+  const key=String(fingerprint||"").trim();
+  if(!key)return {documentId:"",stale:false};
+  const record=await adminRead("documentFingerprints/"+id(key));
+  if(!record)return {documentId:"",stale:false};
+  const linkedId=id(record.documentId||"");
+  if(!linkedId)return {documentId:"",stale:true};
+  if(linkedId===String(currentDocumentId||""))return {documentId:"",stale:false};
+  const linked=await adminRead("documents/"+linkedId),status=String(linked&&linked.status||"").toLowerCase();
+  const terminal=["cancelled","canceled","deleted","rejected"];
+  const active=Boolean(linked&&linked.type==="invoice"&&!terminal.includes(status)&&(!linked.fingerprint||String(linked.fingerprint)===key));
+  return active?{documentId:linkedId,stale:false}:{documentId:"",stale:true};
  };
  const buildFinancialReviewNotifications=async(documentId,title,description,createdAt)=>{
   const users=adminReadRoot?(await adminReadRoot("users"))||{}:{},updates={},pushNotifications=[];
@@ -783,6 +800,10 @@ export async function handleFinancialRequest(ctx){
     if(Object.keys(updates).length)await adminPatch(updates);
    }
    if(profile.role==="admin"){
+    const defaultWarehouse=(await adminRead("warehouses/default"))||null;
+    if(!defaultWarehouse||defaultWarehouse.active===false){
+     await adminPatch({"warehouses/default":{...(defaultWarehouse||{}),code:"default",name:txt(defaultWarehouse&&defaultWarehouse.name||"المخزن الافتراضي",180),active:true,isSystem:true,createdAt:defaultWarehouse&&defaultWarehouse.createdAt||Date.now(),createdBy:defaultWarehouse&&defaultWarehouse.createdBy||claims.sub}});
+    }
     const balanceAdjustmentDefaults={roundingThreshold:1,partyThreshold:10,roundingDebitAccountCode:"7902",roundingCreditAccountCode:"4302",supplierDebitOffsetAccount:"7901",supplierCreditOffsetAccount:"4301",customerDebitOffsetAccount:"7901",customerCreditOffsetAccount:"4301"};
     if(!(await adminRead("settings/accountReviewSmallBalances")))await adminPatch({"settings/accountReviewSmallBalances":{...balanceAdjustmentDefaults,createdAt:Date.now(),createdBy:claims.sub}});
     const currentTaxCodes=(await adminRead("taxCodes"))||{},taxUpdates={};
@@ -1466,6 +1487,8 @@ export async function handleFinancialRequest(ctx){
   const item=body.item||{},code=masterCodeId(item.code,kind),originalCode=body.originalCode?id(body.originalCode):code;
   item.code=code;
   const permissionArea=financeAreaForMaster(kind);
+  if(kind==="warehouses"&&originalCode==="default"&&code!=="default")throw new Error("لا يمكن تغيير كود المخزن الافتراضي؛ استخدم مخزنًا إضافيًا بدلًا منه.");
+  if(kind==="warehouses"&&code==="default"){item.active=true;item.isSystem=true;}
   let previous=body.originalCode?await adminRead(kind+"/"+originalCode):null;
   if(body.originalCode&&!previous&&kind==="parties"&&adminReadRoot){
    previous=await adminReadRoot("clients/"+originalCode)||await adminReadRoot("vendors/"+originalCode);
@@ -1605,6 +1628,7 @@ export async function handleFinancialRequest(ctx){
   const kind=txt(body.kind,32),allowed=["chartOfAccounts","costCenters","items","itemGroups","warehouses","bankAccounts","taxCodes","parties","financingParties","securityDepositParties","employeeAdvances","employeeCustodies"];
   if(!allowed.includes(kind))throw new Error("Unsupported master data type.");
   const code=id(body.code);
+  if(kind==="warehouses"&&code==="default")throw new Error("لا يمكن حذف المخزن الافتراضي؛ استخدم مخزنًا إضافيًا بدلًا منه.");
   let existing=await adminRead(kind+"/"+code);
   let crmCustomer=null,crmVendor=null;
   if(kind==="parties"&&adminReadRoot){
@@ -1784,8 +1808,9 @@ export async function handleFinancialRequest(ctx){
      if(duplicateEvent)throw new Error("هذا المستند أو الحدث مسجل بالفعل في المشروع برقم "+String(duplicateEvent[1].id||duplicateEvent[0])+". افتح الحدث السابق بدل إنشاء حدث جديد.");
      if(["supplier_invoice","customer_invoice"].includes(actionCode)&&partyCode){
       const invoiceType=partyType==="vendor"?"purchase":"sales",fingerprint=await sha([invoiceType,partyCode,referenceKey,dateValue,amount.toFixed(2)].join("|").toLowerCase());
-      const registered=await adminRead("documentFingerprints/"+fingerprint);
-      if(registered&&registered.documentId)throw new Error("الفاتورة مسجلة بالفعل في النظام المالي بالمستند "+String(registered.documentId)+". اربط الحدث بالفاتورة المسجلة بدل تكرارها.");
+      const registered=await resolveInvoiceFingerprintDuplicate(fingerprint);
+      if(registered.documentId)throw new Error("الفاتورة مسجلة بالفعل في النظام المالي بالمستند "+registered.documentId+". اربط الحدث بالفاتورة المسجلة بدل تكرارها.");
+      if(registered.stale)await adminPatch({["documentFingerprints/"+fingerprint]:null});
      }
     }
    }
@@ -2983,7 +3008,7 @@ export async function handleFinancialRequest(ctx){
    if(!assignment||assignment.assigneeUid!==claims.sub||assignment.status!=="open")throw new Error("المهمة غير موجودة أو تم إغلاقها بالفعل.");
    const invoice=await adminRead("documents/"+id(assignment.invoiceId));
    if(!invoice||invoice.status!=="assigned"||invoice.assignedTo!==claims.sub||invoice.assignmentId!==assignmentId)throw new Error("الفاتورة لم تعد في عهدة هذا المستخدم.");
-   const chart=(await adminRead("chartOfAccounts"))||{},items=(await adminRead("items"))||{},groups=(await adminRead("itemGroups"))||{},taxCodes=(await adminRead("taxCodes"))||{};
+   const chart=(await adminRead("chartOfAccounts"))||{},items=(await adminRead("items"))||{},groups=(await adminRead("itemGroups"))||{},taxCodes=(await adminRead("taxCodes"))||{},warehouses=(await adminRead("warehouses"))||{};
    const editable=body.invoice&&typeof body.invoice==="object"&&!Array.isArray(body.invoice)?body.invoice:{};
    const savedInvoice={...invoice};
    for(const key of ["invoiceType","date","number","partyId","partyName","partyTaxNumber","currency","taxCode","taxType","projectCode"])if(Object.prototype.hasOwnProperty.call(editable,key))savedInvoice[key]=txt(editable[key]||"",key==="partyName"?180:key==="partyTaxNumber"?32:key==="number"?120:key==="date"?10:key==="currency"?3:120);
@@ -3006,7 +3031,7 @@ export async function handleFinancialRequest(ctx){
    let totals=savedInvoice.totals||{net:0,tax:0,total:Number(savedInvoice.total||0)};
    try{totals=invoiceTotals(savedInvoice);savedInvoice.totals=totals;savedInvoice.netTotal=totals.net;savedInvoice.total=totals.total;}
    catch(error){savedInvoice.errors=(savedInvoice.errors||[]).concat([String(error.message||error)]);}
-   const reviewErrors=invoiceReviewErrors(savedInvoice,taxCodes,chart,items);
+   const reviewErrors=invoiceReviewErrors(savedInvoice,taxCodes,chart,items,warehouses);
    savedInvoice.errors=reviewErrors;savedInvoice.updatedAt=nowCompleted;savedInvoice.assignedTo=null;
    const financialUpdates={},taskUpdates={},notificationUpdates={};
    if(assignment.taskId){taskUpdates[claims.sub+"/"+assignment.taskId+"/status"]="completed";taskUpdates[claims.sub+"/"+assignment.taskId+"/completedAt"]=nowCompleted;}
@@ -3023,8 +3048,9 @@ export async function handleFinancialRequest(ctx){
     pushNotifications.push({recipientUid:ownerUid,eventType:"financialAssignmentReturned",eventId:invoice.id,content:{title:"عاد المستند لاستكماله",body:"الفاتورة "+(savedInvoice.number||invoice.id)+" عادت إليك."}});
    }else{
     const fingerprint=savedInvoice.partyId&&savedInvoice.number&&savedInvoice.date?await sha([savedInvoice.invoiceType,savedInvoice.partyId,savedInvoice.number,savedInvoice.date,Number(totals.total||0).toFixed(2)].join("|").toLowerCase()):"";
-    const duplicate=fingerprint?await adminRead("documentFingerprints/"+fingerprint):null;
-    savedInvoice.fingerprint=fingerprint;savedInvoice.duplicateOf=duplicate&&duplicate.documentId!==invoice.id?duplicate.documentId:"";
+    const duplicateMatch=fingerprint?await resolveInvoiceFingerprintDuplicate(fingerprint,invoice.id):{documentId:"",stale:false};
+    savedInvoice.fingerprint=fingerprint;savedInvoice.duplicateOf=duplicateMatch.documentId;
+    if(duplicateMatch.stale&&fingerprint)financialUpdates["documentFingerprints/"+fingerprint]=null;
     savedInvoice.warnings=savedInvoice.duplicateOf?["مستند مشابه مسجل سابقًا: "+savedInvoice.duplicateOf]:[];
     savedInvoice.status=savedInvoice.duplicateOf?"duplicate_review":"pending_review";
     savedInvoice.submittedForReviewAt=nowCompleted;savedInvoice.submittedForReviewBy=claims.sub;
@@ -3197,23 +3223,28 @@ if(action==="forwardInvoiceAssignment"){
     else if(!party)errors.push("المورد أو العميل غير مسجل في البيانات الأساسية بالنوع الصحيح.");
     else{inv.partyName=txt(party.name||party.companyName||party.legalName||party.supplierName||party.vendorName||party.customerName||party.clientName||inv.partyName,180);inv.partyTaxNumber=party.taxNumber||party.taxRegistrationNumber||party.registrationNumber||party.registrationNo||party.vatNumber||party.taxId||inv.partyTaxNumber||"";}
    }
-   const invoiceChart=(await adminRead("chartOfAccounts"))||{},invoiceItems=(await adminRead("items"))||{},invoiceCenters=(await adminRead("costCenters"))||{};
+   const invoiceChart=(await adminRead("chartOfAccounts"))||{},invoiceItems=(await adminRead("items"))||{},invoiceCenters=(await adminRead("costCenters"))||{},invoiceWarehouses=(await adminRead("warehouses"))||{};
    try{errors.push(...invoiceJournalOverrideErrors(inv,invoiceChart,invoiceCenters));}catch(error){errors.push(String(error.message||error));}
    inv.lines.forEach((line,index)=>{
     if(!txt(line.description,250))errors.push("وصف البند "+(index+1)+" مطلوب");
     if(!(Number(line.quantity)>0))errors.push("الكمية غير صحيحة في البند "+(index+1));
     if(!["stock","service"].includes(line.kind))errors.push("حدد طبيعة البند "+(index+1)+" هل هو مخزني أم مصروف/خدمة");
-    if(line.kind==="stock"&&(!line.itemCode||!invoiceItems[line.itemCode]||invoiceItems[line.itemCode].active===false))errors.push("حدد الصنف المخزني الصحيح في البند "+(index+1));
+    if(line.kind==="stock"){
+     if(!line.itemCode||!invoiceItems[line.itemCode]||invoiceItems[line.itemCode].active===false)errors.push("حدد الصنف المخزني الصحيح في البند "+(index+1));
+     line.warehouseCode=id(line.warehouseCode||"default");
+     const warehouse=line.warehouseCode==="default"?{active:true}:invoiceWarehouses[line.warehouseCode];
+     if(!warehouse||warehouse.active===false)errors.push("كود المخزن "+line.warehouseCode+" غير موجود أو غير نشط في دليل المخازن في البند "+(index+1));
+    }
     if(line.kind==="service"){const expected=inv.invoiceType==="purchase"?"expense":"revenue",override=invoiceJournalOverrideRow(inv,"invoiceLine:"+index),code=txt(override&&override.accountCode||(inv.invoiceType==="purchase"?(line.accountCode||""):(line.incomeAccountCode||"")),32),account=invoiceChart[code];if(!account||account.isGroup||account.active===false||account.type!==expected)errors.push("حدد حساب "+(expected==="expense"?"مصروف صحيح":"إيراد صحيح")+" للبند "+(index+1));}
    });
    let totals={net:0,tax:0,total:0};try{totals=invoiceTotals(inv);}catch(error){errors.push(String(error.message||error));}
    const fingerprint=inv.partyId&&inv.number&&inv.date&&/^\d{4}-\d{2}-\d{2}$/.test(inv.date)?await sha([inv.invoiceType,inv.partyId,inv.number,inv.date,Number(totals.total||0).toFixed(2)].join("|").toLowerCase()):"";
-   const duplicate=fingerprint?await adminRead("documentFingerprints/"+fingerprint):null;
+   const duplicateMatch=fingerprint?await resolveInvoiceFingerprintDuplicate(fingerprint,inv.id):{documentId:"",stale:false};
    inv.totals=totals;inv.netTotal=totals.net;inv.total=totals.total;inv.errors=[...new Set(errors)];inv.fingerprint=fingerprint;
-   inv.duplicateOf=duplicate&&duplicate.documentId!==inv.id?duplicate.documentId:"";
+   inv.duplicateOf=duplicateMatch.documentId;
    inv.warnings=inv.duplicateOf?["مستند مشابه مسجل سابقًا: "+inv.duplicateOf]:[];
    inv.status=inv.duplicateOf?"duplicate_review":"pending_review";
-   const updates={};updates["documents/"+inv.id]=inv;updates["reviewQueue/"+inv.id]=reviewRecord(inv);
+   const updates={};if(duplicateMatch.stale&&fingerprint)updates["documentFingerprints/"+fingerprint]=null;updates["documents/"+inv.id]=inv;updates["reviewQueue/"+inv.id]=reviewRecord(inv);
    updates["audit/"+uid("AUD")]={action:"submit_invoice",documentId:inv.id,status:inv.status,errors:inv.errors,uid:claims.sub,createdAt:now};
    const originalSender=previous&&(previous.assignmentSenderUid||previous.createdBy)||claims.sub;
    if(previous&&previous.assignmentId){
@@ -3505,17 +3536,17 @@ if(action==="submitCash"){
    for(const key of allowed)if(Object.prototype.hasOwnProperty.call(editable,key)){if(["taxRate","taxAmount","discount"].includes(key))next[key]=editable[key]===""?"":num(editable[key]||0);else next[key]=txt(editable[key]||"",key==="partyName"?180:key==="partyTaxNumber"?32:key==="number"?120:key==="date"?10:key==="currency"?3:120);}
    if(!["purchase","sales"].includes(next.invoiceType))throw new Error("نوع الفاتورة غير صحيح.");
    if(Array.isArray(body.lines))next.lines=body.lines.slice(0,100).map((line,index)=>{if(!line||typeof line!=="object"||Array.isArray(line))throw new Error("بيانات البند "+(index+1)+" غير صحيحة.");const row={...(previous.lines&&previous.lines[index]||{}),...line};row.description=txt(row.description||"",250);row.kind=txt(row.kind||"",16);for(const key of ["quantity","unitPrice","discount"])if(row[key]!==undefined&&row[key]!==""&&row[key]!==null)row[key]=num(row[key]);for(const key of ["itemCode","groupCode","warehouseCode","accountCode","incomeAccountCode","costCenterId","unit","itemType"])if(row[key]!==undefined)row[key]=txt(row[key]||"",120);return row;});
-   const taxCodes=(await adminRead("taxCodes"))||{},chart=(await adminRead("chartOfAccounts"))||{},items=(await adminRead("items"))||{};
+   const taxCodes=(await adminRead("taxCodes"))||{},chart=(await adminRead("chartOfAccounts"))||{},items=(await adminRead("items"))||{},warehouses=(await adminRead("warehouses"))||{};
    const standardVatCode=next.invoiceType==="purchase"?"VAT-IN-14":"VAT-OUT-14",standardVatType=next.invoiceType==="purchase"?"vat_input":"vat_output",standardVat=taxCodes[standardVatCode];
    next.taxCode=standardVatCode;next.taxType=standardVatType;next.taxRate=14;
    if(Object.prototype.hasOwnProperty.call(editable,"otherTaxes"))next.otherTaxes=normalizeInvoiceOtherTaxes(editable.otherTaxes);
    let totals={net:0,tax:0,total:0};try{totals=invoiceTotals(next);next.totals=totals;next.netTotal=totals.net;next.total=totals.total;}catch(error){next.errors=[String(error.message||error)];}
-   next.errors=invoiceReviewErrors(next,taxCodes,chart,items);
+   next.errors=invoiceReviewErrors(next,taxCodes,chart,items,warehouses);
    const fingerprint=next.partyId&&next.number&&next.date?await sha([next.invoiceType,next.partyId,next.number,next.date,Number(totals.total||0).toFixed(2)].join("|").toLowerCase()):"";
-   const duplicate=fingerprint?await adminRead("documentFingerprints/"+fingerprint):null;
-   next.fingerprint=fingerprint;next.duplicateOf=duplicate&&duplicate.documentId!==docId?duplicate.documentId:"";next.warnings=next.duplicateOf?["مستند مشابه مسجل سابقًا: "+next.duplicateOf]:[];
+   const duplicateMatch=fingerprint?await resolveInvoiceFingerprintDuplicate(fingerprint,docId):{documentId:"",stale:false};
+   next.fingerprint=fingerprint;next.duplicateOf=duplicateMatch.documentId;next.warnings=next.duplicateOf?["مستند مشابه مسجل سابقًا: "+next.duplicateOf]:[];
    next.updatedAt=now;next.status=next.duplicateOf?"duplicate_review":"pending_review";
-   const updates={};updates["documents/"+docId]=next;updates["reviewQueue/"+docId]=reviewRecord(next);updates["audit/"+uid("AUD")]={action:"update_review_invoice",documentId:docId,uid:claims.sub,errors:next.errors,createdAt:now};
+   const updates={};if(duplicateMatch.stale&&fingerprint)updates["documentFingerprints/"+fingerprint]=null;updates["documents/"+docId]=next;updates["reviewQueue/"+docId]=reviewRecord(next);updates["audit/"+uid("AUD")]={action:"update_review_invoice",documentId:docId,uid:claims.sub,errors:next.errors,createdAt:now};
    await adminPatch(updates);return {success:true,id:docId,status:next.status,errors:next.errors,totals};
   }
   if(action==="review"){
@@ -3538,6 +3569,13 @@ if(action==="submitCash"){
     alreadyPosted["audit/"+uid("AUD")]={action:"reconcile_existing_posted_workflow",documentId:docId,journalId:postedJournal.id||sourceLock.journalId,uid:claims.sub,createdAt:now};
     await adminPatch(alreadyPosted);
     return {success:true,status:"posted",journalId:postedJournal.id||sourceLock.journalId,reconciled:true};
+   }
+  }
+  if(doc.type==="invoice"&&doc.status==="duplicate_review"&&doc.fingerprint){
+   const existingDuplicate=await resolveInvoiceFingerprintDuplicate(doc.fingerprint,docId);
+   if(!existingDuplicate.documentId){
+    doc.status="pending_review";doc.duplicateOf="";doc.warnings=[];
+    if(existingDuplicate.stale)await adminPatch({["documentFingerprints/"+doc.fingerprint]:null});
    }
   }
   if(!["pending_review","duplicate_review"].includes(doc.status))throw new Error("المستند ليس في قائمة المراجعة");
@@ -3809,15 +3847,16 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
    updates["bankFingerprints/"+doc.fingerprint+"/journalId"]=j.id;
   }
   else if(doc.type==="invoice"){
-    const inv=doc,items=(await adminRead("items"))||{},centers=(await adminRead("costCenters"))||{},chart=(await adminRead("chartOfAccounts"))||{},taxCodes=(await adminRead("taxCodes"))||{},purchase=inv.invoiceType==="purchase";
-    const validationErrors=invoiceReviewErrors(inv,taxCodes,chart,items);
+    const inv=doc,items=(await adminRead("items"))||{},centers=(await adminRead("costCenters"))||{},chart=(await adminRead("chartOfAccounts"))||{},taxCodes=(await adminRead("taxCodes"))||{},warehouses=(await adminRead("warehouses"))||{},purchase=inv.invoiceType==="purchase";
+    const validationErrors=invoiceReviewErrors(inv,taxCodes,chart,items,warehouses);
     try{validationErrors.push(...invoiceJournalOverrideErrors(inv,chart,centers));}catch(error){validationErrors.push(String(error.message||error));}
     if(validationErrors.length)throw new Error("لا يمكن اعتماد الفاتورة قبل استكمالها: "+[...new Set(validationErrors)].join("؛ "));
     const tot=invoiceTotals(inv),partyId=id(inv.partyId),lines=[];
    const projectCenter=inv.projectCode?Object.values(centers).find(function(center){return center&&(center.projectCode===inv.projectCode||center.code===inv.projectCode);}):null;
 
-   const lock=await adminRead("documentFingerprints/"+inv.fingerprint);
-   if(lock&&lock.documentId!==doc.id)throw new Error("الفاتورة مكررة ومربوطة بالمستند "+lock.documentId+"؛ ارفضها أو راجع المستند الأصلي قبل الترحيل.");
+   const fingerprintMatch=await resolveInvoiceFingerprintDuplicate(inv.fingerprint,doc.id);
+   if(fingerprintMatch.documentId)throw new Error("الفاتورة مكررة ومربوطة بالمستند "+fingerprintMatch.documentId+"؛ ارفضها أو راجع المستند الأصلي قبل الترحيل.");
+   if(fingerprintMatch.stale&&inv.fingerprint)updates["documentFingerprints/"+id(inv.fingerprint)]=null;
    const invoiceAmounts=invoiceLineAmounts(inv);
    for(let lineIndex=0;lineIndex<invoiceAmounts.length;lineIndex++){const amountRow=invoiceAmounts[lineIndex],l=amountRow.line,value=amountRow.amount;
     if(!["stock","service"].includes(l.kind))throw new Error("طبيعة بند الفاتورة غير صحيحة.");
