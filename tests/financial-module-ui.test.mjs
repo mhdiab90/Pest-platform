@@ -1202,5 +1202,22 @@ test("invoice coding uses in-screen quick-add and closes only after the final un
   assert.ok(source.includes("if(!ocrSuggestions.party&&!remainingItems.length)setInvoiceCodingModalOpen(false)"));
   assert.ok(source.includes("partyId:code,partyName:partyName(saved),partyTaxNumber:partyTaxNumber(saved)"));
   assert.ok(source.includes("itemCode:code"));
-  assert.ok(source.includes('window.PEST_FINANCE_MODULE_VERSION="20261201-finance-module-loader-fallback-v2"'));
+  assert.ok(source.includes('window.PEST_FINANCE_MODULE_VERSION="20261201-invoice-journal-edit-v3"'));
+});
+
+
+test("invoice accounting proposal allows editing account, description and cost center and persists them for approval", () => {
+  assert.match(source,/const invoiceJournalOverride=\(key,fieldName,fallback\)=>/);
+  assert.match(source,/const updateInvoiceJournalOverride=\(key,fieldName,value\)=>/);
+  assert.match(source,/journalLineOverrides:Object\.assign\(\{\},invoice\.journalLineOverrides\|\|\{\}\)/);
+  assert.match(source,/journalLineOverrides:Object\.assign\(\{\},doc\.journalLineOverrides\|\|\{\}\)/);
+  assert.match(source,/const lineKey='invoiceLine:'\+index/);
+  assert.match(source,/const key='primaryVat'/);
+  assert.match(source,/const partyKey='party'/);
+  assert.match(source,/يمكنك تعديل الحساب والبيان ومركز التكلفة لكل سطر ظاهر في القيد/);
+  assert.match(source,/حساب ثابت مرتبط بحركة المخزون/);
+  assert.match(source,/حساب ضريبة القيمة المضافة \(ثابت\)/);
+  assert.match(apiSource,/invoiceJournalOverrideErrors\(inv,chart,centers\)/);
+  assert.match(apiSource,/applyInvoiceJournalOverride\(inv,"invoiceLine:"\+lineIndex,generated\)/);
+  assert.match(apiSource,/applyInvoiceJournalOverride\(inv,"party"/);
 });
