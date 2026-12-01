@@ -728,12 +728,24 @@ test("review queue shows journal amount and decision-supporting information", ()
   assert.match(source, /'تنبيهات: '\+warnings\.length/);
 });
 
-test("review, approval and comprehensive account review share one workspace", () => {
-  assert.match(source, /مركز المراجعة والفحص والاعتماد/);
-  assert.match(source, /renderAccountReview\(\)/);
-  assert.doesNotMatch(source, /\['accountReview','مراجعة شاملة','Comprehensive Review'\]/);
-  assert.match(source, /\['review','المراجعة والفحص والاعتماد','Review, Audit & Approval'\]/);
-  assert.match(source, /panel\('قواعد الفحص المطبقة'/);
+test("review approval and smart closing tools use separate workspaces", () => {
+  assert.match(source, /const renderReview=\(\)=>panel\('مركز المراجعة والاعتماد'/);
+  assert.match(source, /const renderSmartClosingReview=\(\)=>panel\('الإقفال والمراجعة الذكية'/);
+  assert.match(source, /\['review','المراجعة والاعتماد','Review & Approval'\]/);
+  assert.match(source, /\['smartClosingReview','الإقفال والمراجعة الذكية','Smart Closing & Review'\]/);
+  const reviewStart = source.indexOf("const renderReview=()=>");
+  const reviewEnd = source.indexOf("const renderCash=", reviewStart);
+  const approvalScreen = source.slice(reviewStart, reviewEnd);
+  assert.doesNotMatch(approvalScreen, /renderAccountReview\(\)|renderIntegrityAuditPanel\(\)|runUnifiedReview|قواعد الفحص المطبقة/);
+  const smartStart = source.indexOf("const renderSmartClosingReview=()=>");
+  const smartEnd = source.indexOf("const renderQuickAdd = function()", smartStart);
+  const smartScreen = source.slice(smartStart, smartEnd);
+  assert.match(smartScreen, /renderIntegrityAuditPanel\(\)/);
+  assert.match(smartScreen, /renderAccountReview\(\)/);
+  assert.match(source, /if\(tab==='smartClosingReview'\)content=renderSmartClosingReview\(\)/);
+  for (const heading of ["تحليل الحسابات والأطراف ومطابقة الأرصدة","فروق التقريب في الحسابات المؤهلة","الأرصدة الصغيرة للموردين والعملاء","فاحص المراجع الذكي","قائمة الحسابات وحالة الإقفال"]) {
+    assert.equal(source.split(heading).length - 1, 1, "section should appear only once: " + heading);
+  }
 });
 
 test("audit findings present current state, recommendations and user-controlled decisions", () => {
