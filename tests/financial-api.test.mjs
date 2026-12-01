@@ -3119,4 +3119,13 @@ test("invoice approval validates the actual warehouse and stale deleted-invoice 
   assert.deepEqual(retry.warnings,[]);
   assert.equal(retry.id===first.id,false);
   assert.equal(read("documentFingerprints/"+firstDocument.fingerprint),null,"the stale fingerprint is cleared when the retry is submitted");
+
+  // Simulate an invoice that was already marked duplicate by the older implementation.
+  write("documents/"+retry.id+"/status","duplicate_review");
+  write("documents/"+retry.id+"/duplicateOf",first.id);
+  write("documents/"+retry.id+"/warnings",["مستند مشابه مسجل سابقًا: "+first.id]);
+  write("documentFingerprints/"+firstDocument.fingerprint,{documentId:first.id,createdAt:Date.now()});
+  const approvedRetry=await invoke("POST","",{action:"review",id:retry.id,decision:"approve",reason:"old duplicate marker points to cancelled invoice"});
+  assert.equal(approvedRetry.status,"posted","approval rechecks an old duplicate_review marker and permits the invoice when its linked record is cancelled");
+  assert.equal(read("documents/"+retry.id+"/status"),"posted");
 });
