@@ -296,7 +296,7 @@ test("financial workflow: bootstrap, double-entry review, invoice stock costing 
     action:"submitInvoice",type:"purchase",date:"2026-11-18",number:"PUR-OTHER-TAX-01",
     partyId:"VENDOR-TAX-01",partyName:"Other Tax Supplier",currency:"EGP",taxCode:"",taxRate:4,taxAmount:"",
     otherTaxes:[{description:"Stamp tax",rate:1,amount:"",accountCode:"6200"}],
-    lines:[{description:"Maintenance service",kind:"service",accountCode:"6100",quantity:1,unitPrice:100}]
+    lines:[{description:"Maintenance service",kind:"service",accountCode:"OCR-WRONG-CODE",quantity:1,unitPrice:100}]
   });
   assert.equal(additionalTax.status,"pending_review");
   assert.equal(additionalTax.totals.vat,14,"the fixed primary VAT is calculated at 14%");
