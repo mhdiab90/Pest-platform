@@ -1367,6 +1367,37 @@ test("posted manual journal edits create reviewed revisions and preserve the ori
   assert.equal(read("ledger/1110/2026-11/"+deleteDraft.id+"_2"),null);
 });
 
+test("legacy pending invoices persist their original duplicate link when approval detects a posted match", async () => {
+  await invoke("GET","?resource=bootstrap");
+  const vendorCode="VENDOR-LEGACY-DUPLICATE-APPROVAL";
+  write("vendors/"+vendorCode,{code:vendorCode,name:"Legacy Duplicate Supplier",partyType:"vendor"});
+  write("parties/"+vendorCode,{code:vendorCode,name:"Legacy Duplicate Supplier",partyType:"vendor"});
+  const candidate=await invoke("POST","",{
+    action:"submitInvoice",type:"purchase",date:"2026-11-29",number:"PUR-OLD-PENDING-DUP",
+    partyId:vendorCode,partyName:"Legacy Duplicate Supplier",currency:"EGP",
+    lines:[{description:"Duplicate service",kind:"service",accountCode:"6100",quantity:1,unitPrice:150}]
+  });
+  assert.equal(candidate.status,"pending_review");
+  const candidateDocument=read("documents/"+candidate.id),fingerprint=candidateDocument.fingerprint;
+  const originalId="INV-LEGACY-POSTED-DUPLICATE-SOURCE";
+  write("documents/"+originalId,{id:originalId,type:"invoice",invoiceType:"purchase",status:"posted",number:"PUR-ORIGINAL-001",date:"2026-11-29",partyId:vendorCode,partyName:"Legacy Duplicate Supplier",total:171,fingerprint});
+  write("documentFingerprints/"+fingerprint,{documentId:originalId,createdAt:Date.now()});
+
+  await assert.rejects(
+    invoke("POST","",{action:"review",id:candidate.id,decision:"approve",reason:"legacy duplicate check"}),
+    /الفاتورة مكررة ومربوطة بالمستند/
+  );
+  const persisted=read("documents/"+candidate.id);
+  assert.equal(persisted.status,"duplicate_review");
+  assert.equal(persisted.duplicateOf,originalId,"the original source ID is saved on the older pending invoice");
+  assert.ok(persisted.warnings.some(warning=>warning.includes(originalId)));
+  assert.equal(read("reviewQueue/"+candidate.id).status,"duplicate_review");
+  const reviewItems=await invoke("GET","?resource=review");
+  assert.equal(reviewItems.items[candidate.id].duplicateOf,originalId,"the review list receives the original invoice ID");
+  const originalLookup=await invoke("GET","?resource=document&id="+encodeURIComponent(originalId));
+  assert.equal(originalLookup.item.id,originalId,"the original invoice can be opened directly from the duplicate reference");
+});
+
 test("invoice drafts and review invoices are permanently deleted and their fingerprints are released", async () => {
   await invoke("GET","?resource=bootstrap");
   const draft=await invoke("POST","",{action:"saveInvoiceDraft",type:"purchase",date:"2026-11-19",number:"PUR-DELETE-01",partyId:"",lines:[{description:"Draft item",kind:"stock",itemCode:"",quantity:1,unitPrice:10}]});
