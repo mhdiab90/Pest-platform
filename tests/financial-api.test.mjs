@@ -1701,7 +1701,7 @@ test("unposting an invoice journal returns its invoice to review and removes sto
   assert.ok(Object.values(read("audit")||{}).some(item=>item&&item.action==="unpost_source_invoice_to_review"&&item.documentId===invoiceId&&item.snapshot));
 });
 
-test("a transferred invoice recipient can cancel the assigned invoice and close its task", async () => {
+test("a transferred invoice recipient can permanently delete the assigned invoice and close its task", async () => {
   await invoke("GET","?resource=bootstrap");
   const invoiceId="INV-ASSIGNED-CANCEL-01",recipientUid="FIN-CANCEL-RECIPIENT";
   write("users/"+recipientUid,{uid:recipientUid,status:"active",role:"user",fullName:"Invoice Recipient"});
@@ -1711,8 +1711,9 @@ test("a transferred invoice recipient can cancel the assigned invoice and close 
     profile:{uid:recipientUid,role:"user",status:"active",fullName:"Invoice Recipient"},
     claims:{sub:recipientUid}
   });
-  assert.equal(result.status,"cancelled");
-  assert.equal(read("documents/"+invoiceId+"/status"),"cancelled");
+  assert.equal(result.status,"deleted");
+  assert.equal(result.permanent,true);
+  assert.equal(read("documents/"+invoiceId),null,"the transferred invoice record is permanently deleted");
   assert.equal(read("assignments/"+recipientUid+"/"+assigned.assignmentId+"/status"),"cancelled");
   assert.equal(read("tasks/"+recipientUid+"/"+assigned.taskId+"/status"),"completed");
 
@@ -1720,8 +1721,8 @@ test("a transferred invoice recipient can cancel the assigned invoice and close 
   write("documents/"+senderInvoiceId,{id:senderInvoiceId,type:"invoice",invoiceType:"purchase",status:"draft",createdBy:claims.sub,createdByName:"Finance Test",number:"CANCEL-SENDER-01",date:"2026-11-19",partyId:"VENDOR-X",partyName:"Supplier",currency:"EGP",lines:[]});
   const senderAssignment=await invoke("POST","",{action:"assignInvoice",invoiceId:senderInvoiceId,assigneeUid:recipientUid,instruction:"Review invoice for sender cancellation"});
   const senderCancelled=await invoke("POST","",{action:"deleteInvoice",id:senderInvoiceId,reason:"Reset test data"});
-  assert.equal(senderCancelled.status,"cancelled","the original sender with invoice-delete permission can cancel an assigned invoice");
-  assert.equal(read("documents/"+senderInvoiceId+"/status"),"cancelled");
+  assert.equal(senderCancelled.status,"deleted","the original sender with invoice-delete permission can permanently delete an assigned invoice");
+  assert.equal(read("documents/"+senderInvoiceId),null);
   assert.equal(read("assignments/"+recipientUid+"/"+senderAssignment.assignmentId+"/status"),"cancelled");
   assert.equal(read("sentAssignments/"+claims.sub+"/"+senderAssignment.assignmentId+"/status"),"cancelled");
   assert.equal(read("tasks/"+recipientUid+"/"+senderAssignment.taskId+"/status"),"completed");
@@ -3125,10 +3126,10 @@ test("invoice approval validates the actual warehouse and stale deleted-invoice 
   const firstDocument=read("documents/"+first.id);
   assert.equal(first.status,"pending_review");
   await invoke("POST","",{action:"deleteInvoice",id:first.id,reason:"Remove incorrect first attempt"});
-  assert.equal(read("documents/"+first.id+"/status"),"cancelled");
+  assert.equal(read("documents/"+first.id),null,"the deleted first upload is removed from the documents collection");
   write("documentFingerprints/"+firstDocument.fingerprint,{documentId:first.id,createdAt:Date.now()});
   const retry=await invoke("POST","",staleInvoiceData);
-  assert.equal(retry.status,"pending_review","a fingerprint pointing to a cancelled invoice is not a live duplicate");
+  assert.equal(retry.status,"pending_review","a fingerprint pointing to a deleted invoice is not a live duplicate");
   assert.deepEqual(retry.warnings,[]);
   assert.equal(retry.id===first.id,false);
   assert.equal(read("documentFingerprints/"+firstDocument.fingerprint),null,"the stale fingerprint is cleared when the retry is submitted");
@@ -3139,6 +3140,6 @@ test("invoice approval validates the actual warehouse and stale deleted-invoice 
   write("documents/"+retry.id+"/warnings",["مستند مشابه مسجل سابقًا: "+first.id]);
   write("documentFingerprints/"+firstDocument.fingerprint,{documentId:first.id,createdAt:Date.now()});
   const approvedRetry=await invoke("POST","",{action:"review",id:retry.id,decision:"approve",reason:"old duplicate marker points to cancelled invoice"});
-  assert.equal(approvedRetry.status,"posted","approval rechecks an old duplicate_review marker and permits the invoice when its linked record is cancelled");
+  assert.equal(approvedRetry.status,"posted","approval rechecks an old duplicate_review marker and permits the invoice when its linked record has been deleted");
   assert.equal(read("documents/"+retry.id+"/status"),"posted");
 });
