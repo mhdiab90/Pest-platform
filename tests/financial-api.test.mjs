@@ -2988,6 +2988,7 @@ test("invoice accounting proposal edits persist and flow into approved purchase 
   await invoke("GET","?resource=bootstrap");
   await invoke("POST","",{action:"saveMaster",kind:"costCenters",item:{code:"CC-INV-PROP",name:"Invoice Proposal Cost Center",active:true}});
   write("chartOfAccounts/6501",{code:"6501",name:"Maintenance Expense Override",type:"expense",nature:"debit",active:true,isGroup:false});
+  write("chartOfAccounts/4201",{code:"4201",name:"Service Revenue Override",type:"revenue",nature:"credit",active:true,isGroup:false});
   write("vendors/VENDOR-PROPOSAL-01",{code:"VENDOR-PROPOSAL-01",name:"Proposal Supplier",partyType:"vendor"});
   write("clients/CUSTOMER-PROPOSAL-01",{code:"CUSTOMER-PROPOSAL-01",name:"Proposal Customer",partyType:"customer"});
 
@@ -3029,7 +3030,7 @@ test("invoice accounting proposal edits persist and flow into approved purchase 
     partyId:"CUSTOMER-PROPOSAL-01",partyName:"Proposal Customer",currency:"EGP",taxCode:"VAT-OUT-14",taxRate:14,
     lines:[{description:"Consulting service",kind:"service",incomeAccountCode:"4100",quantity:1,unitPrice:200}],
     journalLineOverrides:{
-      "invoiceLine:0":{accountCode:"4200",description:"Edited service revenue",costCenterId:"CC-INV-PROP"},
+      "invoiceLine:0":{accountCode:"4201",description:"Edited service revenue",costCenterId:"CC-INV-PROP"},
       primaryVat:{description:"Edited output VAT description"},
       party:{accountCode:"1210",description:"Edited customer control line",costCenterId:"CC-INV-PROP"}
     }
@@ -3042,7 +3043,7 @@ test("invoice accounting proposal edits persist and flow into approved purchase 
   const outputVat=salesJournal.lines.find(line=>line.description==="Edited output VAT description");
   const customer=salesJournal.lines.find(line=>line.description==="Edited customer control line");
   assert.ok(revenue);
-  assert.equal(revenue.accountCode,"4200");
+  assert.equal(revenue.accountCode,"4201");
   assert.equal(revenue.credit,200);
   assert.equal(revenue.costCenterId,"CC-INV-PROP");
   assert.ok(outputVat);
