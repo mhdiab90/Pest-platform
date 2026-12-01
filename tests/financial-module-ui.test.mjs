@@ -875,10 +875,14 @@ test("PDF editing libraries are loaded only when attachment annotation needs the
   assert.match(indexHtml, /await window\.PEST_LOAD_OPTIONAL_LIBRARY\('pdfLib'\)/);
 });
 
-test("financial statement attachment manager opens, expands and scrolls into view", () => {
-  assert.match(indexHtml, /onManageRecordAttachments=\{\(entityType,entityId,label,onDelete\)=>\{/);
+test("financial statement attachment manager opens in a modal over the current screen", () => {
+  assert.match(indexHtml, /onManageRecordAttachments=\{\(entityType,entityId,label,onDelete\)=>\{openRecordAttachmentManager\(entityType,entityId,label,onDelete\);\}\}/);
   assert.match(indexHtml, /expanded:true,loading:true,error:''/);
-  assert.match(indexHtml, /scrollIntoView\(\{behavior:'smooth',block:'center'\}\)/);
+  assert.match(indexHtml, /screenAttachmentModalOpen&&attachmentManagerContext/);
+  assert.match(indexHtml, /fixed inset-0 z-\[170\]/);
+  assert.match(indexHtml, /renderRecordAttachments\(attachmentManagerContext\.entityType,attachmentManagerContext\.entityId,'',attachmentManagerContext\.onDelete\)/);
+  const callback=indexHtml.slice(indexHtml.indexOf("onManageRecordAttachments="),indexHtml.indexOf(" externalPartyRequest=",indexHtml.indexOf("onManageRecordAttachments=")));
+  assert.doesNotMatch(callback, /scrollIntoView/);
   assert.match(indexHtml, /data-record-attachment-manager="true"/);
   assert.match(indexHtml, /لا تملك صلاحية عرض مرفقات هذا السجل/);
 });
@@ -1132,4 +1136,12 @@ test("daily and review journal amount inputs automatically fill the remaining op
   assert.ok(source.includes('const side=difference>0?"credit":"debit"'));
   assert.ok(source.includes("يمكنك تعديل القيمة يدويًا"));
   assert.ok(source.includes("20261201-journal-auto-balance-v1"));
+});
+
+
+test("record attachment controls launch a modal instead of inserting file sections into the current screen", () => {
+  assert.doesNotMatch(indexHtml, /tab!=='appLauncher'&&screenAttachmentContext&&renderRecordAttachments/);
+  assert.match(indexHtml, /renderRecordAttachmentLauncher\('project',p\.code/);
+  assert.match(indexHtml, /renderRecordAttachmentLauncher\('task',task\.id/);
+  assert.match(indexHtml, /إدارة المرفقات/);
 });

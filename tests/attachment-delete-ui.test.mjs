@@ -15,7 +15,10 @@ test("record attachments, chat files, and previews provide delete actions", () =
 
 test("screen-level attachment controls are available across application screens", () => {
   assert.match(app, /const mainScreenAttachmentModules=/);
-  assert.match(app, /screenAttachmentContext&&renderRecordAttachments\(screenAttachmentContext\.entityType,screenAttachmentContext\.entityId/);
+  assert.match(app, /screenAttachmentModalOpen&&attachmentManagerContext/);
+  assert.match(app, /renderRecordAttachments\(attachmentManagerContext\.entityType,attachmentManagerContext\.entityId,'',attachmentManagerContext\.onDelete\)/);
+  assert.match(app, /renderRecordAttachmentLauncher\(/);
+  assert.match(app, /fixed inset-0 z-\[170\]/);
   assert.match(app, /canAddRecordAttachment\(entityType,entityId\)/);
   assert.match(app, /layout='side',onDelete=null/);
   assert.match(app, /canEditRecordAttachment\(entityType,entityId\)/);
@@ -47,9 +50,9 @@ test("Google Drive status detects invalid refresh tokens and asks for reauthoriz
 test("financial attachment manager supports finance view grants and metadata-aware deletes", () => {
   assert.match(app, /function canViewRecordAttachment\(entityType,entityId\)/);
   assert.match(app, /financialScreenPermissionModule\(entityType,entityId\)/);
-  assert.match(app, /screenAttachmentContext\.onDelete/);
+  assert.match(app, /attachmentManagerContext\.onDelete/);
   assert.match(app, /onManageRecordAttachments=\{\(entityType,entityId,label,onDelete\)=>\{/);
-  assert.match(app, /setScreenAttachmentContext\(\{entityType,entityId,label,onDelete\}\)/);
+  assert.match(app, /openRecordAttachmentManager\(entityType,entityId,label,onDelete\)/);
   assert.match(app, /typeof onDelete==='function'\?await onDelete\(item\):await removeRecordAttachment\(entityType,entityId,item\)/);
   assert.doesNotMatch(app, /remove duplicate custody add control/);
 });
