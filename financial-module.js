@@ -437,7 +437,7 @@ function FinanceModule(props){
  const [documents,setDocuments]=React.useState([]),[journalRecords,setJournalRecords]=React.useState([]),[review,setReview]=React.useState([]),[periodJournals,setPeriodJournals]=React.useState([]),[balanceJournals,setBalanceJournals]=React.useState([]),[accountingStartMonth,setAccountingStartMonth]=React.useState('');
  const [legacyImportDocumentsLoading,setLegacyImportDocumentsLoading]=React.useState(false),[legacyImportDocumentsLoaded,setLegacyImportDocumentsLoaded]=React.useState(false);
  const legacyImportDocumentsRequestRef=React.useRef(0);
- const [journalModal,setJournalModal]=React.useState(null),[journalModalDraft,setJournalModalDraft]=React.useState(null);
+ const [journalModal,setJournalModal]=React.useState(null),[journalModalDraft,setJournalModalDraft]=React.useState(null),[journalModalAutoBalance,setJournalModalAutoBalance]=React.useState(null);
  const [clients,setClients]=React.useState([]),[vendors,setVendors]=React.useState([]),[projects,setProjects]=React.useState([]);
  const [period,setPeriod]=React.useState({from:today().slice(0,7),to:today().slice(0,7)}),[report,setReport]=React.useState('trial');
  const [assignmentItems,setAssignmentItems]=React.useState([]),[sentAssignmentItems,setSentAssignmentItems]=React.useState([]),[selectedAssignmentId,setSelectedAssignmentId]=React.useState(''),[assignmentLines,setAssignmentLines]=React.useState([]),[assignmentHeader,setAssignmentHeader]=React.useState({}),[assignmentBusy,setAssignmentBusy]=React.useState(false),[assignmentInstruction,setAssignmentInstruction]=React.useState('مراجعة تصنيف البنود وتحديد الأكواد المخزنية أو حسابات المصروفات'),[assignmentUserUid,setAssignmentUserUid]=React.useState(''),[forwardUserUid,setForwardUserUid]=React.useState(''),[forwardInstruction,setForwardInstruction]=React.useState('استكمال ومراجعة بيانات الفاتورة'),[selectedAssignmentSource,setSelectedAssignmentSource]=React.useState('received'),[assignmentEditInstruction,setAssignmentEditInstruction]=React.useState('');
@@ -446,7 +446,7 @@ function FinanceModule(props){
  const [invoiceDecisionDoc,setInvoiceDecisionDoc]=React.useState(null);
  const [quickAddType,setQuickAddType]=React.useState(''),[quickAddTarget,setQuickAddTarget]=React.useState(null),[quickAddParent,setQuickAddParent]=React.useState(null),[quickAddOriginalCode,setQuickAddOriginalCode]=React.useState(''),[quickAddForm,setQuickAddForm]=React.useState({code:'',name:'',active:true,type:'expense',nature:'debit',parentCode:'',isGroup:false,subledgerType:'',unit:'قطعة',groupCode:'',groupType:'other',itemType:'stock',version:'',warehouseCode:'default',projectCode:'',taxType:'vat_output',rate:'0',effectiveFrom:today(),partyType:'customer',phone:'',taxNumber:'',email:'',address:''});
  const [masterForm,setMasterForm]=React.useState({kind:'chartOfAccounts',code:'',name:'',type:'asset',nature:'debit',parentCode:'',isGroup:false,subledgerType:'',unit:'قطعة',groupCode:'',groupType:'other',itemType:'stock',version:'',projectCode:'',warehouseCode:'default',taxType:'vat',rate:'0',effectiveFrom:today()});
- const [journal,setJournal]=React.useState({id:'',date:today(),description:'',reference:'',checkNumber:'',invoiceNumber:'',documentNumber:'',currency:'EGP',lines:[{accountCode:'6100',description:'',debit:'',credit:'',costCenterId:'',partyType:'',partyId:''},{accountCode:'1110',description:'',debit:'',credit:'',costCenterId:'',partyType:'',partyId:''}]});
+ const [journal,setJournal]=React.useState({id:'',date:today(),description:'',reference:'',checkNumber:'',invoiceNumber:'',documentNumber:'',currency:'EGP',lines:[{accountCode:'6100',description:'',debit:'',credit:'',costCenterId:'',partyType:'',partyId:''},{accountCode:'1110',description:'',debit:'',credit:'',costCenterId:'',partyType:'',partyId:''}]}),[journalAutoBalance,setJournalAutoBalance]=React.useState(null);
  const [journalFiles,setJournalFiles]=React.useState([]);
  const [invoice,setInvoice]=React.useState({id:'',type:'purchase',date:today(),number:'',partyId:'',partyName:'',partyTaxNumber:'',currency:'EGP',taxCode:'VAT-IN-14',taxRate:'14',taxAmount:'',discount:'',projectCode:'',lines:[{description:'',kind:'stock',itemCode:'',quantity:'1',unit:'قطعة',unitPrice:'',discount:'',accountCode:'6100',incomeAccountCode:'4100',costCenterId:'',warehouseCode:'default'}]});
  const [invoiceTypeManuallySelected,setInvoiceTypeManuallySelected]=React.useState(false);
@@ -1602,7 +1602,35 @@ const posting=accounts.filter(a=>!a.isGroup&&a.active!==false);
 
  const normalizeMatch=v=>String(v||'').toLowerCase().replace(/[\s\-_.،,]+/g,'').trim();
 
- const updateJ=(i,k,v)=>setJournal(old=>Object.assign({},old,{lines:old.lines.map((line,j)=>{if(j!==i)return line;const next=Object.assign({},line,{[k]:v}),account=posting.find(item=>String(item.code)===String(next.accountCode)),type=analyticTypeForAccount(account,next);if(k==="description"&&type==="financingParty"){const match=matchFinancingPartyFromText([v,old.description,old.reference].join(" "));Object.assign(next,{partyType:"financingParty",partyId:match?String(match.code||match.id):""});}return next;})}));
+ const rebalanceJournalLines=(lines,index,key,value,managedCell)=>{
+  const nextLines=(Array.isArray(lines)?lines:[]).map(line=>Object.assign({},line));
+  if(!nextLines[index])return {lines:nextLines,autoCell:managedCell||null};
+  if(key!=="debit"&&key!=="credit"){nextLines[index][key]=value;return {lines:nextLines,autoCell:managedCell||null};}
+  nextLines[index][key]=value;
+  const editingManaged=Boolean(managedCell&&managedCell.index===index&&managedCell.side===key);
+  if(editingManaged)return {lines:nextLines,autoCell:null};
+  const previousAuto=managedCell&&nextLines[managedCell.index]?{index:managedCell.index,side:managedCell.side}:null;
+  if(previousAuto)nextLines[previousAuto.index][previousAuto.side]="";
+  const debit=nextLines.reduce((sum,line)=>sum+n(line.debit),0),credit=nextLines.reduce((sum,line)=>sum+n(line.credit),0);
+  const difference=Number((debit-credit).toFixed(2));
+  if(Math.abs(difference)<0.01)return {lines:nextLines,autoCell:null};
+  const side=difference>0?"credit":"debit",otherSide=side==="debit"?"credit":"debit",amount=Math.abs(difference).toFixed(2);
+  const canUse=indexToCheck=>indexToCheck!==index&&nextLines[indexToCheck]&&String(nextLines[indexToCheck][side]??"").trim()===""&&!(n(nextLines[indexToCheck][otherSide])>0);
+  let targetIndex=previousAuto&&previousAuto.side===side&&canUse(previousAuto.index)?previousAuto.index:-1;
+  if(targetIndex<0)targetIndex=nextLines.findIndex((line,lineIndex)=>canUse(lineIndex));
+  if(targetIndex<0)return {lines:nextLines,autoCell:null};
+  nextLines[targetIndex][side]=amount;
+  return {lines:nextLines,autoCell:{index:targetIndex,side}};
+ };
+ const updateJ=(i,k,v)=>{
+  if(k==="debit"||k==="credit"){
+   const balanced=rebalanceJournalLines(journal.lines,i,k,v,journalAutoBalance);
+   setJournal(old=>Object.assign({},old,{lines:balanced.lines}));
+   setJournalAutoBalance(balanced.autoCell);
+   return;
+  }
+  setJournal(old=>Object.assign({},old,{lines:old.lines.map((line,j)=>{if(j!==i)return line;const next=Object.assign({},line,{[k]:v}),account=posting.find(item=>String(item.code)===String(next.accountCode)),type=analyticTypeForAccount(account,next);if(k==="description"&&type==="financingParty"){const match=matchFinancingPartyFromText([v,old.description,old.reference].join(" "));Object.assign(next,{partyType:"financingParty",partyId:match?String(match.code||match.id):""});}return next;})}));
+ };
  const matchFinancingPartyFromText=value=>{
   const haystack=normalizeMatch(value);if(!haystack)return null;
   return registeredFinancingParties.find(item=>item&&item.active!==false&&normalizeMatch(partyName(item)).length>=3&&haystack.includes(normalizeMatch(partyName(item))))||null;
@@ -2252,10 +2280,19 @@ const analyticPartyLabel=type=>({customer:"العميل",vendor:"المورد",e
    }
    return Object.assign({},line,{partyType:analyticType,partyId:line.partyId||""});
   });
+  setJournalModalAutoBalance(null);
   setJournalModal(Object.assign({},doc));
   setJournalModalDraft({id:doc.id,sourceId:doc.sourceId||"",journalId:doc.journalId||"",type:doc.type||"journal",number:doc.number||doc.journalNumber||'',date:doc.date||today(),description:doc.description||"",reference:doc.reference||"",checkNumber:doc.checkNumber||"",invoiceNumber:doc.invoiceNumber||"",documentNumber:doc.documentNumber||"",currency:doc.currency||"EGP",sourceType:doc.sourceType||"manual",openingBalance:doc.openingBalance===true,inventoryMovementChange:doc.inventoryMovementChange||null,projectCode:doc.projectCode||"",reversalOf:doc.reversalOf||"",revisionOf:doc.revisionOf||"",revisionNotes:doc.revisionNotes||"",reviewReason:doc.reviewReason||doc.reason||"",errors:Array.isArray(doc.errors)?doc.errors.slice():[],warnings:Array.isArray(doc.warnings)?doc.warnings.slice():[],acknowledgeSourceWarnings:Boolean(doc.sourceWarningsAcknowledgedAt),pendingRevisionId:doc.pendingRevisionId||"",revisedByJournalId:doc.revisedByJournalId||"",reversalJournalId:doc.reversalJournalId||"",reversedByJournalId:doc.reversedByJournalId||"",status:doc.status||"posted",lines:normalizedLines});
  };
- const updateJournalModalLine=(index,key,value)=>setJournalModalDraft(old=>Object.assign({},old,{lines:(old.lines||[]).map((line,i)=>{if(i!==index)return line;const next=Object.assign({},line,{[key]:value}),account=posting.find(item=>String(item.code)===String(next.accountCode)),type=analyticTypeForAccount(account,next);if(key==="description"&&type==="financingParty"){const match=matchFinancingPartyFromText([value,old.description,old.reference].join(" "));Object.assign(next,{partyType:"financingParty",partyId:match?String(match.code||match.id):""});}return next;})}));
+ const updateJournalModalLine=(index,key,value)=>{
+  if((key==="debit"||key==="credit")&&journalModalDraft){
+   const balanced=rebalanceJournalLines(journalModalDraft.lines||[],index,key,value,journalModalAutoBalance);
+   setJournalModalDraft(old=>Object.assign({},old,{lines:balanced.lines}));
+   setJournalModalAutoBalance(balanced.autoCell);
+   return;
+  }
+  setJournalModalDraft(old=>Object.assign({},old,{lines:(old.lines||[]).map((line,i)=>{if(i!==index)return line;const next=Object.assign({},line,{[key]:value}),account=posting.find(item=>String(item.code)===String(next.accountCode)),type=analyticTypeForAccount(account,next);if(key==="description"&&type==="financingParty"){const match=matchFinancingPartyFromText([value,old.description,old.reference].join(" "));Object.assign(next,{partyType:"financingParty",partyId:match?String(match.code||match.id):""});}return next;})}));
+ };
  const updateJournalModalAccount=(index,accountCode)=>setJournalModalDraft(old=>Object.assign({},old,{lines:(old.lines||[]).map((line,i)=>{if(i!==index)return line;const currentAccount=posting.find(item=>String(item.code)===String(line.accountCode)),nextAccount=posting.find(item=>String(item.code)===String(accountCode)),currentType=analyticTypeForAccount(currentAccount,line),nextType=analyticTypeForAccount(nextAccount,{}),keepParty=Boolean(nextType&&currentType===nextType&&line.partyId),matched=nextType==="financingParty"?matchFinancingPartyFromText([line.description,old.description,old.reference].join(" ")):null;return Object.assign({},line,{accountCode,partyType:nextType,partyId:matched?String(matched.code||matched.id):keepParty?line.partyId:""});})}));
  const saveJournalModal=async()=>{
   if(!journalModalDraft)return;
@@ -2349,7 +2386,7 @@ const analyticPartyLabel=type=>({customer:"العميل",vendor:"المورد",e
     h("div",{className:"md:col-span-1"},selectWithAdd("مركز التكلفة",line.costCenterId||"",value=>editLine(index,"costCenterId",value),[{value:"",label:"بدون مركز تكلفة"}].concat(activeCenters.map(item=>({value:item.code,label:item.code+" — "+item.name}))),"costCenters",undefined,"review-journal-"+String(draft.id)+"-line-"+index+"-center")),
     h("div",{className:"md:col-span-2"},analyticType?analyticPickerWithAdd("الطرف التحليلي — "+analyticPartyLabel(analyticType),analyticType,line.partyId||"",value=>{editLine(index,"partyId",value);editLine(index,"partyType",analyticType);},analyticOptions,"review-journal-"+String(draft.id)+"-line-"+index+"-party",[line.description,draft.description,draft.reference].join(" ")):h("div",{className:"rounded-lg border border-dashed border-slate-300 bg-white p-2 text-xs text-slate-500"},"هذا الحساب لا يتطلب طرفًا تحليليًا")),
     h("div",{className:"md:col-span-1"},field("كود المشروع",line.projectCode||"",value=>editLine(index,"projectCode",value))),
-    h("div",{className:"md:col-span-1 flex items-end"},button("حذف السطر",()=>setJournalModalDraft(old=>Object.assign({},old,{lines:(old.lines||[]).filter((row,i)=>i!==index)})),"danger",!editable))
+    h("div",{className:"md:col-span-1 flex items-end"},button("حذف السطر",()=>{setJournalModalDraft(old=>Object.assign({},old,{lines:(old.lines||[]).filter((row,i)=>i!==index)}));setJournalModalAutoBalance(previous=>previous?(previous.index===index?null:previous.index>index?Object.assign({},previous,{index:previous.index-1}):previous):null);},"danger",!editable))
    );
   });
   const reviewHeaderSection=h("section",{className:"pest-journal-subsection"},
@@ -2364,7 +2401,7 @@ const analyticPartyLabel=type=>({customer:"العميل",vendor:"المورد",e
    )
   );
   const reviewLinesSection=h("section",{className:"pest-journal-subsection"},
-   h("div",{className:"pest-journal-subsection-heading"},h("div",null,h("h4",null,"سطور القيد المحاسبي"),h("p",null,"راجع الحساب والبيان والطرف التحليلي ومركز التكلفة وقيم المدين والدائن.")),button("إضافة سطر جديد",()=>setJournalModalDraft(old=>Object.assign({},old,{lines:(old.lines||[]).concat([{accountCode:"6100",description:"",debit:0,credit:0,costCenterId:draft.projectCode||"",projectCode:draft.projectCode||"",partyType:"",partyId:""}])})),"primary",!editable||lines.length>=(draft.sourceType==="legacyImport"?500:draft.openingBalance?2000:100))),
+   h("div",{className:"pest-journal-subsection-heading"},h("div",null,h("h4",null,"سطور القيد المحاسبي"),h("p",null,"راجع الحساب والبيان والطرف التحليلي ومركز التكلفة وقيم المدين والدائن. يُستكمل الفرق تلقائيًا في خانة فارغة، ويمكنك تعديل القيمة يدويًا.")),button("إضافة سطر جديد",()=>setJournalModalDraft(old=>Object.assign({},old,{lines:(old.lines||[]).concat([{accountCode:"6100",description:"",debit:0,credit:0,costCenterId:draft.projectCode||"",projectCode:draft.projectCode||"",partyType:"",partyId:""}])})),"primary",!editable||lines.length>=(draft.sourceType==="legacyImport"?500:draft.openingBalance?2000:100))),
    h("div",{className:"space-y-2"},lineCards.length?lineCards:h("p",{className:"text-sm text-rose-700"},"القيد لا يحتوي على سطور. أضف سطرين على الأقل.")),
    h("div",{className:"grid grid-cols-1 sm:grid-cols-3 gap-2 border-t bg-slate-50 p-3 text-sm rounded-lg"},
     h("b",null,"إجمالي المدين: "+fmt(debit)),h("b",null,"إجمالي الدائن: "+fmt(credit)),
@@ -2553,7 +2590,7 @@ const submitJournal=async()=>{
    const saveMessage=result.status==='pending_review'?'تم إرسال القيد إلى المراجعة':'تم حفظ القيد مع أخطاء: '+(result.errors||[]).join('، ');
    const attachmentMessage=attachmentResult.uploaded?' تم رفع '+attachmentResult.uploaded+' مرفق وربطها بالقيد بنجاح.':'';
    setNotice(saveMessage+attachmentMessage);
-   if(result.status==='pending_review')setJournal({id:'',date:today(),description:'',reference:'',checkNumber:'',invoiceNumber:'',documentNumber:'',currency:'EGP',lines:[{accountCode:'6100',description:'',debit:'',credit:'',costCenterId:'',partyType:'',partyId:''},{accountCode:'1110',description:'',debit:'',credit:'',costCenterId:'',partyType:'',partyId:''}]});
+   if(result.status==='pending_review'){setJournal({id:'',date:today(),description:'',reference:'',checkNumber:'',invoiceNumber:'',documentNumber:'',currency:'EGP',lines:[{accountCode:'6100',description:'',debit:'',credit:'',costCenterId:'',partyType:'',partyId:''},{accountCode:'1110',description:'',debit:'',credit:'',costCenterId:'',partyType:'',partyId:''}]});setJournalAutoBalance(null);}
    else setJournal(old=>Object.assign({},old,{id:result.id}));
    setJournalFiles([]);
    await refresh();
@@ -3114,11 +3151,11 @@ const renderJournal = function() {
     h('div',{className:'md:col-span-1 pest-resizable-number'},field('دائن',line.credit,function(v){updateJ(index,'credit',v);},'number')),
     h('div',{className:'md:col-span-2'},searchablePickerWithAdd('مركز التكلفة',line.costCenterId,function(v){updateJ(index,'costCenterId',v);},[{value:'',label:'بدون مركز تكلفة'}].concat(activeCenters.map(function(x){return {value:x.code,label:x.code+' — '+x.name};})),'costCenters',pickerKey+'-center')),
     h('div',{className:'md:col-span-2'},analyticType?analyticPickerWithAdd('الطرف التحليلي — '+analyticPartyLabel(analyticType),analyticType,line.partyId||'',function(v){updateJ(index,'partyType',analyticType);updateJ(index,'partyId',v);},analyticPartyOptions(analyticType,line.accountCode,line.partyId),pickerKey+'-party',[line.description,journal.description,journal.reference].join(' ')):h('div',{className:'rounded-lg border border-dashed border-slate-300 bg-white p-2 text-xs text-slate-500'},'هذا الحساب لا يتطلب طرفًا تحليليًا')),
-    h('div',{className:'md:col-span-1 flex items-end'},button('حذف',function(){setJournal(function(old){return Object.assign({},old,{lines:old.lines.filter(function(x,j){return j!==index;})});});},'danger',journal.lines.length<=2))
+    h('div',{className:'md:col-span-1 flex items-end'},button('حذف',function(){setJournal(function(old){return Object.assign({},old,{lines:old.lines.filter(function(x,j){return j!==index;})});});setJournalAutoBalance(previous=>previous?(previous.index===index?null:previous.index>index?Object.assign({},previous,{index:previous.index-1}):previous):null);},'danger',journal.lines.length<=2))
    );
   });
   const addLine = button('＋ إضافة سطر جديد',function(){setJournal(function(old){return Object.assign({},old,{lines:old.lines.concat([{accountCode:'6100',description:'',debit:'',credit:'',costCenterId:'',partyType:'',partyId:''}])});});});
-  const linesSection = h('section',{className:'pest-journal-subsection'},h('div',{className:'pest-journal-subsection-heading'},h('div',null,h('h4',null,'سطور القيد'),h('p',null,'أدخل الحسابات والقيم ومراكز التكلفة والأطراف التحليلية لكل سطر.')),addLine),h('div',{className:'space-y-2'},...lineCards));
+  const linesSection = h('section',{className:'pest-journal-subsection'},h('div',{className:'pest-journal-subsection-heading'},h('div',null,h('h4',null,'سطور القيد'),h('p',null,'أدخل الحسابات والقيم ومراكز التكلفة والأطراف التحليلية. عند إدخال مدين أو دائن يُستكمل الفرق تلقائيًا في خانة مقابلة فارغة بسطر آخر، ويمكنك تعديله يدويًا.')),addLine),h('div',{className:'space-y-2'},...lineCards));
   const headerSection = h('section',{className:'pest-journal-subsection'},h('div',{className:'pest-journal-subsection-heading'},h('div',null,h('h4',null,'بيانات رأس القيد'),h('p',null,'البيانات الأساسية والمرجع والمستندات المرتبطة بالقيد.'))),h('div',{className:'grid grid-cols-1 md:grid-cols-12 gap-x-3 gap-y-2 items-end'},
    h('div',{className:'md:col-span-2'},field('التاريخ',journal.date,function(v){setJournal(function(old){return Object.assign({},old,{date:v});});},'date')),
    h('div',{className:'md:col-span-2'},field('المرجع',journal.reference,function(v){setJournal(function(old){return Object.assign({},old,{reference:v});});})),
@@ -6276,5 +6313,5 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   h('p',{className:'text-xs text-slate-400'},'الأرصدة القديمة في متابعة المشروعات والعهد لا تُنقل تلقائيًا إلى الحسابات. يلزم إعداد واعتماد الأرصدة الافتتاحية.'))
 }
 window.PEST_FINANCE_MODULE=FinanceModule;
- window.PEST_FINANCE_MODULE_VERSION="20261130-bank-statement-excel-coding-review-v34";
+ window.PEST_FINANCE_MODULE_VERSION="20261201-journal-auto-balance-v1";
 })();
