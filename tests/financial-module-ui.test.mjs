@@ -39,6 +39,7 @@ test("finance module loader retries app, document and origin asset paths and val
   assert.match(indexHtml, /addCandidate\(document\.baseURI\|\|window\.location\.href\)/);
   assert.match(indexHtml, /new URL\('\/financial-module\.js',window\.location\.origin\)/);
   assert.match(indexHtml, /const tryNextCandidate=\(\)=>\{/);
+  assert.match(indexHtml, /else\{\s*failAttempt\('تم تحميل ملف بإصدار غير مطابق من: '\+new URL\(target\)\.pathname\)\s*\}/);
   assert.match(indexHtml, /currentTimer=window\.setTimeout\(/);
   assert.match(indexHtml, /window\.PEST_FINANCE_MODULE_VERSION===FINANCE_MODULE_BUILD/);
   assert.match(indexHtml, /تعذر تحميل مكوّن الحسابات من مسارات النشر المتاحة/);
