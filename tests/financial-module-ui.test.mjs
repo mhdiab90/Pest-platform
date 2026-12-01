@@ -813,7 +813,7 @@ test("refundable third-party deposits have a separate analytic registry, picker,
   assert.match(source, /value:"securityDepositParty",label:"تأمينات مستردة لدى الغير"/);
   assert.match(source, /securityDepositParty:"كشف حساب تأمينات مستردة لدى الغير"/);
   assert.match(source, /securityDepositParties:\{\}/);
-  assert.match(indexHtml, /20261201-finance-module-loader-fallback-v2/);
+  assert.match(indexHtml, /20261201-invoice-journal-edit-v3/);
 });
 
 test("refundable deposit quick coding works in journal entry, review editing, and legacy archive correction", () => {
@@ -930,7 +930,7 @@ test("journal register filters entries by account code or account name across al
   assert.ok(journal.includes("setJournalAccountSearch('')"));
   assert.ok(journal.includes("accountFilteredJournalRows.length"));
   assert.ok(journal.includes("accountFilteredJournalRows.map"));
-  assert.ok(indexHtml.includes("20261201-finance-module-loader-fallback-v2"));
+  assert.ok(indexHtml.includes("20261201-invoice-journal-edit-v3"));
 });
 
 test("financial attachment manager uses the financial API to unlink invoice metadata", () => {
@@ -1004,7 +1004,7 @@ test("comprehensive journal search includes hidden line-level account, party and
   assert.match(source, /journalPartyByCode\.get\(partyId\)/);
   assert.match(source, /journalCenterByCode\.get\(centerCode\)/);
   assert.match(source, /'data-search':journalRecordSearchText\(x\)/);
-  assert.match(indexHtml, /20261201-finance-module-loader-fallback-v2/);
+  assert.match(indexHtml, /20261201-invoice-journal-edit-v3/);
 });
 
 
@@ -1141,7 +1141,7 @@ test("daily and review journal amount inputs automatically fill the remaining op
   assert.ok(source.includes("if(editingManaged)return {lines:nextLines,autoCell:null}"));
   assert.ok(source.includes('const side=difference>0?"credit":"debit"'));
   assert.ok(source.includes("يمكنك تعديل القيمة يدويًا"));
-  assert.ok(source.includes("20261201-finance-module-loader-fallback-v2"));
+  assert.ok(source.includes("20261201-invoice-journal-edit-v3"));
 });
 
 
@@ -1202,5 +1202,22 @@ test("invoice coding uses in-screen quick-add and closes only after the final un
   assert.ok(source.includes("if(!ocrSuggestions.party&&!remainingItems.length)setInvoiceCodingModalOpen(false)"));
   assert.ok(source.includes("partyId:code,partyName:partyName(saved),partyTaxNumber:partyTaxNumber(saved)"));
   assert.ok(source.includes("itemCode:code"));
-  assert.ok(source.includes('window.PEST_FINANCE_MODULE_VERSION="20261201-finance-module-loader-fallback-v2"'));
+  assert.ok(source.includes('window.PEST_FINANCE_MODULE_VERSION="20261201-invoice-journal-edit-v3"'));
+});
+
+
+test("invoice accounting proposal allows editing account, description and cost center and persists them for approval", () => {
+  assert.match(source,/const invoiceJournalOverride=\(key,fieldName,fallback\)=>/);
+  assert.match(source,/const updateInvoiceJournalOverride=\(key,fieldName,value\)=>/);
+  assert.match(source,/journalLineOverrides:Object\.assign\(\{\},invoice\.journalLineOverrides\|\|\{\}\)/);
+  assert.match(source,/journalLineOverrides:Object\.assign\(\{\},doc\.journalLineOverrides\|\|\{\}\)/);
+  assert.match(source,/const lineKey='invoiceLine:'\+index/);
+  assert.match(source,/const key='primaryVat'/);
+  assert.match(source,/const partyKey='party'/);
+  assert.match(source,/يمكنك تعديل الحساب والبيان ومركز التكلفة لكل سطر ظاهر في القيد/);
+  assert.match(source,/حساب ثابت مرتبط بحركة المخزون/);
+  assert.match(source,/حساب ضريبة القيمة المضافة \(ثابت\)/);
+  assert.match(apiSource,/invoiceJournalOverrideErrors\(inv,chart,centers\)/);
+  assert.match(apiSource,/applyInvoiceJournalOverride\(inv,"invoiceLine:"\+lineIndex,generated\)/);
+  assert.match(apiSource,/applyInvoiceJournalOverride\(inv,"party"/);
 });

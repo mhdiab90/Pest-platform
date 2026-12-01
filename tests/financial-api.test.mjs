@@ -2982,3 +2982,89 @@ test("bank statement imports retain source columns, detect duplicates across sel
   assert.equal(read("documents/"+suggested.id).status,"posted");
   assert.equal(read("reviewQueue/"+suggested.id),null);
 });
+
+
+test("invoice accounting proposal edits persist and flow into approved purchase and sales journals", async () => {
+  await invoke("GET","?resource=bootstrap");
+  await invoke("POST","",{action:"saveMaster",kind:"costCenters",item:{code:"CC-INV-PROP",name:"Invoice Proposal Cost Center",active:true}});
+  write("chartOfAccounts/6501",{code:"6501",name:"Maintenance Expense Override",type:"expense",nature:"debit",active:true,isGroup:false});
+  write("chartOfAccounts/4201",{code:"4201",name:"Service Revenue Override",type:"revenue",nature:"credit",active:true,isGroup:false});
+  write("vendors/VENDOR-PROPOSAL-01",{code:"VENDOR-PROPOSAL-01",name:"Proposal Supplier",partyType:"vendor"});
+  write("clients/CUSTOMER-PROPOSAL-01",{code:"CUSTOMER-PROPOSAL-01",name:"Proposal Customer",partyType:"customer"});
+
+  const purchase=await invoke("POST","",{
+    action:"submitInvoice",type:"purchase",date:"2026-12-01",number:"PUR-PROPOSAL-EDIT-01",
+    partyId:"VENDOR-PROPOSAL-01",partyName:"Proposal Supplier",currency:"EGP",taxCode:"VAT-IN-14",taxRate:14,
+    lines:[{description:"Maintenance service",kind:"service",accountCode:"OCR-WRONG-CODE",quantity:1,unitPrice:100}],
+    journalLineOverrides:{
+      "invoiceLine:0":{accountCode:"6501",description:"Edited maintenance expense",costCenterId:"CC-INV-PROP"},
+      primaryVat:{description:"Edited input VAT description",costCenterId:"CC-INV-PROP"},
+      party:{accountCode:"281",description:"Edited supplier control line",costCenterId:"CC-INV-PROP"}
+    }
+  });
+  assert.equal(purchase.status,"pending_review");
+  assert.equal(read("documents/"+purchase.id).journalLineOverrides["invoiceLine:0"].accountCode,"6501");
+  const purchaseApproved=await invoke("POST","",{action:"review",id:purchase.id,decision:"approve",reason:"Approve edited purchase proposal"});
+  assert.equal(purchaseApproved.status,"posted");
+  const purchaseJournal=read("journals/"+purchaseApproved.journalId);
+  const expense=purchaseJournal.lines.find(line=>line.description==="Edited maintenance expense");
+  const inputVat=purchaseJournal.lines.find(line=>line.description==="Edited input VAT description");
+  const supplier=purchaseJournal.lines.find(line=>line.description==="Edited supplier control line");
+  assert.ok(expense);
+  assert.equal(expense.accountCode,"6501");
+  assert.equal(expense.debit,100);
+  assert.equal(expense.costCenterId,"CC-INV-PROP");
+  assert.ok(inputVat);
+  assert.equal(inputVat.accountCode,"1410","standard input VAT account remains system controlled");
+  assert.equal(inputVat.costCenterId,"CC-INV-PROP");
+  assert.ok(supplier);
+  assert.equal(supplier.accountCode,"281");
+  assert.equal(supplier.credit,114);
+  assert.equal(supplier.partyType,"vendor");
+  assert.equal(supplier.costCenterId,"CC-INV-PROP");
+  assert.equal(purchaseJournal.lines.reduce((sum,line)=>sum+Number(line.debit||0),0),114);
+  assert.equal(purchaseJournal.lines.reduce((sum,line)=>sum+Number(line.credit||0),0),114);
+
+  const sales=await invoke("POST","",{
+    action:"submitInvoice",type:"sales",date:"2026-12-01",number:"SAL-PROPOSAL-EDIT-01",
+    partyId:"CUSTOMER-PROPOSAL-01",partyName:"Proposal Customer",currency:"EGP",taxCode:"VAT-OUT-14",taxRate:14,
+    lines:[{description:"Consulting service",kind:"service",incomeAccountCode:"4100",quantity:1,unitPrice:200}],
+    journalLineOverrides:{
+      "invoiceLine:0":{accountCode:"4201",description:"Edited service revenue",costCenterId:"CC-INV-PROP"},
+      primaryVat:{description:"Edited output VAT description"},
+      party:{accountCode:"1210",description:"Edited customer control line",costCenterId:"CC-INV-PROP"}
+    }
+  });
+  assert.equal(sales.status,"pending_review");
+  const salesApproved=await invoke("POST","",{action:"review",id:sales.id,decision:"approve",reason:"Approve edited sales proposal"});
+  assert.equal(salesApproved.status,"posted");
+  const salesJournal=read("journals/"+salesApproved.journalId);
+  const revenue=salesJournal.lines.find(line=>line.description==="Edited service revenue");
+  const outputVat=salesJournal.lines.find(line=>line.description==="Edited output VAT description");
+  const customer=salesJournal.lines.find(line=>line.description==="Edited customer control line");
+  assert.ok(revenue);
+  assert.equal(revenue.accountCode,"4201");
+  assert.equal(revenue.credit,200);
+  assert.equal(revenue.costCenterId,"CC-INV-PROP");
+  assert.ok(outputVat);
+  assert.equal(outputVat.accountCode,"2110","standard output VAT account remains system controlled");
+  assert.ok(customer);
+  assert.equal(customer.accountCode,"1210");
+  assert.equal(customer.debit,228);
+  assert.equal(customer.partyType,"customer");
+  assert.equal(customer.costCenterId,"CC-INV-PROP");
+  assert.equal(salesJournal.lines.reduce((sum,line)=>sum+Number(line.debit||0),0),228);
+  assert.equal(salesJournal.lines.reduce((sum,line)=>sum+Number(line.credit||0),0),228);
+});
+
+test("invoice accounting proposal rejects an account with the wrong accounting nature", async () => {
+  await invoke("GET","?resource=bootstrap");
+  write("vendors/VENDOR-PROPOSAL-INVALID",{code:"VENDOR-PROPOSAL-INVALID",name:"Invalid Proposal Supplier",partyType:"vendor"});
+  const submitted=await invoke("POST","",{
+    action:"submitInvoice",type:"purchase",date:"2026-12-01",number:"PUR-PROPOSAL-INVALID-01",
+    partyId:"VENDOR-PROPOSAL-INVALID",partyName:"Invalid Proposal Supplier",currency:"EGP",taxCode:"VAT-IN-14",taxRate:14,
+    lines:[{description:"Maintenance service",kind:"service",accountCode:"6100",quantity:1,unitPrice:100}],
+    journalLineOverrides:{"invoiceLine:0":{accountCode:"1110"}}
+  });
+  assert.ok(submitted.errors.some(error=>error.includes("مصروفًا")));
+});
