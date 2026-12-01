@@ -807,7 +807,7 @@ test("refundable third-party deposits have a separate analytic registry, picker,
   assert.match(source, /value:"securityDepositParty",label:"تأمينات مستردة لدى الغير"/);
   assert.match(source, /securityDepositParty:"كشف حساب تأمينات مستردة لدى الغير"/);
   assert.match(source, /securityDepositParties:\{\}/);
-  assert.match(indexHtml, /20261201-attachment-manager-save-v1/);
+  assert.match(indexHtml, /20261201-invoice-coding-review-modal-v1/);
 });
 
 test("refundable deposit quick coding works in journal entry, review editing, and legacy archive correction", () => {
@@ -924,7 +924,7 @@ test("journal register filters entries by account code or account name across al
   assert.ok(journal.includes("setJournalAccountSearch('')"));
   assert.ok(journal.includes("accountFilteredJournalRows.length"));
   assert.ok(journal.includes("accountFilteredJournalRows.map"));
-  assert.ok(indexHtml.includes("20261201-attachment-manager-save-v1"));
+  assert.ok(indexHtml.includes("20261201-invoice-coding-review-modal-v1"));
 });
 
 test("financial attachment manager uses the financial API to unlink invoice metadata", () => {
@@ -998,7 +998,7 @@ test("comprehensive journal search includes hidden line-level account, party and
   assert.match(source, /journalPartyByCode\.get\(partyId\)/);
   assert.match(source, /journalCenterByCode\.get\(centerCode\)/);
   assert.match(source, /'data-search':journalRecordSearchText\(x\)/);
-  assert.match(indexHtml, /20261201-attachment-manager-save-v1/);
+  assert.match(indexHtml, /20261201-invoice-coding-review-modal-v1/);
 });
 
 
@@ -1135,7 +1135,7 @@ test("daily and review journal amount inputs automatically fill the remaining op
   assert.ok(source.includes("if(editingManaged)return {lines:nextLines,autoCell:null}"));
   assert.ok(source.includes('const side=difference>0?"credit":"debit"'));
   assert.ok(source.includes("يمكنك تعديل القيمة يدويًا"));
-  assert.ok(source.includes("20261201-attachment-manager-save-v1"));
+  assert.ok(source.includes("20261201-invoice-coding-review-modal-v1"));
 });
 
 
@@ -1152,4 +1152,17 @@ test("financial statement attachment icon and count update immediately after mod
   assert.match(source, /attachments=>\{\s*const key=statementAttachmentKey\(reference\)/);
   assert.match(source, /statementAttachmentCacheRef\.current\.add\(key\)/);
   assert.match(source, /setStatementAttachmentIndex\(previous=>Object\.assign\(\{\},previous,\{\[key\]:normalized\}\)\)/);
+});
+
+
+test("invoice OCR opens a dedicated review for missing parties and stock items and links saved codes to the invoice", () => {
+  assert.ok(source.includes("const detectedCodingSuggestions={party:extractedParty&&!matchedParty&&!directionMismatch?"));
+  assert.ok(source.includes("setInvoiceCodingModalOpen(Boolean(detectedCodingSuggestions.party||(detectedCodingSuggestions.items||[]).length))"));
+  assert.ok(source.includes("const invoiceCodingModal=invoiceCodingModalOpen&&suggestionCards.length"));
+  assert.ok(source.includes("مراجعة وتكويد البيانات غير المسجلة"));
+  assert.ok(source.includes("openPartyMaster((code,createdItem)=>"));
+  assert.ok(source.includes("partyId:code,partyName:partyName(saved),partyTaxNumber:partyTaxNumber(saved)"));
+  assert.ok(source.includes("openQuickAdd('items',code=>"));
+  assert.ok(source.includes("itemCode:code"));
+  assert.ok(source.includes("بعد الحفظ سيتم اختيار الطرف والصنف تلقائيًا في الفاتورة"));
 });
