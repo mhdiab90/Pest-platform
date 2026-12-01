@@ -3806,7 +3806,10 @@ const renderCostCenterAnalysis = function() {
   return panel("المستند الأصلي المرتبط بالتكرار","معرّف المستند: "+sourceId,h("div",{className:"space-y-3"},
    h("div",{className:"flex flex-wrap items-center justify-between gap-2"},
     h("p",{className:"text-xs text-slate-600"},"بيانات الفاتورة التي اعتبرها النظام مطابقة، مع مرفقاتها وحالتها الحالية."),
-    button(duplicateSourceLoading?"جارٍ تحميل الأصل...":linkedDocument?"تحديث بيانات الأصل":"عرض المستند الأصلي",()=>void loadDuplicateSource(invoiceDoc),"primary",duplicateSourceLoading)
+    h("div",{className:"flex flex-wrap gap-1"},
+     button(duplicateSourceLoading?"جارٍ تحميل الأصل...":linkedDocument?"تحديث بيانات الأصل":"عرض المستند الأصلي",()=>void loadDuplicateSource(invoiceDoc),"primary",duplicateSourceLoading),
+     linkedDocument&&canFinance("invoices","delete")?button("حذف الأصل نهائيًا",()=>void deleteInvoiceRecord(linkedDocument),"danger",busy||linkedDocument.status==="posted"||Boolean(linkedDocument.journalId)):null
+    )
    ),
    duplicateSourceError?h("p",{className:"rounded-lg border border-rose-200 bg-rose-50 p-2 text-xs text-rose-800"},duplicateSourceError):null,
    linkedDocument?h("div",{className:"space-y-3"},
