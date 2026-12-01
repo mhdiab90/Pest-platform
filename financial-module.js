@@ -3368,7 +3368,7 @@ const renderJournal = function() {
    const baseAccountCode=invoice.type==='purchase'?(line.kind==='stock'?'1300':line.accountCode||'6100'):(line.kind==='stock'?'4100':line.incomeAccountCode||'4200');
    const lineKey='invoiceLine:'+index,accountCode=invoiceJournalOverride(lineKey,'accountCode',baseAccountCode);
    const expectedType=lineExpectedType(line);
-   const accountControl=selectWithAdd('حساب القيد',accountCode,v=>updateInvoiceJournalOverride(lineKey,'accountCode',v),journalAccountOptions(expectedType),'chartOfAccounts',{type:expectedType,nature:invoice.type==='purchase'?'debit':'credit'});
+   const accountControl=line.kind==='stock'&&invoice.type==='purchase'?h('div',{className:'rounded-lg border bg-slate-100 p-2 text-xs font-bold text-slate-700'},'1300 — المخزون (حساب ثابت مرتبط بحركة المخزون)'):selectWithAdd('حساب القيد',accountCode,v=>updateInvoiceJournalOverride(lineKey,'accountCode',v),journalAccountOptions(expectedType),'chartOfAccounts',{type:expectedType,nature:invoice.type==='purchase'?'debit':'credit'});
    const description=invoiceJournalOverride(lineKey,'description',line.description||'');
    const descriptionControl=field('البيان',description,v=>updateInvoiceJournalOverride(lineKey,'description',v));
    const centerCode=invoiceJournalOverride(lineKey,'costCenterId',line.costCenterId||'');
@@ -3378,7 +3378,7 @@ const renderJournal = function() {
   if(primaryVat){
    const key='primaryVat',baseAccount=invoice.type==='purchase'?'1410':'2110',expectedType=invoice.type==='purchase'?'asset':'liability';
    const accountCode=invoiceJournalOverride(key,'accountCode',baseAccount),description=invoiceJournalOverride(key,'description',invoice.type==='purchase'?'ضريبة مدخلات 14%':'ضريبة مخرجات 14%'),centerCode=invoiceJournalOverride(key,'costCenterId','');
-   const accountControl=selectWithAdd('حساب الضريبة',accountCode,v=>updateInvoiceJournalOverride(key,'accountCode',v),journalAccountOptions(expectedType),'chartOfAccounts',{type:expectedType,nature:invoice.type==='purchase'?'debit':'credit'});
+   const vatAccount=accounts.find(a=>a.code===baseAccount),accountControl=h('div',{className:'rounded-lg border bg-slate-100 p-2 text-xs font-bold text-slate-700'},baseAccount+' — '+(vatAccount&&vatAccount.name||'حساب ضريبة القيمة المضافة (ثابت)'));
    const descriptionControl=field('البيان',description,v=>updateInvoiceJournalOverride(key,'description',v));
    const centerControl=selectWithAdd('مركز التكلفة',centerCode,v=>updateInvoiceJournalOverride(key,'costCenterId',v),previewCenterOptions,'costCenters');
    previewRows.push(h('tr',{key,className:'border-t'},h('td',{className:'p-2 min-w-[190px]'},accountControl),h('td',{className:'p-2 min-w-[190px]'},descriptionControl),h('td',{className:'p-2 min-w-[160px]'},centerControl),h('td',{className:'p-2'},fmt(invoice.type==='purchase'?primaryVat:0)),h('td',{className:'p-2'},fmt(invoice.type==='sales'?primaryVat:0))));
@@ -6364,5 +6364,5 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   h('p',{className:'text-xs text-slate-400'},'الأرصدة القديمة في متابعة المشروعات والعهد لا تُنقل تلقائيًا إلى الحسابات. يلزم إعداد واعتماد الأرصدة الافتتاحية.'))
 }
 window.PEST_FINANCE_MODULE=FinanceModule;
- window.PEST_FINANCE_MODULE_VERSION="20261201-finance-module-loader-fallback-v2";
+ window.PEST_FINANCE_MODULE_VERSION="20261201-invoice-journal-edit-v3";
 })();
