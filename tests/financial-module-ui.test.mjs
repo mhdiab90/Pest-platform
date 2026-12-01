@@ -1125,11 +1125,11 @@ test("Firebase custody rules block deleting non-empty or financially linked move
 
 
 test("daily and review journal amount inputs automatically fill the remaining opposite-side balance without overwriting manual values", () => {
-  assert.match(source, /const rebalanceJournalLines=\\(lines,index,key,value,managedCell\\)=>/);
-  assert.match(source, /rebalanceJournalLines\\(journal\\.lines,i,k,v,journalAutoBalance\\)/);
-  assert.match(source, /rebalanceJournalLines\\(journalModalDraft\\.lines\\|\\|\\[\\],index,key,value,journalModalAutoBalance\\)/);
-  assert.match(source, /if\\(editingManaged\\)return \\{lines:nextLines,autoCell:null\\}/);
-  assert.match(source, /const side=difference>0\\?"credit":"debit"/);
-  assert.match(source, /يمكنك تعديل القيمة يدويًا|يمكنك تعديله يدويًا/);
-  assert.match(source, /20261201-journal-auto-balance-v1/);
+  assert.ok(source.includes("const rebalanceJournalLines=(lines,index,key,value,managedCell)=>"));
+  assert.ok(source.includes("rebalanceJournalLines(journal.lines,i,k,v,journalAutoBalance)"));
+  assert.ok(source.includes("rebalanceJournalLines(journalModalDraft.lines||[],index,key,value,journalModalAutoBalance)"));
+  assert.ok(source.includes("if(editingManaged)return {lines:nextLines,autoCell:null}"));
+  assert.ok(source.includes('const side=difference>0?"credit":"debit"'));
+  assert.ok(source.includes("يمكنك تعديل القيمة يدويًا"));
+  assert.ok(source.includes("20261201-journal-auto-balance-v1"));
 });
