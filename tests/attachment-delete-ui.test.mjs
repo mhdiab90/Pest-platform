@@ -56,3 +56,21 @@ test("financial attachment manager supports finance view grants and metadata-awa
   assert.match(app, /typeof onDelete==='function'\?await onDelete\(item\):await removeRecordAttachment\(entityType,entityId,item\)/);
   assert.doesNotMatch(app, /remove duplicate custody add control/);
 });
+
+
+test("record attachment picker queues files and saves them only after explicit Save", () => {
+  assert.match(app, /attachmentManagerPendingFiles/);
+  assert.match(app, /setAttachmentManagerPendingFiles\(old=>\[\.\.\.old,\.\.\.files\]\)/);
+  assert.doesNotMatch(app, /void uploadRecordAttachments\(entityType,entityId,files\)/);
+  assert.match(app, /async function saveRecordAttachmentManager\(\)/);
+  assert.match(app, /closeRecordAttachmentManager\(true\)/);
+  assert.match(app, /حفظ والعودة/);
+  assert.match(app, /Selected files upload only when you press Save/);
+});
+
+test("saving record attachments refreshes the source attachment list before closing the manager", () => {
+  assert.match(app, /await refreshRecordAttachmentPanel\(entityType,entityId\)/);
+  assert.match(app, /context\.onChanged\(result\.attachments\)/);
+  assert.match(app, /setScreenAttachmentModalOpen\(false\)/);
+  assert.match(app, /onChanged\}/);
+});

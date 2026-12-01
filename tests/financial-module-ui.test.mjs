@@ -807,7 +807,7 @@ test("refundable third-party deposits have a separate analytic registry, picker,
   assert.match(source, /value:"securityDepositParty",label:"تأمينات مستردة لدى الغير"/);
   assert.match(source, /securityDepositParty:"كشف حساب تأمينات مستردة لدى الغير"/);
   assert.match(source, /securityDepositParties:\{\}/);
-  assert.match(indexHtml, /20261201-journal-auto-balance-v1/);
+  assert.match(indexHtml, /20261201-attachment-manager-save-v1/);
 });
 
 test("refundable deposit quick coding works in journal entry, review editing, and legacy archive correction", () => {
@@ -924,7 +924,7 @@ test("journal register filters entries by account code or account name across al
   assert.ok(journal.includes("setJournalAccountSearch('')"));
   assert.ok(journal.includes("accountFilteredJournalRows.length"));
   assert.ok(journal.includes("accountFilteredJournalRows.map"));
-  assert.ok(indexHtml.includes("20261201-journal-auto-balance-v1"));
+  assert.ok(indexHtml.includes("20261201-attachment-manager-save-v1"));
 });
 
 test("financial attachment manager uses the financial API to unlink invoice metadata", () => {
@@ -998,7 +998,7 @@ test("comprehensive journal search includes hidden line-level account, party and
   assert.match(source, /journalPartyByCode\.get\(partyId\)/);
   assert.match(source, /journalCenterByCode\.get\(centerCode\)/);
   assert.match(source, /'data-search':journalRecordSearchText\(x\)/);
-  assert.match(indexHtml, /20261201-journal-auto-balance-v1/);
+  assert.match(indexHtml, /20261201-attachment-manager-save-v1/);
 });
 
 
@@ -1135,7 +1135,7 @@ test("daily and review journal amount inputs automatically fill the remaining op
   assert.ok(source.includes("if(editingManaged)return {lines:nextLines,autoCell:null}"));
   assert.ok(source.includes('const side=difference>0?"credit":"debit"'));
   assert.ok(source.includes("يمكنك تعديل القيمة يدويًا"));
-  assert.ok(source.includes("20261201-journal-auto-balance-v1"));
+  assert.ok(source.includes("20261201-attachment-manager-save-v1"));
 });
 
 
@@ -1144,4 +1144,12 @@ test("record attachment controls launch a modal instead of inserting file sectio
   assert.match(indexHtml, /renderRecordAttachmentLauncher\('project',p\.code/);
   assert.match(indexHtml, /renderRecordAttachmentLauncher\('task',task\.id/);
   assert.match(indexHtml, /إدارة المرفقات/);
+});
+
+
+test("financial statement attachment icon and count update immediately after modal Save", () => {
+  assert.match(source, /props\.onManageRecordAttachments\(reference\.entityType,reference\.entityId,label,attachment=>deleteStatementAttachment/);
+  assert.match(source, /attachments=>\{\s*const key=statementAttachmentKey\(reference\)/);
+  assert.match(source, /statementAttachmentCacheRef\.current\.add\(key\)/);
+  assert.match(source, /setStatementAttachmentIndex\(previous=>Object\.assign\(\{\},previous,\{\[key\]:normalized\}\)\)/);
 });

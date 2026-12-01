@@ -1140,7 +1140,7 @@ function PestCrmModuleSlot(props){
 }
 
 function FinanceModuleSlot(props){
-  const FINANCE_MODULE_BUILD='20261201-journal-auto-balance-v1';
+  const FINANCE_MODULE_BUILD='20261201-attachment-manager-save-v1';
   const [FinanceModule,setFinanceModule]=useState(()=>window.PEST_FINANCE_MODULE||null);
   const [loadError,setLoadError]=useState('');
   useEffect(()=>{
@@ -2038,6 +2038,8 @@ function App(){
   const [screenAttachmentContext,setScreenAttachmentContext] = useState(null);
   const [attachmentManagerContext,setAttachmentManagerContext] = useState(null);
   const [screenAttachmentModalOpen,setScreenAttachmentModalOpen] = useState(false);
+  const [attachmentManagerPendingFiles,setAttachmentManagerPendingFiles] = useState([]);
+  const [attachmentManagerSaving,setAttachmentManagerSaving] = useState(false);
   const [attachmentPreviewWidth,setAttachmentPreviewWidth] = useState(()=>Math.max(300,Math.min(680,Math.round(window.innerWidth*.42))));
   const [attachmentPreviewHeight,setAttachmentPreviewHeight] = useState(()=>Math.round(window.innerHeight*.52));
   const [recordAttachmentPanels,setRecordAttachmentPanels] = useState({});
@@ -3474,8 +3476,8 @@ function App(){
       setRecordAttachmentPanels(old=>({...old,[key]:{...(old[key]||{}),expanded:true,loaded:true,loading:false,attachments,error:''}}));
       return attachments;
     }catch(error){
-      setRecordAttachmentPanels(old=>({...old,[key]:{...(old[key]||{}),expanded:true,loaded:true,loading:false,attachments:[],error:String(error.message||error)}}));
-      return [];
+      setRecordAttachmentPanels(old=>({...old,[key]:{...(old[key]||{}),expanded:true,loaded:true,loading:false,attachments:Array.isArray(old[key]?.attachments)?old[key].attachments:[],error:String(error.message||error)}}));
+      return null;
     }
   }
   function supportsInlineAttachmentPreview(item){
@@ -3490,8 +3492,8 @@ function App(){
     setRecordAttachmentPanels(old=>({...old,[key]:{...(old[key]||{}),expanded:true}}));
     try{
       const current=recordAttachmentPanels[key];
-      const items=current?.loaded?((current.attachments)||[]):await refreshRecordAttachmentPanel(entityType,entityId);
-      const selected=(preferredAttachmentId&&items.find(item=>item.id===preferredAttachmentId))||items.find(supportsInlineAttachmentPreview);
+      const loadedItems=current?.loaded?((current.attachments)||[]):((await refreshRecordAttachmentPanel(entityType,entityId))||[]);
+      const selected=(preferredAttachmentId&&loadedItems.find(item=>item.id===preferredAttachmentId))||loadedItems.find(supportsInlineAttachmentPreview);
       if(selected)await openAttachmentFile(selected,false,entityType,entityId,'side');
     }catch(error){
       setRecordAttachmentPanels(old=>({...old,[key]:{...(old[key]||{}),expanded:true,error:String(error.message||error)}}));
@@ -3704,31 +3706,74 @@ function App(){
     }finally{setCashCustodyBusy(false);}
   }
   async function uploadRecordAttachments(entityType,entityId,files){
-    const list=Array.from(files||[]);
-    if(!list.length)return;
-    if(!canAddRecordAttachment(entityType,entityId)){alert(rtl?'ليس لديك صلاحية إضافة مرفق لهذا البيان.':'You do not have permission to add an attachment to this record.');return;}
+    const list=Array.from(files||[]).filter(file=>file&&file.name);
     const key=recordAttachmentKey(entityType,entityId);
+    const reject=(message)=>{
+      setRecordAttachmentPanels(old=>({...old,[key]:{...(old[key]||{}),expanded:true,loading:false,error:String(message)}}));
+      return {ok:false,uploadedFiles:[],attachments:null,error:String(message)};
+    };
+    if(!list.length)return {ok:false,uploadedFiles:[],attachments:null};
+    if(!canAddRecordAttachment(entityType,entityId))return reject(rtl?'ليس لديك صلاحية إضافة مرفق لهذا البيان.':'You do not have permission to add an attachment to this record.');
+    const allowed=new Set(['pdf','jpg','jpeg','png','webp','doc','docx','xls','xlsx','csv','txt']);
+    for(const file of list){
+      const ext=String(file.name||'').split('.').pop().toLowerCase();
+      if(file.size>20*1024*1024)return reject((rtl?'الحد الأقصى 20 MB للملف: ':'Maximum file size is 20 MB: ')+file.name);
+      if(!allowed.has(ext))return reject((rtl?'نوع الملف غير مدعوم: ':'Unsupported file type: ')+file.name);
+    }
+    const uploadedFiles=[],uploadedRecords=[];
     setRecordAttachmentPanels(old=>({...old,[key]:{...(old[key]||{}),expanded:true,loading:true,error:''}}));
     try{
-      const allowed=new Set(['pdf','jpg','jpeg','png','webp','doc','docx','xls','xlsx','csv','txt']);
       for(const file of list){
-        const ext=String(file.name||'').split('.').pop().toLowerCase();
-        if(file.size>20*1024*1024)throw new Error((rtl?'الحد الأقصى 20 MB للملف: ':'Maximum file size is 20 MB: ')+file.name);
-        if(!allowed.has(ext))throw new Error((rtl?'نوع الملف غير مدعوم: ':'Unsupported file type: ')+file.name);
-        await attachmentWorkerRequest('/attachments/upload','POST',file,{
+        const result=await attachmentWorkerRequest('/attachments/upload','POST',file,{
           'Content-Type':attachmentMimeType(file),
           'X-Attachment-Entity-Type':entityType,
           'X-Attachment-Entity-Id':entityId,
           'X-Attachment-File-Name':encodeURIComponent(file.name)
         },true,false);
+        const attachment=result&&result.attachment;
+        if(!attachment||!attachment.id)throw new Error((rtl?'لم تُرجع خدمة المرفقات معرّف الملف: ':'The attachment service did not return a file ID: ')+file.name);
+        uploadedFiles.push(file);
+        uploadedRecords.push(attachment);
       }
-      await refreshRecordAttachmentPanel(entityType,entityId);
-      await refreshDriveConnectionStatus();
-      setCashCustodyNotice(rtl?'تم رفع المرفقات وربطها بالحركة السابقة بنجاح.':'Attachments uploaded and linked to the previous movement.');
+      let attachments=await refreshRecordAttachmentPanel(entityType,entityId);
+      if(!Array.isArray(attachments)){
+        const existing=Array.isArray(recordAttachmentPanels[key]?.attachments)?recordAttachmentPanels[key].attachments:[];
+        attachments=Array.from(new Map([...existing,...uploadedRecords].map(item=>[String(item.id),item])).values()).sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
+        setRecordAttachmentPanels(old=>({...old,[key]:{...(old[key]||{}),expanded:true,loaded:true,loading:false,attachments,error:''}}));
+      }
+      await refreshDriveConnectionStatus().catch(()=>null);
+      return {ok:true,uploadedFiles,attachments};
     }catch(error){
-      setRecordAttachmentPanels(old=>({...old,[key]:{...(old[key]||{}),expanded:true,loading:false,error:String(error.message||error)}}));
+      let attachments=null;
+      if(uploadedFiles.length){
+        attachments=await refreshRecordAttachmentPanel(entityType,entityId);
+        if(!Array.isArray(attachments)){
+          const existing=Array.isArray(recordAttachmentPanels[key]?.attachments)?recordAttachmentPanels[key].attachments:[];
+          attachments=Array.from(new Map([...existing,...uploadedRecords].map(item=>[String(item.id),item])).values()).sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
+        }
+      }
+      setRecordAttachmentPanels(old=>({...old,[key]:{...(old[key]||{}),expanded:true,loaded:Array.isArray(attachments)||old[key]?.loaded===true,loading:false,attachments:Array.isArray(attachments)?attachments:(Array.isArray(old[key]?.attachments)?old[key].attachments:[]),error:String(error.message||error)}}));
+      await refreshDriveConnectionStatus().catch(()=>null);
+      return {ok:false,uploadedFiles,attachments,error:String(error.message||error)};
     }
   }
+  async function saveRecordAttachmentManager(){
+    const context=attachmentManagerContext,files=attachmentManagerPendingFiles.slice();
+    if(!context||!files.length||attachmentManagerSaving)return;
+    setAttachmentManagerSaving(true);
+    try{
+      const result=await uploadRecordAttachments(context.entityType,context.entityId,files);
+      if(result.uploadedFiles?.length){
+        const uploadedSet=new Set(result.uploadedFiles);
+        setAttachmentManagerPendingFiles(old=>old.filter(file=>!uploadedSet.has(file)));
+      }
+      if(Array.isArray(result.attachments)&&typeof context.onChanged==='function')context.onChanged(result.attachments);
+      if(result.ok)closeRecordAttachmentManager(true);
+    }finally{
+      setAttachmentManagerSaving(false);
+    }
+  }
+
   function renderRecordAttachments(entityType,entityId,contextLabel='',onDelete=null){
     const key=recordAttachmentKey(entityType,entityId),panel=recordAttachmentPanels[key]||{};
     if(!entityId)return null;
@@ -3743,7 +3788,7 @@ function App(){
           <i className="fas fa-paperclip text-blue-700"></i>{rtl?'فتح المرفق':'Open attachment'}{panel.loaded&&<span className="rounded-full bg-blue-50 text-blue-700 px-1.5">{panel.attachments?.length||0}</span>}
         </button>
         <button type="button" title={panel.expanded?(rtl?'إخفاء قائمة المرفقات':'Collapse attachments'):(rtl?'عرض قائمة المرفقات':'Expand attachments')} onClick={()=>toggleRecordAttachmentPanel(entityType,entityId)} className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white border text-slate-600"><i className={'fas '+(panel.expanded?'fa-chevron-up':'fa-chevron-down')+' text-[10px]'}></i></button>
-        {canAddRecordAttachment(entityType,entityId)&&<label className="cursor-pointer inline-flex items-center gap-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-100 px-3 py-1.5 text-xs font-bold"><i className="fas fa-plus"></i>{rtl?'إضافة مرفق':'Add attachment'}<input type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx,.csv,.txt" className="hidden" onChange={e=>{const files=Array.from(e.target.files||[]);void uploadRecordAttachments(entityType,entityId,files);e.target.value='';}}/></label>}
+        {canAddRecordAttachment(entityType,entityId)&&<label className="cursor-pointer inline-flex items-center gap-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-100 px-3 py-1.5 text-xs font-bold"><i className="fas fa-plus"></i>{rtl?'إضافة مرفق':'Add attachment'}<input type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx,.csv,.txt" className="hidden" onChange={e=>{const files=Array.from(e.target.files||[]).filter(file=>file&&file.name);if(files.length)setAttachmentManagerPendingFiles(old=>[...old,...files]);e.target.value='';}}/></label>}
       </div>
       {panel.expanded&&<div className="mt-2 space-y-2">
         {panel.loading?<p className="text-xs text-gray-500">{rtl?'جارٍ تحميل الملفات...':'Loading files...'}</p>:panel.error?<p className="text-xs text-rose-700">{panel.error}</p>:!panel.attachments?.length?<p className="text-xs text-gray-500">{rtl?'لا توجد مرفقات مرتبطة بهذا البيان.':'No files are linked to this record.'}</p>:
@@ -3761,24 +3806,29 @@ function App(){
       </div>}
     </div>;
   }
-  function openRecordAttachmentManager(entityType,entityId,contextLabel='',onDelete=null){
+  function openRecordAttachmentManager(entityType,entityId,contextLabel='',onDelete=null,onChanged=null){
     if(!entityType||!entityId)return;
-    const context={entityType:String(entityType),entityId:String(entityId),label:String(contextLabel||''),onDelete};
+    const context={entityType:String(entityType),entityId:String(entityId),label:String(contextLabel||''),onDelete,onChanged};
+    setAttachmentManagerPendingFiles([]);
     setAttachmentManagerContext(context);
     setScreenAttachmentModalOpen(true);
     const key=recordAttachmentKey(context.entityType,context.entityId);
     setRecordAttachmentPanels(old=>({...old,[key]:{...(old[key]||{}),expanded:true,loading:true,error:''}}));
     void refreshRecordAttachmentPanel(context.entityType,context.entityId);
   }
-  function closeRecordAttachmentManager(){
+  function closeRecordAttachmentManager(saved=false){
+    if(!saved&&attachmentManagerPendingFiles.length&&!window.confirm(rtl?'يوجد ملفات لم يتم حفظها. هل تريد إغلاق النافذة دون رفعها؟':'Selected files have not been saved. Close without uploading them?'))return;
     setScreenAttachmentModalOpen(false);
     setAttachmentManagerContext(null);
+    setAttachmentManagerPendingFiles([]);
   }
   function renderRecordAttachmentLauncher(entityType,entityId,contextLabel=''){
     if(!entityId)return null;
     const label=contextLabel|| (rtl?'إدارة المرفقات':'Manage attachments');
+    const panel=recordAttachmentPanels[recordAttachmentKey(entityType,entityId)];
+    const count=panel?.loaded&&Array.isArray(panel.attachments)?panel.attachments.length:null;
     return <button type="button" onClick={()=>openRecordAttachmentManager(entityType,entityId,label)} className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 no-print" title={label}>
-      <i className="fas fa-paperclip"></i><span>{label}</span>
+      <i className="fas fa-paperclip"></i><span>{label}</span>{count!==null&&<span className="rounded-full bg-white px-1.5 py-0.5 text-[10px]">{count}</span>}
     </button>;
   }
   useEffect(()=>{
@@ -7814,7 +7864,7 @@ function App(){
           </div>}
         </div>}
         {tab==='pestCrm'&&canAccessTab('pestCrm')&&<PestCrmModuleSlot db={db} currentUser={currentUser} rtl={rtl} can={hasPermission} addLog={addLog}/>}
-        {financialModuleMounted&&(canAccessTab('financial')||canAccessTab('master'))&&<div className={tab==='financial'||tab==='master'?'':'hidden'}><FinanceModuleSlot db={db} currentUser={currentUser} rtl={rtl} language={lang} workerBase={PUSH_WORKER_BASE} userDirectory={userDirectory} addLog={addLog} masterDirectoryOnly={tab==='master'} activeHostTab={tab} onAttachmentScreenChange={context=>{if(context)setScreenAttachmentContext(context);}} onOpenAttachment={(attachment,onDelete)=>void openAttachmentFile(attachment,false,attachment.entityType,attachment.entityId,'side',onDelete)} onManageRecordAttachments={(entityType,entityId,label,onDelete)=>{openRecordAttachmentManager(entityType,entityId,label,onDelete);}} externalPartyRequest={financialPartyMasterRequest} onPartyMasterRequestComplete={()=>setFinancialPartyMasterRequest(null)} can={(module,action)=>{if(tab==='master'&&module==='financial_masters')return hasPermission('master',action)||hasPermission(module,action);return hasPermission(module,action);}} onOpenPartyMaster={openFinancialPartyMaster}/></div>}
+        {financialModuleMounted&&(canAccessTab('financial')||canAccessTab('master'))&&<div className={tab==='financial'||tab==='master'?'':'hidden'}><FinanceModuleSlot db={db} currentUser={currentUser} rtl={rtl} language={lang} workerBase={PUSH_WORKER_BASE} userDirectory={userDirectory} addLog={addLog} masterDirectoryOnly={tab==='master'} activeHostTab={tab} onAttachmentScreenChange={context=>{if(context)setScreenAttachmentContext(context);}} onOpenAttachment={(attachment,onDelete)=>void openAttachmentFile(attachment,false,attachment.entityType,attachment.entityId,'side',onDelete)} onManageRecordAttachments={(entityType,entityId,label,onDelete,onChanged)=>{openRecordAttachmentManager(entityType,entityId,label,onDelete,onChanged);}} externalPartyRequest={financialPartyMasterRequest} onPartyMasterRequestComplete={()=>setFinancialPartyMasterRequest(null)} can={(module,action)=>{if(tab==='master'&&module==='financial_masters')return hasPermission('master',action)||hasPermission(module,action);return hasPermission(module,action);}} onOpenPartyMaster={openFinancialPartyMaster}/></div>}
         {tab==='dashboard'&&<div className="space-y-5 print-area">
           <div className="flex flex-wrap justify-between items-center gap-3"><h2 className="font-bold text-xl">{tr('dashboard')} · {tr('cashFlow')}</h2><div className="flex gap-2 no-print"><button onClick={()=>setTab('reports')} className="bg-blue-600 text-white rounded-lg px-4 py-2 text-sm font-bold">{tr('reportCenter')}</button><button onClick={()=>window.print()} className="bg-gray-800 text-white rounded-lg px-4 py-2 text-sm">{tr('printPdf')}</button></div></div>
           <section className="app-dashboard-filterbar no-print">
@@ -8568,7 +8618,23 @@ function App(){
             <div className="min-w-0"><h2 className="font-bold text-base sm:text-lg text-slate-800">{attachmentManagerContext.label||(rtl?'إدارة المرفقات':'Attachment management')}</h2><p className="text-xs text-slate-500 mt-1">{rtl?'إضافة وعرض وتنزيل واستبدال وتعديل وحذف المرفقات دون مغادرة الشاشة الحالية':'Add, view, download, replace, annotate and delete attachments without leaving the current screen'}</p></div>
             <button type="button" onClick={closeRecordAttachmentManager} className="w-10 h-10 shrink-0 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200" aria-label={rtl?'إغلاق إدارة المرفقات':'Close attachment management'}><i className="fas fa-times"></i></button>
           </header>
-          <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4">{renderRecordAttachments(attachmentManagerContext.entityType,attachmentManagerContext.entityId,'',attachmentManagerContext.onDelete)}</div>
+          <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4">
+            {renderRecordAttachments(attachmentManagerContext.entityType,attachmentManagerContext.entityId,'',attachmentManagerContext.onDelete)}
+            {attachmentManagerPendingFiles.length>0&&<div className="mt-3 rounded-xl border border-indigo-100 bg-indigo-50/60 p-3">
+              <div className="mb-2 text-xs font-bold text-slate-700">{rtl?'ملفات جاهزة للحفظ':'Files ready to save'} ({attachmentManagerPendingFiles.length})</div>
+              <div className="space-y-1">{attachmentManagerPendingFiles.map((file,index)=><div key={index} className="flex items-center gap-2 rounded-lg bg-white px-2 py-1.5 text-xs">
+                <i className="fas fa-file text-slate-500"></i><span className="min-w-0 flex-1 truncate">{file.name}</span><span className="shrink-0 text-slate-500" dir="ltr">{(file.size/1024/1024).toFixed(2)} MB</span>
+                <button type="button" disabled={attachmentManagerSaving} onClick={()=>setAttachmentManagerPendingFiles(old=>old.filter((_,i)=>i!==index))} className="rounded px-2 py-1 text-rose-700 hover:bg-rose-50" aria-label={rtl?'إزالة الملف من قائمة الحفظ':'Remove file from save queue'}><i className="fas fa-times"></i></button>
+              </div>)}</div>
+            </div>}
+          </div>
+          <footer className="flex flex-wrap items-center justify-between gap-2 border-t bg-white p-3 sm:p-4">
+            <span className="text-xs text-slate-500">{rtl?'لن يتم رفع الملفات المختارة إلا عند الضغط على حفظ.':'Selected files upload only when you press Save.'}</span>
+            <div className="flex items-center gap-2">
+              <button type="button" disabled={attachmentManagerSaving} onClick={()=>closeRecordAttachmentManager()} className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-sm font-bold text-slate-700">{rtl?'إلغاء':'Cancel'}</button>
+              {canAddRecordAttachment(attachmentManagerContext.entityType,attachmentManagerContext.entityId)&&<button type="button" disabled={!attachmentManagerPendingFiles.length||attachmentManagerSaving} onClick={()=>void saveRecordAttachmentManager()} className="rounded-lg bg-indigo-600 px-5 py-2 text-sm font-bold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"><i className={'fas '+(attachmentManagerSaving?'fa-spinner fa-spin':'fa-floppy-disk')+' me-1'}></i>{attachmentManagerSaving?(rtl?'جارٍ الحفظ...':'Saving...'):(rtl?'حفظ والعودة':'Save & return')}</button>}
+            </div>
+          </footer>
         </section>
       </div>}
       {attachmentPreview?.layout==='side'&&<aside className="attachment-side-preview" role="complementary" aria-label={rtl?'معاينة المرفق الجانبية':'Side attachment preview'}><div className="attachment-side-resizer" role="separator" aria-label={rtl?'اسحب لتغيير حجم المعاينة':'Drag to resize attachment preview'} aria-orientation={window.innerWidth<768?'horizontal':'vertical'} aria-valuemin={window.innerWidth<768?220:280} aria-valuemax={window.innerWidth<768?Math.round(window.innerHeight*.78):Math.min(760,Math.round(window.innerWidth*.68))} tabIndex={0} onPointerDown={beginAttachmentPreviewResize} onKeyDown={resizeAttachmentPreviewByKeyboard} onDoubleClick={()=>{setAttachmentPreviewWidth(Math.max(300,Math.min(680,Math.round(window.innerWidth*.42))));setAttachmentPreviewHeight(Math.round(window.innerHeight*.52));}} title={rtl?'اسحب الحد لتوسيع أو تصغير المعاينة':'Drag the divider to resize the preview'}><span></span></div><header className="flex items-center justify-between gap-2 p-3 border-b bg-white"><div className="min-w-0"><b className="block truncate text-sm">{attachmentPreview.fileName}</b><small className="text-xs text-gray-500">{rtl?'معاينة جانبية دون مغادرة الشاشة':'Side preview · current screen stays open'}</small></div><div className="flex gap-1 shrink-0"><button type="button" onClick={()=>setAttachmentPreview(previous=>previous?({...previous,layout:'modal'}):previous)} className="w-9 h-9 rounded-lg bg-slate-100 text-slate-700" title={rtl?'فتح المرفق بملء الشاشة':'Open attachment full screen'} aria-label={rtl?'ملء الشاشة':'Full screen'}><i className="fas fa-expand"></i></button><button type="button" onClick={()=>window.innerWidth<768?setAttachmentPreviewHeight(value=>Math.max(220,value-40)):setAttachmentPreviewWidth(value=>Math.max(280,value-56))} className="w-9 h-9 rounded-lg bg-slate-100 text-slate-700" title={rtl?'تصغير لوحة المعاينة':'Narrow preview'} aria-label={rtl?'تصغير المعاينة':'Narrow preview'}><i className="fas fa-minus"></i></button><button type="button" onClick={()=>window.innerWidth<768?setAttachmentPreviewHeight(value=>Math.min(Math.round(window.innerHeight*.78),value+40)):setAttachmentPreviewWidth(value=>Math.min(Math.round(window.innerWidth*.68),value+56))} className="w-9 h-9 rounded-lg bg-slate-100 text-slate-700" title={rtl?'توسيع لوحة المعاينة':'Widen preview'} aria-label={rtl?'توسيع المعاينة':'Widen preview'}><i className="fas fa-plus"></i></button>{attachmentPreview.attachment&&canEditRecordAttachment(attachmentPreview.entityType,attachmentPreview.entityId)&&<button type="button" className="rounded-lg bg-amber-50 text-amber-800 px-3 py-2 text-xs font-bold" onClick={()=>{const p=attachmentPreview;setAttachmentPreview(null);void openAttachmentEditor(p.entityType,p.entityId,p.attachment);}}>{rtl?'تعديل':'Annotate'}</button>}{attachmentPreview.attachment&&(attachmentPreview.onDelete||canDeleteRecordAttachment(attachmentPreview.entityType,attachmentPreview.entityId))&&<button type="button" disabled={attachmentsBusy} className="rounded-lg bg-rose-50 text-rose-700 px-3 py-2 text-xs font-bold" onClick={()=>void deleteAttachmentFromPreview()}>{rtl?'حذف المرفق':'Delete attachment'}</button>}<button type="button" onClick={()=>setAttachmentPreview(null)} className="w-9 h-9 rounded-lg bg-slate-100" aria-label={rtl?'إغلاق المعاينة':'Close preview'}><i className="fas fa-times"></i></button></div></header><div className="attachment-side-canvas">{attachmentPreview.kind==='table'?<div className="w-full overflow-auto bg-white rounded-lg"><table className="w-full text-xs"><tbody>{attachmentPreview.rows.map((row,r)=><tr key={r} className="border-b">{row.map((cell,c)=><td key={c} className={'p-2 border-e '+(r===0?'font-bold bg-slate-100':'')}>{String(cell??'')}</td>)}</tr>)}</tbody></table></div>:attachmentPreview.kind==='text'?<pre className="w-full bg-white rounded-lg p-4 whitespace-pre-wrap break-words text-xs">{attachmentPreview.text}</pre>:attachmentPreview.mimeType==='application/pdf'?<iframe title={attachmentPreview.fileName} src={attachmentPreview.url}></iframe>:<img src={attachmentPreview.url} alt={attachmentPreview.fileName}/>}</div></aside>}
