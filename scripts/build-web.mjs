@@ -11,7 +11,7 @@ const requiredAssets = [
   "firebase-messaging-sw.js"
 ];
 
-for (const file of ["index.html", ...requiredAssets, "assets/icon.png", "assets/pest-logo-horizontal.webp"]) {
+for (const file of ["index.html", ...requiredAssets, "assets/icon.png", "assets/pest-logo-horizontal.webp", "assets/pest-ui-theme.css"]) {
   try {
     await access(file);
   } catch {
@@ -207,6 +207,12 @@ html = html.replace(
   /<link\s+href=["'](https:\/\/fonts\.googleapis\.com\/css2\?family=Cairo[^"']+)["']\s+rel=["']stylesheet["']\s*\/?>/i,
   '<link rel="preload" as="style" href="$1" onload="this.onload=null;this.rel=\'stylesheet\'" />'
 );
+
+const sharedThemeLink = '<link rel="stylesheet" href="./assets/pest-ui-theme.css?v=20261201-1">';
+if (!html.includes("pest-ui-theme.css")) {
+  if (!html.includes("</head>")) throw new Error("Could not find </head> while adding the shared UI theme.");
+  html = html.replace("</head>", "  " + sharedThemeLink + "\n</head>");
+}
 
 await rm(outputDirectory, { recursive: true, force: true });
 await mkdir(outputDirectory, { recursive: true });
