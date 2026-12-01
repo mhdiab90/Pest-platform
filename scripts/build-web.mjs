@@ -208,7 +208,7 @@ html = html.replace(
   '<link rel="preload" as="style" href="$1" onload="this.onload=null;this.rel=\'stylesheet\'" />'
 );
 
-const sharedThemeLink = '<link rel="stylesheet" href="./assets/pest-ui-theme.css?v=20261201-1">';
+const sharedThemeLink = '<link rel="stylesheet" href="./assets/pest-ui-theme.css?v=20261201-2">';
 if (!html.includes("pest-ui-theme.css")) {
   if (!html.includes("</head>")) throw new Error("Could not find </head> while adding the shared UI theme.");
   html = html.replace("</head>", "  " + sharedThemeLink + "\n</head>");
