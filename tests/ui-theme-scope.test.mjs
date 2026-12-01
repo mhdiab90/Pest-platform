@@ -12,7 +12,7 @@ test("shared visual refresh is scoped to screen content and never overrides app 
   assert.match(theme, /\.app-workspace input:focus/);
   assert.match(theme, /border-color:var\(--brand\)!important/);
   for (const token of navyAndColorGroups) assert.ok(theme.includes(token), "missing section tone " + token);
-  assert.match(theme, /\\.app-workspace details\\.app-collapsible>summary/);
+  assert.match(theme, /\.app-workspace details\.app-collapsible>summary/);
   assert.match(theme, /border-inline-start-width:7px/);
   assert.doesNotMatch(theme, /(?:^|[},\s])\.app-(?:shell-header|sidebar|top-navigation)\b/);
   assert.doesNotMatch(theme, /(?:^|[},\s])\.app-nav-(?:parent|child|grid-top)\b/);
