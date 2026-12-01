@@ -1221,3 +1221,14 @@ test("invoice accounting proposal allows editing account, description and cost c
   assert.match(apiSource,/applyInvoiceJournalOverride\(inv,"invoiceLine:"\+lineIndex,generated\)/);
   assert.match(apiSource,/applyInvoiceJournalOverride\(inv,"party"/);
 });
+
+
+test("invoice entry and reviewer correction expose warehouse selection and backend rejects unknown warehouse codes", () => {
+  assert.match(source,/const warehouseOptions=\[\{value:'default',label:'المخزن الافتراضي'\}\]/);
+  assert.match(source,/select\('المخزن',line\.warehouseCode\|\|'default'/);
+  assert.match(apiSource,/resolveInvoiceFingerprintDuplicate=async\(fingerprint,currentDocumentId=/);
+  assert.match(apiSource,/const terminal=\["cancelled","canceled","deleted","rejected"\]/);
+  assert.match(apiSource,/كود المخزن .* غير موجود أو غير نشط في دليل المخازن/);
+  assert.match(apiSource,/warehouses\/default/);
+  assert.match(apiSource,/kind==="warehouses"&&code==="default"/);
+});
