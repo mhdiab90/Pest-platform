@@ -442,6 +442,7 @@ function FinanceModule(props){
  const [period,setPeriod]=React.useState({from:today().slice(0,7),to:today().slice(0,7)}),[report,setReport]=React.useState('trial');
  const [assignmentItems,setAssignmentItems]=React.useState([]),[sentAssignmentItems,setSentAssignmentItems]=React.useState([]),[selectedAssignmentId,setSelectedAssignmentId]=React.useState(''),[assignmentLines,setAssignmentLines]=React.useState([]),[assignmentHeader,setAssignmentHeader]=React.useState({}),[assignmentBusy,setAssignmentBusy]=React.useState(false),[assignmentInstruction,setAssignmentInstruction]=React.useState('مراجعة تصنيف البنود وتحديد الأكواد المخزنية أو حسابات المصروفات'),[assignmentUserUid,setAssignmentUserUid]=React.useState(''),[forwardUserUid,setForwardUserUid]=React.useState(''),[forwardInstruction,setForwardInstruction]=React.useState('استكمال ومراجعة بيانات الفاتورة'),[selectedAssignmentSource,setSelectedAssignmentSource]=React.useState('received'),[assignmentEditInstruction,setAssignmentEditInstruction]=React.useState('');
  const [selected,setSelected]=React.useState(null),[offset,setOffset]=React.useState('6100');
+ const [duplicateSourceDoc,setDuplicateSourceDoc]=React.useState(null),[duplicateSourceLoading,setDuplicateSourceLoading]=React.useState(false),[duplicateSourceError,setDuplicateSourceError]=React.useState('');
  const [integrityAudit,setIntegrityAudit]=React.useState(null),[integrityAuditBusy,setIntegrityAuditBusy]=React.useState(false),[integrityFindingSelected,setIntegrityFindingSelected]=React.useState('');
  const [invoiceDecisionDoc,setInvoiceDecisionDoc]=React.useState(null);
  const [quickAddType,setQuickAddType]=React.useState(''),[quickAddTarget,setQuickAddTarget]=React.useState(null),[quickAddParent,setQuickAddParent]=React.useState(null),[quickAddOriginalCode,setQuickAddOriginalCode]=React.useState(''),[quickAddForm,setQuickAddForm]=React.useState({code:'',name:'',active:true,type:'expense',nature:'debit',parentCode:'',isGroup:false,subledgerType:'',unit:'قطعة',groupCode:'',groupType:'other',itemType:'stock',version:'',warehouseCode:'default',projectCode:'',taxType:'vat_output',rate:'0',effectiveFrom:today(),partyType:'customer',phone:'',taxNumber:'',email:'',address:''});
@@ -1275,13 +1276,17 @@ const ledgerDebit=auditBalanceFlat.reduce((sum,line)=>sum+Number(line.debit||0),
   if(!doc||!doc.id)return;
   if(!canFinance('invoices','delete')){setError('ليس لديك صلاحية حذف أو إلغاء الفواتير.');return;}
   if(doc.status==='posted'||doc.journalId){setError('الفاتورة مرتبطة بقيد مرحّل؛ افتح القيد من شاشة القيود اليومية لاستخدام حذف القيد ومصدره أو إنشاء قيد عكسي.');return;}
-  if(!window.confirm('تأكيد حذف/إلغاء الفاتورة '+(doc.number||doc.id)+'؟ سيتم إغلاق مهمة الاستكمال إن كانت الفاتورة محوّلة، مع الاحتفاظ بسجل التدقيق.'))return;
+  if(!window.confirm('تأكيد الحذف النهائي للفاتورة '+(doc.number||doc.id)+'؟ سيتم حذف سجلها ومرفقاتها من البرنامج وGoogle Drive، مع الإبقاء على أثر الحذف فقط في سجل التدقيق.'))return;
   setBusy(true);setError('');
   try{
-   const result=await api('','POST',{action:'deleteInvoice',id:doc.id,reason:'حذف بطلب المستخدم من شاشة الفواتير'});
+   const latestResult=await api("?resource=document&id="+encodeURIComponent(doc.id));
+   const fullDocument=latestResult&&latestResult.item?latestResult.item:doc;
+   const removedAttachments=await removeInvoiceAttachmentsBeforeDelete(fullDocument);
+   const result=await api('','POST',{action:'deleteInvoice',id:doc.id,reason:'حذف نهائي بطلب المستخدم من شاشة الفواتير'});
+   if(!result||result.deleted!==true)throw new Error('لم يؤكد النظام حذف الفاتورة نهائيًا.');
    if(invoice.id===doc.id){setInvoice(blankInvoice(invoice.type));setInvoiceFile(null);setInvoicePartySearch('');setOcrSuggestions({party:null,items:[]});setInvoiceCodingModalOpen(false);}
-   setSelected(null);setInvoiceDecisionDoc(null);
-   setNotice(result.status==='cancelled'?'تم إلغاء الفاتورة وإزالتها من قائمة المراجعة مع الاحتفاظ بسجلها.':'تم حذف المسودة من قائمة الفواتير مع الاحتفاظ بأثر العملية في سجل النظام.');
+   setSelected(null);setInvoiceDecisionDoc(null);setDuplicateSourceDoc(null);
+   setNotice('تم حذف الفاتورة نهائيًا من سجلات البرنامج وقائمة المراجعة، وحذف '+removedAttachments+' مرفق من Google Drive. تم الاحتفاظ بأثر الحذف في سجل التدقيق، وأصبح بإمكانك رفع الفاتورة مرة أخرى دون التأثر ببصمة المستند المحذوفة.');
    await refresh();
   }catch(e){setError(e.message||String(e));}
   finally{setBusy(false);}
@@ -2627,7 +2632,7 @@ const submitJournal=async()=>{
     setInvoiceTypeManuallySelected(false);
     setInvoiceFile(null);setInvoicePartySearch('');setOcrSuggestions({party:null,items:[]});setInvoiceCodingModalOpen(false);
     setTab(canFinance("review","view")?'review':'invoices');
-    setSelected(Object.assign({},payload,{id:result.id,type:'invoice',invoiceType:payload.type,status:result.status,total:result.totals&&result.totals.total||0,createdAt:Date.now(),attachments:savedAttachment?{[savedAttachment.id]:savedAttachment}:{},attachmentUploadStatus:attachmentError?'pending':'',attachmentFileName:attachmentError&&invoiceFile?invoiceFile.name:'',attachmentUploadError:attachmentError}));
+    setSelected(Object.assign({},payload,{id:result.id,type:'invoice',invoiceType:payload.type,status:result.status,duplicateOf:result.duplicateOf||'',warnings:result.warnings||[],total:result.totals&&result.totals.total||0,createdAt:Date.now(),attachments:savedAttachment?{[savedAttachment.id]:savedAttachment}:{},attachmentUploadStatus:attachmentError?'pending':'',attachmentFileName:attachmentError&&invoiceFile?invoiceFile.name:'',attachmentUploadError:attachmentError}));
     setNotice(attachmentError
      ?'تم حفظ الفاتورة وإدراجها في قائمة المراجعة بنجاح. تعذر رفع المرفق حاليًا؛ افتح الفاتورة من المراجعة واختر إعادة رفع المرفق.'
      :'تم حفظ الفاتورة وإرسالها للمراجعة. سيتم إنشاء وترحيل القيد بعد الاعتماد.');
@@ -3767,6 +3772,87 @@ const renderCostCenterAnalysis = function() {
   return panel('تحليل إيرادات ومصروفات المشروعات حسب مركز التكلفة','الإيرادات والمصروفات الفعلية من القيود المرحلة بالفترة المحددة فقط؛ صافي النتيجة = الإيرادات − المصروفات.',table(['مركز التكلفة','المشروع','الإيرادات','المصروفات','صافي نتيجة المشروع'],rowsByCenter));
  };
  const reviewDetailItem=(label,value)=>h('div',{className:'min-w-0 rounded-lg border bg-white p-3'},h('div',{className:'text-xs font-semibold text-slate-500 mb-1'},label),h('div',{className:'text-sm font-bold text-slate-900 break-words'},value===undefined||value===null||value===''?'—':String(value)));
+ const loadDuplicateSource=async invoiceDoc=>{
+  const sourceId=String(invoiceDoc&&invoiceDoc.duplicateOf||"").trim();
+  if(!sourceId){setDuplicateSourceError("لا يوجد معرّف محفوظ للمستند الأصلي.");return;}
+  setDuplicateSourceLoading(true);setDuplicateSourceError("");
+  try{
+   const result=await api("?resource=document&id="+encodeURIComponent(sourceId));
+   if(!result||!result.item)throw new Error("لم يتم العثور على المستند الأصلي المرتبط.");
+   setDuplicateSourceDoc(result.item);
+  }catch(error){setDuplicateSourceDoc(null);setDuplicateSourceError(error.message||String(error));}
+  finally{setDuplicateSourceLoading(false);}
+ };
+ const renderDuplicateSourcePanel=invoiceDoc=>{
+  const sourceId=String(invoiceDoc&&invoiceDoc.duplicateOf||"");
+  if(!sourceId)return null;
+  const linkedDocument=duplicateSourceDoc&&String(duplicateSourceDoc.id)===sourceId?duplicateSourceDoc:documents.find(item=>item&&String(item.id)===sourceId&&item.type==="invoice")||null;
+  const terminal=linkedDocument&&["cancelled","canceled","deleted","rejected"].includes(String(linkedDocument.status||"").toLowerCase());
+  const linkedTotal=linkedDocument?(linkedDocument.total!==undefined?linkedDocument.total:linkedDocument.totals&&linkedDocument.totals.total!==undefined?linkedDocument.totals.total:0):0;
+  const linkedLines=linkedDocument&&Array.isArray(linkedDocument.lines)?linkedDocument.lines:[];
+  const linkedAttachments=linkedDocument?Object.values(linkedDocument.attachments||{}):[];
+  const lineRows=linkedLines.map((line,index)=>{
+   const amount=n(line.quantity)*n(line.unitPrice)-n(line.discount);
+   const account=line.kind==="stock"?(line.itemCode||"—"):(invoiceDoc.invoiceType==="purchase"?(line.accountCode||"—"):(line.incomeAccountCode||"—"));
+   return h("tr",{key:String(index),className:"border-t"},
+    h("td",{className:"p-2 min-w-[180px]"},line.description||"—"),
+    h("td",{className:"p-2"},line.kind==="stock"?"مخزني":"مصروف / خدمة"),
+    h("td",{className:"p-2"},account),
+    h("td",{className:"p-2 text-end"},fmt(line.quantity)),
+    h("td",{className:"p-2 text-end"},fmt(line.unitPrice)),
+    h("td",{className:"p-2 text-end font-bold"},fmt(amount))
+   );
+  });
+  return panel("المستند الأصلي المرتبط بالتكرار","معرّف المستند: "+sourceId,h("div",{className:"space-y-3"},
+   h("div",{className:"flex flex-wrap items-center justify-between gap-2"},
+    h("p",{className:"text-xs text-slate-600"},"بيانات الفاتورة التي اعتبرها النظام مطابقة، مع مرفقاتها وحالتها الحالية."),
+    button(duplicateSourceLoading?"جارٍ تحميل الأصل...":linkedDocument?"تحديث بيانات الأصل":"عرض المستند الأصلي",()=>void loadDuplicateSource(invoiceDoc),"primary",duplicateSourceLoading)
+   ),
+   duplicateSourceError?h("p",{className:"rounded-lg border border-rose-200 bg-rose-50 p-2 text-xs text-rose-800"},duplicateSourceError):null,
+   linkedDocument?h("div",{className:"space-y-3"},
+    h("div",{className:"grid grid-cols-2 md:grid-cols-4 gap-2"},
+     reviewDetailItem("معرّف المستند",linkedDocument.id),
+     reviewDetailItem("رقم الفاتورة",linkedDocument.number||"—"),
+     reviewDetailItem("النوع",linkedDocument.invoiceType==="purchase"?"مشتريات":"مبيعات"),
+     reviewDetailItem("التاريخ",linkedDocument.date||"—"),
+     reviewDetailItem("المورد / العميل",linkedDocument.partyName||linkedDocument.partyId||"—"),
+     reviewDetailItem("الرقم الضريبي",linkedDocument.partyTaxNumber||"—"),
+     reviewDetailItem("الإجمالي",moneyLabel(linkedTotal)),
+     reviewDetailItem("الحالة الحالية",status(linkedDocument.status))
+    ),
+    terminal?h("p",{className:"rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900"},"المستند الأصلي حالته "+status(linkedDocument.status)+"؛ لذلك قد يكون تحذير التكرار قديمًا، ويجب إعادة فحصه قبل رفض الفاتورة الجديدة."):null,
+    h("div",{className:"space-y-1"},h("strong",{className:"text-xs"},"بنود الفاتورة الأصلية"),table(["البيان","الطبيعة","كود الصنف / الحساب","الكمية","السعر","الإجمالي"],lineRows,null,{hideSearch:true})),
+    h("div",{className:"space-y-1"},h("strong",{className:"text-xs"},"المرفقات الأصلية"),linkedAttachments.length?table(["اسم الملف","النوع","الحجم","الإجراء"],linkedAttachments.map(attachment=>h("tr",{key:attachment.id||attachment.fileName,className:"border-t"},
+     h("td",{className:"p-2"},attachment.fileName||"—"),
+     h("td",{className:"p-2"},attachment.mimeType||"—"),
+     h("td",{className:"p-2 text-end"},fmt((Number(attachment.size)||0)/1024)+" KB"),
+     h("td",{className:"p-2"},button("تحميل المرفق",()=>downloadFinancialAttachment(linkedDocument.id,attachment),"muted"))
+    )),null,{hideSearch:true}):h("p",{className:"text-xs text-slate-500"},"لا توجد مرفقات محفوظة على المستند الأصلي."))
+   ):h("p",{className:"rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600"},"اضغط «عرض المستند الأصلي» لجلب بياناته مباشرة من سجل المستندات.")
+  ));
+ };
+ const removeInvoiceAttachmentsBeforeDelete=async doc=>{
+  const attachments=Object.values(doc&&doc.attachments||{});
+  let removed=0;
+  for(const attachment of attachments){
+   if(!attachment||!attachment.id)continue;
+   const metadataResult=await api("","POST",{action:"deleteAttachment",documentId:doc.id,attachmentId:attachment.id});
+   const metadataRemoved=!metadataResult.alreadyUnlinked;
+   try{
+    const auth=window.PEST_FIREBASE_AUTH&&window.PEST_FIREBASE_AUTH.currentUser;
+    if(!auth)throw new Error("جلسة الدخول انتهت. أعد تسجيل الدخول.");
+    const token=await auth.getIdToken();
+    const response=await fetch(base+"/attachments",{method:"DELETE",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({entityType:"financial",entityId:doc.id,id:attachment.id})});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(data.error||"تعذر حذف المرفق من Google Drive.");
+    removed++;
+   }catch(error){
+    if(metadataRemoved)await api("","POST",{action:"addAttachment",documentId:doc.id,attachment}).catch(()=>null);
+    throw new Error("لم يتم حذف الفاتورة لأن حذف المرفق "+String(attachment.fileName||attachment.id)+" لم يكتمل: "+String(error.message||error));
+   }
+  }
+  return removed;
+ };
  const reviewAccountLabel=code=>{
   const account=accounts.find(item=>String(item.code)===String(code));
   return (code||'—')+(account?' — '+account.name:'');
@@ -3987,6 +4073,7 @@ const renderReview=()=>panel('مركز المراجعة والفحص والاع�
     (selected.reviewReason||'')?h('p',{className:'rounded-lg border border-amber-200 bg-amber-50 p-2 text-sm text-amber-900'},'ملاحظة المراجعة السابقة: '+selected.reviewReason):null,
    (selected.errors||[]).length?h('ul',{className:'list-disc pr-5 text-rose-700'},selected.errors.map((x,i)=>h('li',{key:i},x))):null,
    (selected.warnings||[]).length?h('ul',{className:'list-disc pr-5 text-amber-700'},selected.warnings.map((x,i)=>h('li',{key:i},x))):null,
+   selected.type==='invoice'&&selected.duplicateOf?renderDuplicateSourcePanel(selected):null,
     selected.type==='invoice'&&canFinance("review","edit")?panel('استكمال وتصحيح بيانات الفاتورة','يمكن للمراجع تعديل بيانات الرأس وكود الضريبة والبنود ثم حفظ التصحيحات قبل الاعتماد.',h('div',{className:'space-y-3'},
      h('div',{className:'grid md:grid-cols-3 gap-2'},
       field('رقم الفاتورة',selected.number||'',v=>setSelected(old=>Object.assign({},old,{number:v}))),
@@ -4093,7 +4180,7 @@ const renderReview=()=>panel('مركز المراجعة والفحص والاع�
     h('td',{className:'p-2 whitespace-nowrap'},status(x.status)),
     h('td',{className:'p-2 min-w-[110px]'},errors.length?h('div',{className:'text-rose-700 font-bold'},'أخطاء: '+errors.length):null,warnings.length?h('div',{className:'text-amber-700 font-bold'},'تنبيهات: '+warnings.length):null,!errors.length&&!warnings.length?'—':null),
     h('td',{className:'p-2 min-w-[120px]'},x.attachmentUploadStatus==='pending'?'المرفق يحتاج إعادة رفع':x.attachmentFileName||'—'),
-    h('td',{className:'p-2'},button('فتح',()=>{void openReviewItem(x);},'muted'))
+    h('td',{className:'p-2'},h('div',{className:'flex flex-wrap gap-1'},button('فتح',()=>{void openReviewItem(x);},'muted'),x.type==='invoice'&&x.duplicateOf?button('عرض الأصل',()=>{setSelected(x);void loadDuplicateSource(x);},'muted',duplicateSourceLoading):null))
    );
   })),
    renderReviewJournalEditor()
