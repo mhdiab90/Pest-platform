@@ -3571,3 +3571,5 @@ export default {
     }
   }
 };
+
+// Smart closing and review UI release: keep the Cloudflare production build in sync with main.
