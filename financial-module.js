@@ -3315,6 +3315,8 @@ const renderJournal = function() {
    const expectedAccountType=invoice.type==='purchase'?'expense':'revenue';
    const accountOptions=posting.filter(function(a){return a.type===expectedAccountType;}).map(function(a){return {value:a.code,label:a.code+' — '+a.name};});
    const centerOptions=[{value:'',label:'بدون'}].concat(activeCenters.map(function(x){return {value:x.code,label:x.code+' — '+x.name};}));
+   const warehouseOptions=[{value:'default',label:'المخزن الافتراضي'}].concat(rows(master.warehouses).filter(function(warehouse){return warehouse.active!==false;}).map(function(warehouse){return {value:warehouse.code,label:warehouse.code+' — '+warehouse.name};}));
+   if(line.warehouseCode&&!warehouseOptions.some(function(option){return option.value===line.warehouseCode;}))warehouseOptions.push({value:line.warehouseCode,label:line.warehouseCode+' — كود مخزن يحتاج مراجعة'});
    return h('div',{key:index,className:'grid grid-cols-1 md:grid-cols-12 gap-2 p-3 border bg-slate-50 rounded-xl'},
     h('div',{className:'md:col-span-3'},field('وصف البند',line.description,function(v){updateI(index,'description',v);})),
     h('div',{className:'md:col-span-2'},select('طبيعة البند',line.kind,function(v){updateI(index,'kind',v);},[{value:'stock',label:'بضاعة / صنف يدخل المخزون'},{value:'service',label:'مصروف أو خدمة لا تدخل المخزون'}])),
@@ -3323,7 +3325,8 @@ const renderJournal = function() {
     h('div',{className:'md:col-span-1'},field('السعر',line.unitPrice,function(v){updateI(index,'unitPrice',v);},'number')),
     h('div',{className:'md:col-span-1'},field('الخصم',line.discount,function(v){updateI(index,'discount',v);},'number')),
     h('div',{className:'md:col-span-1'},selectWithAdd('مركز التكلفة',line.costCenterId,function(v){updateI(index,'costCenterId',v);},centerOptions,'costCenters')),
-    h('div',{className:'md:col-span-1 flex items-end'},button('حذف',function(){setInvoice(function(old){return Object.assign({},old,{lines:old.lines.filter(function(x,j){return j!==index;})});});},'danger'))
+    line.kind==='stock'?h('div',{className:'md:col-span-12 flex flex-wrap items-center justify-end gap-2'},h('div',{className:'w-full md:w-1/3'},select('المخزن',line.warehouseCode||'default',function(v){updateI(index,'warehouseCode',v);},warehouseOptions))):null,
+    h('div',{className:'md:col-span-1 flex items-end'},button('حذف',function(){setInvoice(function(old){return Object.assign({},old,{lines:old.lines.filter(function(x,j){return j!==index;})});},'danger'))
    );
   });
   const addInvoiceLine = button('إضافة بند',function(){setInvoice(function(old){return Object.assign({},old,{lines:old.lines.concat([{description:'',kind:'stock',itemCode:'',quantity:'1',unit:'قطعة',unitPrice:'',discount:'',accountCode:'6100',incomeAccountCode:'4100',costCenterId:'',warehouseCode:'default'}])});});});
@@ -4008,7 +4011,8 @@ const renderReview=()=>panel('مركز المراجعة والفحص والاع�
        h('div',{className:'md:col-span-1'},field('الكمية',line.quantity==null?'':String(line.quantity),v=>setLine('quantity',v),'number')),
        h('div',{className:'md:col-span-1'},field('السعر',line.unitPrice==null?'':String(line.unitPrice),v=>setLine('unitPrice',v),'number')),
        h('div',{className:'md:col-span-1'},field('الخصم',line.discount==null?'':String(line.discount),v=>setLine('discount',v),'number')),
-       h('div',{className:'md:col-span-2'},field('مركز التكلفة',line.costCenterId||'',v=>setLine('costCenterId',v)))
+       h('div',{className:'md:col-span-2'},field('مركز التكلفة',line.costCenterId||'',v=>setLine('costCenterId',v))),
+       line.kind==='stock'?h('div',{className:'md:col-span-12'},select('المخزن',line.warehouseCode||'default',v=>setLine('warehouseCode',v),[{value:'default',label:'المخزن الافتراضي'}].concat(rows(master.warehouses).filter(warehouse=>warehouse.active!==false).map(warehouse=>({value:warehouse.code,label:warehouse.code+' — '+warehouse.name}))).concat(line.warehouseCode&&!rows(master.warehouses).some(warehouse=>warehouse.code===line.warehouseCode&&warehouse.active!==false)?[{value:line.warehouseCode,label:line.warehouseCode+' — كود يحتاج مراجعة'}]:[]))):null
       );
      })),
      button('إضافة بند للفاتورة',()=>setSelected(old=>Object.assign({},old,{lines:(old.lines||[]).concat([{description:'',kind:'',quantity:'',unitPrice:'',discount:'',itemCode:'',accountCode:'',incomeAccountCode:'',costCenterId:'',warehouseCode:'default'}])})),'muted'),
