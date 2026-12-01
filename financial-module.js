@@ -3824,6 +3824,7 @@ const renderCostCenterAnalysis = function() {
      reviewDetailItem("الحالة الحالية",status(linkedDocument.status))
     ),
     terminal?h("p",{className:"rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900"},"المستند الأصلي حالته "+status(linkedDocument.status)+"؛ لذلك قد يكون تحذير التكرار قديمًا، ويجب إعادة فحصه قبل رفض الفاتورة الجديدة."):null,
+    linkedDocument&&(linkedDocument.status==="posted"||linkedDocument.journalId)?h("p",{className:"rounded-lg border border-slate-200 bg-slate-50 p-2 text-xs text-slate-700"},"المستند الأصلي مرحّل محاسبيًا؛ لا يمكن حذفه مباشرة حتى لا تتغير الأرصدة أو حركة المخزون. استخدم القيد العكسي أو حذف القيد ومصدره وفق الإجراء المحاسبي."):null,
     h("div",{className:"space-y-1"},h("strong",{className:"text-xs"},"بنود الفاتورة الأصلية"),table(["البيان","الطبيعة","كود الصنف / الحساب","الكمية","السعر","الإجمالي"],lineRows,null,{hideSearch:true})),
     h("div",{className:"space-y-1"},h("strong",{className:"text-xs"},"المرفقات الأصلية"),linkedAttachments.length?table(["اسم الملف","النوع","الحجم","الإجراء"],linkedAttachments.map(attachment=>h("tr",{key:attachment.id||attachment.fileName,className:"border-t"},
      h("td",{className:"p-2"},attachment.fileName||"—"),
