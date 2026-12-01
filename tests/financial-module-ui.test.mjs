@@ -31,13 +31,18 @@ test("finance module export version must match the version requested by the load
   assert.equal(exportedBuild, requestedBuild, "loader and module build identifiers must match");
 });
 
-test("finance module loader resolves the asset next to the app bundle and reports stalled loads", () => {
+test("finance module loader retries app, document and origin asset paths and validates the module version", () => {
   assert.match(indexHtml, /const appScript=Array\.from\(document\.scripts\)\.find/);
   assert.ok(indexHtml.includes("filename.startsWith('app.')&&filename.endsWith('.js')"));
-  assert.match(indexHtml, /new URL\('\.\/financial-module\.js',assetBase\)/);
-  assert.match(indexHtml, /window\.setTimeout\(\(\)=>\{/);
-  assert.match(indexHtml, /استغرق تحميل مكوّن الحسابات وقتًا أطول من المعتاد/);
-  assert.match(indexHtml, /moduleUrl\.pathname/);
+  assert.match(indexHtml, /const candidateUrls=\[\],seenUrls=new Set\(\)/);
+  assert.match(indexHtml, /addCandidate\(appScript&&appScript\.src\)/);
+  assert.match(indexHtml, /addCandidate\(document\.baseURI\|\|window\.location\.href\)/);
+  assert.match(indexHtml, /new URL\('\/financial-module\.js',window\.location\.origin\)/);
+  assert.match(indexHtml, /const tryNextCandidate=\(\)=>\{/);
+  assert.match(indexHtml, /currentTimer=window\.setTimeout\(/);
+  assert.match(indexHtml, /window\.PEST_FINANCE_MODULE_VERSION===FINANCE_MODULE_BUILD/);
+  assert.match(indexHtml, /تعذر تحميل مكوّن الحسابات من مسارات النشر المتاحة/);
+  assert.match(indexHtml, /useState\(\(\)=>window\.PEST_FINANCE_MODULE_VERSION===FINANCE_MODULE_BUILD\?window\.PEST_FINANCE_MODULE:null\)/);
 });
 
 test("financial tables align RTL amounts below matching headers", () => {
@@ -807,7 +812,7 @@ test("refundable third-party deposits have a separate analytic registry, picker,
   assert.match(source, /value:"securityDepositParty",label:"تأمينات مستردة لدى الغير"/);
   assert.match(source, /securityDepositParty:"كشف حساب تأمينات مستردة لدى الغير"/);
   assert.match(source, /securityDepositParties:\{\}/);
-  assert.match(indexHtml, /20261201-invoice-editor-unified-coding-stay-v1/);
+  assert.match(indexHtml, /20261201-finance-module-loader-fallback-v2/);
 });
 
 test("refundable deposit quick coding works in journal entry, review editing, and legacy archive correction", () => {
@@ -924,7 +929,7 @@ test("journal register filters entries by account code or account name across al
   assert.ok(journal.includes("setJournalAccountSearch('')"));
   assert.ok(journal.includes("accountFilteredJournalRows.length"));
   assert.ok(journal.includes("accountFilteredJournalRows.map"));
-  assert.ok(indexHtml.includes("20261201-invoice-editor-unified-coding-stay-v1"));
+  assert.ok(indexHtml.includes("20261201-finance-module-loader-fallback-v2"));
 });
 
 test("financial attachment manager uses the financial API to unlink invoice metadata", () => {
@@ -998,7 +1003,7 @@ test("comprehensive journal search includes hidden line-level account, party and
   assert.match(source, /journalPartyByCode\.get\(partyId\)/);
   assert.match(source, /journalCenterByCode\.get\(centerCode\)/);
   assert.match(source, /'data-search':journalRecordSearchText\(x\)/);
-  assert.match(indexHtml, /20261201-invoice-editor-unified-coding-stay-v1/);
+  assert.match(indexHtml, /20261201-finance-module-loader-fallback-v2/);
 });
 
 
@@ -1135,7 +1140,7 @@ test("daily and review journal amount inputs automatically fill the remaining op
   assert.ok(source.includes("if(editingManaged)return {lines:nextLines,autoCell:null}"));
   assert.ok(source.includes('const side=difference>0?"credit":"debit"'));
   assert.ok(source.includes("يمكنك تعديل القيمة يدويًا"));
-  assert.ok(source.includes("20261201-invoice-editor-unified-coding-stay-v1"));
+  assert.ok(source.includes("20261201-finance-module-loader-fallback-v2"));
 });
 
 
@@ -1196,5 +1201,5 @@ test("invoice coding uses in-screen quick-add and closes only after the final un
   assert.ok(source.includes("if(!ocrSuggestions.party&&!remainingItems.length)setInvoiceCodingModalOpen(false)"));
   assert.ok(source.includes("partyId:code,partyName:partyName(saved),partyTaxNumber:partyTaxNumber(saved)"));
   assert.ok(source.includes("itemCode:code"));
-  assert.ok(source.includes('window.PEST_FINANCE_MODULE_VERSION="20261201-invoice-editor-unified-coding-stay-v1"'));
+  assert.ok(source.includes('window.PEST_FINANCE_MODULE_VERSION="20261201-finance-module-loader-fallback-v2"'));
 });
