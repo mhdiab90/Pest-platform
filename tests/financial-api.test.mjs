@@ -1396,6 +1396,9 @@ test("legacy pending invoices persist their original duplicate link when approva
   assert.equal(reviewItems.items[candidate.id].duplicateOf,originalId,"the review list receives the original invoice ID");
   const originalLookup=await invoke("GET","?resource=document&id="+encodeURIComponent(originalId));
   assert.equal(originalLookup.item.id,originalId,"the original invoice can be opened directly from the duplicate reference");
+  const explicitDuplicateApproval=await invoke("POST","",{action:"review",id:candidate.id,decision:"approveDuplicate",reason:"Reviewed the original and explicitly approved this duplicate"});
+  assert.equal(explicitDuplicateApproval.status,"posted","the reviewer can still deliberately approve a duplicate after inspecting its original");
+  assert.equal(read("documents/"+candidate.id+"/duplicateOf"),originalId,"the posted duplicate keeps its link to the original invoice");
 });
 
 test("invoice drafts and review invoices are permanently deleted and their fingerprints are released", async () => {
