@@ -1367,26 +1367,37 @@ test("posted manual journal edits create reviewed revisions and preserve the ori
   assert.equal(read("ledger/1110/2026-11/"+deleteDraft.id+"_2"),null);
 });
 
-test("invoice drafts can be deleted and review invoices can be safely cancelled", async () => {
+test("invoice drafts and review invoices are permanently deleted and their fingerprints are released", async () => {
   await invoke("GET","?resource=bootstrap");
   const draft=await invoke("POST","",{action:"saveInvoiceDraft",type:"purchase",date:"2026-11-19",number:"PUR-DELETE-01",partyId:"",lines:[{description:"Draft item",kind:"stock",itemCode:"",quantity:1,unitPrice:10}]});
   assert.equal(draft.status,"draft");
-  const removed=await invoke("POST","",{action:"deleteInvoice",id:draft.id,reason:"wrong upload"});
-  assert.equal(removed.status,"deleted");
-  assert.equal(removed.deleted,true);
-  assert.equal(read("documents/"+draft.id+"/status"),"deleted");
+  const removedDraft=await invoke("POST","",{action:"deleteInvoice",id:draft.id,reason:"wrong upload"});
+  assert.equal(removedDraft.status,"deleted");
+  assert.equal(removedDraft.deleted,true);
+  assert.equal(removedDraft.permanent,true);
+  assert.equal(read("documents/"+draft.id),null,"deleting a draft removes the complete document record");
   assert.equal(read("reviewQueue/"+draft.id),null);
 
   write("vendors/VENDOR-CANCEL-01",{code:"VENDOR-CANCEL-01",name:"Cancel Supplier",partyType:"vendor"});
   write("parties/VENDOR-CANCEL-01",{code:"VENDOR-CANCEL-01",name:"Cancel Supplier",partyType:"vendor"});
-  const pending=await invoke("POST","",{action:"submitInvoice",type:"purchase",date:"2026-11-19",number:"PUR-CANCEL-01",partyId:"VENDOR-CANCEL-01",partyName:"Cancel Supplier",currency:"EGP",lines:[{description:"Service",kind:"service",accountCode:"6100",quantity:1,unitPrice:100}]});
+  const invoiceData={action:"submitInvoice",type:"purchase",date:"2026-11-19",number:"PUR-CANCEL-01",partyId:"VENDOR-CANCEL-01",partyName:"Cancel Supplier",currency:"EGP",lines:[{description:"Service",kind:"service",accountCode:"6100",quantity:1,unitPrice:100}]};
+  const pending=await invoke("POST","",invoiceData);
   assert.equal(pending.status,"pending_review");
   assert.ok(read("reviewQueue/"+pending.id));
-  const cancelled=await invoke("POST","",{action:"deleteInvoice",id:pending.id,reason:"uploaded by mistake"});
-  assert.equal(cancelled.status,"cancelled");
-  assert.equal(read("documents/"+pending.id+"/status"),"cancelled");
+  const original=read("documents/"+pending.id),fingerprint=original.fingerprint;
+  assert.ok(fingerprint);
+  assert.equal(read("documentFingerprints/"+fingerprint).documentId,pending.id);
+  const removedPending=await invoke("POST","",{action:"deleteInvoice",id:pending.id,reason:"uploaded by mistake"});
+  assert.equal(removedPending.status,"deleted");
+  assert.equal(removedPending.permanent,true);
+  assert.equal(read("documents/"+pending.id),null,"review invoice records are physically removed, not just marked cancelled");
   assert.equal(read("reviewQueue/"+pending.id),null);
-  await assert.rejects(invoke("POST","",{action:"deleteInvoice",id:pending.id}),/حالتها الحالية/);
+  assert.equal(read("documentFingerprints/"+fingerprint),null,"the deleted invoice releases its duplicate fingerprint");
+  await assert.rejects(invoke("POST","",{action:"deleteInvoice",id:pending.id}),/غير موجودة/);
+
+  const uploadedAgain=await invoke("POST","",invoiceData);
+  assert.equal(uploadedAgain.status,"pending_review","a new upload is not blocked by the deleted invoice's old fingerprint");
+  assert.equal(uploadedAgain.duplicateOf||"","");
 });
 
 
