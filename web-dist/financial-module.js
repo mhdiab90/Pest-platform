@@ -6175,6 +6175,41 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   ));
  };
 
+ const renderSmartClosingReview=()=>panel('الإقفال والمراجعة الذكية','مركز مستقل لإقفال الفترة ومراجعة أرصدة الأستاذ العام والأطراف، واكتشاف الانحرافات والمخاطر قبل تجهيز قيود التسوية. لا يتم تعديل الأرصدة أو ترحيل التسويات تلقائيًا؛ كل معالجة تمر عبر مسودة قيد ثم المراجعة والاعتماد.',h('div',{className:'space-y-3'},
+  h('div',{className:'flex flex-wrap items-end justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3'},
+   h('div',{className:'flex flex-wrap items-end gap-2'},
+    field('من شهر',period.from,value=>setPeriod(previous=>Object.assign({},previous,{from:value})),'month'),
+    field('إلى شهر',period.to,value=>setPeriod(previous=>Object.assign({},previous,{to:value})),'month')
+   ),
+   h('div',{className:'flex flex-wrap gap-2'},
+    button('تحديث أرصدة الفترة',()=>void loadPeriod(),'muted',busy),
+    button(integrityAuditBusy?'جارٍ الفحص...':'تشغيل فحص سلامة القيود',runUnifiedReview,'primary',integrityAuditBusy||!canFinance('journal','view'))
+   )
+  ),
+  panel('فحص سلامة القيود والدفاتر','اختبارات بنيوية ورقابية مستقلة عن تحليل أرصدة الحسابات والأطراف. راجع النتائج والتوصيات قبل فتح القيد أو تطبيق أي معالجة.',h('div',{className:'space-y-3'},
+   panel('نطاق الفحص','يشمل الفحص اتزان القيود وصحة الحسابات والتوجيه، الأطراف التحليلية، جهات التمويل، مراكز التكلفة، الضرائب، الفواتير وربط الأطراف، السداد والتحصيل، ومطابقة الأستاذ المساعد وميزان المراجعة.',h('div',{className:'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2'},
+    ...[
+     {title:'سلامة القيد والتوازن',description:'وجود سطرين على الأقل، وصحة المبالغ، وعدم وجود قيم سالبة أو تحميل المدين والدائن في السطر نفسه، ومطابقة إجمالي الطرفين حتى مستوى القرش.'},
+     {title:'صحة الحساب والتوجيه',description:'التأكد من وجود الحساب في الدليل، وأنه نشط ويقبل الترحيل وليس حسابًا تجميعيًا، وأن كل سطر موجّه إلى كود صحيح.'},
+     {title:'الأطراف التحليلية',description:'التأكد من إلزامية الطرف التحليلي وصحة نوعه وكوده، ومطابقة العملاء والموردين وجهات التمويل مع سجلاتها المستقلة.'},
+     {title:'جهات التمويل',description:'حساب 2150 يرتبط بدليل جهات التمويل المستقل فقط، ولا يقبل كود مورد. تتم مطابقة اسم الممول الوارد في بيان القيد مع سجل الممول.'},
+     {title:'مراكز التكلفة',description:'التحقق من أن مركز التكلفة المرتبط بكل سطر موجود في دليل مراكز التكلفة.'},
+     {title:'توجيه الضرائب',description:'قيمة مضافة مدخلات إلى 1410، ومخرجات إلى 2110، وخصم/إضافة إلى 2120، مع مراجعة توافق نوع الكود الضريبي مع حسابه المحاسبي.'},
+     {title:'الفواتير وربط الأطراف',description:'مطابقة حساب المورد 281 أو العميل 1210 مع طرف الفاتورة المصدر، والتأكد من عدم سقوط حساب الرقابة أو تغيير كود الطرف.'},
+     {title:'ضريبة الخصم والإضافة',description:'مقارنة الطرف التحليلي على 2120 بالطرف المقابل في حساب المورد 281 أو العملاء 1210، وإظهار اختلاف الكود والسبب.'},
+     {title:'السداد والتحصيل',description:'فحص توجيه مدفوعات الموردين وتحصيلات العملاء، ومطابقة سداد الضرائب واسترداد القيمة المضافة مع مبالغ المستند والحسابات المقابلة.'},
+     {title:'مطابقة الأستاذ المساعد',description:'مقارنة حركة كل حساب رقابي بإجمالي الأطراف التحليلية التابعة له، وإظهار فروق المدين والدائن حتى 0.01 جنيه.'},
+     {title:'دفتر الأستاذ وميزان المراجعة',description:'مطابقة القيود المرحّلة مع فهرس الأستاذ حسب الحساب والفترة، واكتشاف الفهرس المفقود أو غير المؤرخ، وفحص اتزان إجمالي ميزان المراجعة.'},
+     {title:'إعدادات الحسابات الرئيسية',description:'مراجعة نوع الحساب وطبيعته وربطه بالأستاذ المساعد للحسابات 1410 و2110 و2120 و2150 و281 و1210، مع التنبيه للقيود المعادة للتصحيح.'}
+    ].map((rule,index)=>h('div',{key:index,className:'rounded-lg border border-slate-200 bg-white p-3 min-w-0'},
+     h('div',{className:'text-xs font-extrabold text-slate-800 mb-1'},String(index+1)+'. '+rule.title),
+     h('p',{className:'text-xs leading-6 text-slate-600'},rule.description)
+    ))
+   )),
+   integrityAudit?renderIntegrityAuditPanel():h('div',{className:'rounded-lg border border-dashed border-slate-300 p-4 text-center text-sm text-slate-500'},'لم يتم تشغيل فحص سلامة القيود بعد. شغّل الفحص لعرض الأخطاء والتنبيهات والتوصيات.')
+  )),
+  canFinance('reports','view')?renderAccountReview():null
+ ));
  const renderQuickAdd = function() {
   if(!quickAddType)return null;
   const change=function(key,value){setQuickAddForm(function(old){return Object.assign({},old,{[key]:value});});};
@@ -6435,7 +6470,8 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
  if(tab==='tax')content=renderTax();
  if(tab==='reports')content=renderReports();
  if(tab==='accountAnalysis')content=renderAccountAnalysis();
- if(tab==='accountReview')content=renderReview();
+ if(tab==='accountReview')content=renderSmartClosingReview();
+ if(tab==='smartClosingReview')content=renderSmartClosingReview();
  return h('div',{className:'pest-finance-workspace p-2 md:p-3 space-y-2',dir:rtl?'rtl':'ltr'},
   h('style',null,`
    .pest-finance-workspace[dir="rtl"] table{direction:rtl!important;text-align:right!important;}
