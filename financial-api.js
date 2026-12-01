@@ -3197,7 +3197,8 @@ if(action==="forwardInvoiceAssignment"){
     else if(!party)errors.push("المورد أو العميل غير مسجل في البيانات الأساسية بالنوع الصحيح.");
     else{inv.partyName=txt(party.name||party.companyName||party.legalName||party.supplierName||party.vendorName||party.customerName||party.clientName||inv.partyName,180);inv.partyTaxNumber=party.taxNumber||party.taxRegistrationNumber||party.registrationNumber||party.registrationNo||party.vatNumber||party.taxId||inv.partyTaxNumber||"";}
    }
-   const invoiceChart=(await adminRead("chartOfAccounts"))||{},invoiceItems=(await adminRead("items"))||{};
+   const invoiceChart=(await adminRead("chartOfAccounts"))||{},invoiceItems=(await adminRead("items"))||{},invoiceCenters=(await adminRead("costCenters"))||{};
+   try{errors.push(...invoiceJournalOverrideErrors(inv,invoiceChart,invoiceCenters));}catch(error){errors.push(String(error.message||error));}
    inv.lines.forEach((line,index)=>{
     if(!txt(line.description,250))errors.push("وصف البند "+(index+1)+" مطلوب");
     if(!(Number(line.quantity)>0))errors.push("الكمية غير صحيحة في البند "+(index+1));
@@ -3810,39 +3811,42 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
   else if(doc.type==="invoice"){
     const inv=doc,items=(await adminRead("items"))||{},centers=(await adminRead("costCenters"))||{},chart=(await adminRead("chartOfAccounts"))||{},taxCodes=(await adminRead("taxCodes"))||{},purchase=inv.invoiceType==="purchase";
     const validationErrors=invoiceReviewErrors(inv,taxCodes,chart,items);
-    if(validationErrors.length)throw new Error("لا يمكن اعتماد الفاتورة قبل استكمالها: "+validationErrors.join("؛ "));
+    try{validationErrors.push(...invoiceJournalOverrideErrors(inv,chart,centers));}catch(error){validationErrors.push(String(error.message||error));}
+    if(validationErrors.length)throw new Error("لا يمكن اعتماد الفاتورة قبل استكمالها: "+[...new Set(validationErrors)].join("؛ "));
     const tot=invoiceTotals(inv),partyId=id(inv.partyId),lines=[];
    const projectCenter=inv.projectCode?Object.values(centers).find(function(center){return center&&(center.projectCode===inv.projectCode||center.code===inv.projectCode);}):null;
 
    const lock=await adminRead("documentFingerprints/"+inv.fingerprint);
    if(lock&&lock.documentId!==doc.id)throw new Error("الفاتورة مكررة ومربوطة بالمستند "+lock.documentId+"؛ ارفضها أو راجع المستند الأصلي قبل الترحيل.");
    const invoiceAmounts=invoiceLineAmounts(inv);
-   for(const amountRow of invoiceAmounts){const l=amountRow.line,value=amountRow.amount;
+   for(let lineIndex=0;lineIndex<invoiceAmounts.length;lineIndex++){const amountRow=invoiceAmounts[lineIndex],l=amountRow.line,value=amountRow.amount;
     if(!["stock","service"].includes(l.kind))throw new Error("طبيعة بند الفاتورة غير صحيحة.");
     if(l.kind==="stock"&&!items[l.itemCode])throw new Error("الصنف "+l.itemCode+" غير معرف بالمخزون. أضفه أو اربطه بكود موجود.");
     if(l.kind==="service"){
      const expectedType=purchase?"expense":"revenue",accountCode=txt(purchase?(l.accountCode||"6100"):(l.incomeAccountCode||"4200"),32),account=chart[accountCode];
      if(!account||account.isGroup||account.active===false||account.type!==expectedType)throw new Error("حساب بند الفاتورة غير صالح: "+accountCode);
     }
-    lines.push(purchase?{accountCode:l.kind==="stock"?"1300":txt(l.accountCode||"6100",32),debit:value,credit:0,description:l.description,costCenterId:l.costCenterId||(projectCenter&&projectCenter.code)||"",projectCode:inv.projectCode||"",itemCode:l.kind==="stock"?l.itemCode:"",quantity:num(l.quantity),warehouseCode:l.warehouseCode||"default"}:{accountCode:l.kind==="stock"?"4100":txt(l.incomeAccountCode||"4200",32),debit:0,credit:value,description:l.description,costCenterId:l.costCenterId||(projectCenter&&projectCenter.code)||"",projectCode:inv.projectCode||"",itemCode:l.kind==="stock"?l.itemCode:"",quantity:num(l.quantity),warehouseCode:l.warehouseCode||"default"});}
-   if(purchase&&tot.vat)lines.push({accountCode:"1410",debit:tot.vat,credit:0,description:"ضريبة مدخلات 14%",taxCode:inv.taxCode||"VAT-IN-14",taxType:inv.taxType||"vat_input"});
-   if(!purchase&&tot.vat)lines.push({accountCode:"2110",debit:0,credit:tot.vat,description:"ضريبة مخرجات 14%",taxCode:inv.taxCode||"VAT-OUT-14",taxType:inv.taxType||"vat_output"});
+    const generated=purchase?{accountCode:l.kind==="stock"?"1300":txt(l.accountCode||"6100",32),debit:value,credit:0,description:l.description,costCenterId:l.costCenterId||(projectCenter&&projectCenter.code)||"",projectCode:inv.projectCode||"",itemCode:l.kind==="stock"?l.itemCode:"",quantity:num(l.quantity),warehouseCode:l.warehouseCode||"default"}:{accountCode:l.kind==="stock"?"4100":txt(l.incomeAccountCode||"4200",32),debit:0,credit:value,description:l.description,costCenterId:l.costCenterId||(projectCenter&&projectCenter.code)||"",projectCode:inv.projectCode||"",itemCode:l.kind==="stock"?l.itemCode:"",quantity:num(l.quantity),warehouseCode:l.warehouseCode||"default"};
+    lines.push(applyInvoiceJournalOverride(inv,"invoiceLine:"+lineIndex,generated));}
+   if(purchase&&tot.vat)lines.push(applyInvoiceJournalOverride(inv,"primaryVat",{accountCode:"1410",debit:tot.vat,credit:0,description:"ضريبة مدخلات 14%",taxCode:inv.taxCode||"VAT-IN-14",taxType:inv.taxType||"vat_input"}));
+   if(!purchase&&tot.vat)lines.push(applyInvoiceJournalOverride(inv,"primaryVat",{accountCode:"2110",debit:0,credit:tot.vat,description:"ضريبة مخرجات 14%",taxCode:inv.taxCode||"VAT-OUT-14",taxType:inv.taxType||"vat_output"}));
    normalizeInvoiceOtherTaxes(inv.otherTaxes).forEach((tax,index)=>{
     const fixed=tax.amount!==""&&tax.amount!==null&&tax.amount!==undefined,amount=rnd(fixed?num(tax.amount):tot.net*num(tax.rate||0)/100);
     if(!amount)return;
     const taxParty=String(tax.accountCode)==="2120"?{partyType:purchase?"vendor":"customer",partyId}:{};
-    lines.push(purchase
+    const generated=purchase
      ?Object.assign({accountCode:tax.accountCode,debit:amount,credit:0,description:tax.description||("ضريبة/رسم إضافي "+(index+1)),taxCode:tax.taxCode||"",taxType:"other"},taxParty)
-     :Object.assign({accountCode:tax.accountCode,debit:0,credit:amount,description:tax.description||("ضريبة/رسم إضافي "+(index+1)),taxCode:tax.taxCode||"",taxType:"other"},taxParty));
+     :Object.assign({accountCode:tax.accountCode,debit:0,credit:amount,description:tax.description||("ضريبة/رسم إضافي "+(index+1)),taxCode:tax.taxCode||"",taxType:"other"},taxParty);
+    lines.push(applyInvoiceJournalOverride(inv,"otherTax:"+index,generated));
    });
    if(purchase){
-    lines.push({accountCode:"281",debit:0,credit:tot.total,description:"فاتورة مشتريات",partyType:"vendor",partyId});
+    lines.push(applyInvoiceJournalOverride(inv,"party",{accountCode:"281",debit:0,credit:tot.total,description:"فاتورة مشتريات",partyType:"vendor",partyId}));
     const supplierLedger=await readAnalyticPartyLedger("vendor",partyId);
     const supplierAdvance=Object.values(supplierLedger).reduce((sum,periodRows)=>sum+Object.values(periodRows||{}).reduce((part,row)=>part+(row.accountCode==="1240"?Number(row.debit||0)-Number(row.credit||0):0),0),0);
     const applied=rnd(Math.min(tot.total,Math.max(0,supplierAdvance)));
     if(applied)lines.push({accountCode:"281",debit:applied,credit:0,description:"تسوية دفعة مقدمة للمورد",partyType:"vendor",partyId},{accountCode:"1240",debit:0,credit:applied,description:"تسوية دفعة مقدمة للمورد",partyType:"vendor",partyId});
    }else{
-    lines.push({accountCode:"1210",debit:tot.total,credit:0,description:"فاتورة مبيعات",partyType:"customer",partyId});
+    lines.push(applyInvoiceJournalOverride(inv,"party",{accountCode:"1210",debit:tot.total,credit:0,description:"فاتورة مبيعات",partyType:"customer",partyId}));
     const customerLedger=await readAnalyticPartyLedger("customer",partyId);
     const customerAdvance=Object.values(customerLedger).reduce((sum,periodRows)=>sum+Object.values(periodRows||{}).reduce((part,row)=>part+(row.accountCode==="2130"?Number(row.credit||0)-Number(row.debit||0):0),0),0);
     const applied=rnd(Math.min(tot.total,Math.max(0,customerAdvance)));
