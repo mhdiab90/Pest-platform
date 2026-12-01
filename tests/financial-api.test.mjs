@@ -1384,6 +1384,8 @@ test("invoice drafts and review invoices are permanently deleted and their finge
   const pending=await invoke("POST","",invoiceData);
   assert.equal(pending.status,"pending_review");
   assert.ok(read("reviewQueue/"+pending.id));
+  const originalLookup=await invoke("GET","?resource=document&id="+encodeURIComponent(pending.id));
+  assert.equal(originalLookup.item.id,pending.id,"the review UI can fetch one original invoice directly by its ID");
   const original=read("documents/"+pending.id),fingerprint=original.fingerprint;
   assert.ok(fingerprint);
   assert.equal(read("documentFingerprints/"+fingerprint).documentId,pending.id);
