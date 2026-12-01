@@ -6128,7 +6128,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
     select('تصفية المراجعة',accountReviewFilter,setAccountReviewFilter,[{value:'all',label:'كل الحسابات'},{value:'nonzero',label:'أرصدة غير صفرية'},{value:'matched',label:'تمت مطابقتها'},{value:'follow_up',label:'تحتاج متابعة'}])
    ),
    h('div',{className:'flex flex-wrap gap-2 items-center'},button('تحديث الأرصدة',loadPeriod,'primary',busy),h('span',{className:'text-xs text-slate-500'},'جميع القيم بالجنيه المصري · الأرصدة تراكمية حتى '+period.to)),
-   panel('قائمة الحسابات وحالة الإقفال','اضغط اسم الحساب لعرض تفاصيله وحركاته. الحسابات التجميعية تشمل الحسابات التابعة.',table(['الحساب','النوع','مدين','دائن','الرصيد الطبيعي','حالة المراجعة'],accountRows)),
+   panel('قائمة الحسابات وحالة الإقفال','اضغط اسم الحساب لعرض تفاصيله وحركاته. الحسابات التجميعية تشمل الحسابات التابعة.',table(['الحساب','النوع','مدين','دائن','الرصيد الطبيعي','حالة الإقفال'],accountRows)),
    selected?h('div',{className:'space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3'},
     h('div',{className:'flex flex-wrap justify-between gap-2 items-center'},
      h('div',null,h('h3',{className:'font-extrabold'},'تفاصيل '+selected.account.code+' — '+selected.account.name),h('p',{className:'text-xs text-slate-500'},'الرصيد حتى '+period.to+' · '+(selected.account.isGroup?'يشمل الحسابات التابعة':'حساب تفصيلي'))),
