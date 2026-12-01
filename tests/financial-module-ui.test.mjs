@@ -10,6 +10,22 @@ const reportsSource = source.slice(source.indexOf("const renderReports=()=>"), s
 const custodyRules = JSON.parse(readFileSync(new URL("../firebase-rules/Pest-Platform-Firebase-Rules-Custody-v15-Financial-Reversal-Protection.json", import.meta.url), "utf8"));
 
 
+test("duplicate invoices expose the original document and permanent delete removes stale invoice fingerprints", () => {
+  assert.match(apiSource, /duplicateOf:document\.duplicateOf\|\|record\.duplicateOf\|\|""/);
+  assert.match(apiSource, /if\(res==="document"\)/);
+  assert.match(apiSource, /requireFinanceArea\("review","view"\)/);
+  assert.match(source, /const loadDuplicateSource=async invoiceDoc=>/);
+  assert.match(source, /\?resource=document&id=/);
+  assert.match(source, /renderDuplicateSourcePanel\(selected\)/);
+  assert.match(source, /button\('عرض الأصل'/);
+  assert.match(source, /const removeInvoiceAttachmentsBeforeDelete=async doc=>/);
+  assert.match(source, /الحذف النهائي للفاتورة/);
+  assert.match(apiSource, /updates\["documents\/"\+docId\]=null/);
+  assert.match(apiSource, /updates\["reviewQueue\/"\+docId\]=null/);
+  assert.match(apiSource, /updates\["documentFingerprints\/"\+previous\.fingerprint\]=null/);
+  assert.match(apiSource, /delete_invoice_permanently/);
+});
+
 test("account analysis drills from account balance to analytical source and posted journal lines", () => {
   assert.ok(source.includes('accountAnalysis:"reports"'));
   assert.ok(source.includes("['accountAnalysis','تحليل الحسابات','Account Analysis']"));
