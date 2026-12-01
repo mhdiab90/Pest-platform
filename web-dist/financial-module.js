@@ -4029,7 +4029,7 @@ const renderIntegrityAuditPanel=()=>{
  });
  return panel(
   'نتائج فحص سلامة القيود والترحيل — '+new Date(integrityAudit.createdAt).toLocaleString('ar-EG-u-nu-latn'),
-  'تم فحص '+integrityAudit.journalCount+' قيدًا ('+integrityAudit.postedCount+' مرحّل) للفترة حتى '+(integrityAudit.period.to||'—')+'. يعرض هذا التقرير سلامة بنية القيود وربطها؛ أما تحليل الأرصدة والانحرافات فيظهر في فاحص المراجع الذكي أدناه. لا ينفذ أي تعديل قبل قرار المستخدم.',
+  'تم فحص '+integrityAudit.journalCount+' قيدًا ('+integrityAudit.postedCount+' مرحّل) للفترة حتى '+(integrityAudit.period.to||'—')+'. يعرض هذا التقرير سلامة بنية القيود وربطها؛ أما تحليل الأرصدة والانحرافات فيظهر في قسم تحليل الحسابات أدناه. لا ينفذ أي تعديل قبل قرار المستخدم.',
   h('div',{className:'space-y-3'},
    h('div',{className:'grid grid-cols-2 md:grid-cols-4 gap-2'},
     metric('أخطاء واجبة المعالجة',String(integrityAudit.errors)),
