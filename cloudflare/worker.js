@@ -12,6 +12,7 @@ const FIREBASE_API_KEY = "AIzaSyBPrzHFEIM3AOFclTzJ1SpG_Nq6BKHgrSo";
 const SCHEDULE_TIME_ZONE = "Africa/Cairo";
 const ANDROID_NOTIFICATION_CHANNEL = "pest_alerts_v3";
 // Refresh the Preview deployment after configuring Preview-only FCM secrets.
+// Deploy the current financial API duplicate-invoice source lookup and permanent-delete safeguards.
 const MAX_PROMPT_LENGTH = 24000;
 const MAX_AGENT_ACTIONS = 5;
 
