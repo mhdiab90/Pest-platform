@@ -2811,6 +2811,23 @@ const submitJournal=async()=>{
      }
     }catch(verificationError){console.warn("Could not verify journal review decision after a transport failure:",String(verificationError&&verificationError.message||verificationError));}
    }
+   if(!recovered&&String(error&&error.message||error).includes("الفاتورة مكررة ومربوطة بالمستند")){
+    try{
+     const verification=await api("?resource=document&id="+encodeURIComponent(documentId));
+     const current=verification&&verification.item;
+     if(current&&current.type==="invoice"&&current.duplicateOf){
+      setSelected(current);
+      setDocuments(old=>{
+       const index=old.findIndex(item=>String(item.id)===String(current.id));
+       if(index<0)return [...old,current];
+       const next=old.slice();next[index]=current;return next;
+      });
+      await loadDuplicateSource(current);
+      setNotice("تم إيقاف الترحيل وحفظ ربط الفاتورة بالمستند الأصلي. راجع بيانات الأصل ومرفقاته المعروضة أسفل تفاصيل الفاتورة قبل اتخاذ قرار الرفض أو اعتماد التكرار.");
+      recovered=true;
+     }
+    }catch(sourceError){console.warn("Could not open the duplicate invoice source after blocking approval:",String(sourceError&&sourceError.message||sourceError));}
+   }
    if(!recovered)setError(error.message||String(error));
   }finally{setBusy(false);}
  };
