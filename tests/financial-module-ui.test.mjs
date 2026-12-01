@@ -807,7 +807,7 @@ test("refundable third-party deposits have a separate analytic registry, picker,
   assert.match(source, /value:"securityDepositParty",label:"تأمينات مستردة لدى الغير"/);
   assert.match(source, /securityDepositParty:"كشف حساب تأمينات مستردة لدى الغير"/);
   assert.match(source, /securityDepositParties:\{\}/);
-  assert.match(indexHtml, /20261130-bank-statement-excel-coding-review-v34/);
+  assert.match(indexHtml, /20261201-journal-auto-balance-v1/);
 });
 
 test("refundable deposit quick coding works in journal entry, review editing, and legacy archive correction", () => {
@@ -920,7 +920,7 @@ test("journal register filters entries by account code or account name across al
   assert.ok(journal.includes("setJournalAccountSearch('')"));
   assert.ok(journal.includes("accountFilteredJournalRows.length"));
   assert.ok(journal.includes("accountFilteredJournalRows.map"));
-  assert.ok(indexHtml.includes("20261130-bank-statement-excel-coding-review-v34"));
+  assert.ok(indexHtml.includes("20261201-journal-auto-balance-v1"));
 });
 
 test("financial attachment manager uses the financial API to unlink invoice metadata", () => {
@@ -994,7 +994,7 @@ test("comprehensive journal search includes hidden line-level account, party and
   assert.match(source, /journalPartyByCode\.get\(partyId\)/);
   assert.match(source, /journalCenterByCode\.get\(centerCode\)/);
   assert.match(source, /'data-search':journalRecordSearchText\(x\)/);
-  assert.match(indexHtml, /20261130-bank-statement-excel-coding-review-v34/);
+  assert.match(indexHtml, /20261201-journal-auto-balance-v1/);
 });
 
 
@@ -1121,4 +1121,15 @@ test("Firebase custody rules block deleting non-empty or financially linked move
   assert.match(writeRule, /!data\.child\('financialJournalId'\)\.exists\(\)/);
   assert.match(writeRule, /!data\.child\('financialReviewStatus'\)\.exists\(\)/);
   assert.match(writeRule, /!data\.child\('linkedProjectEventId'\)\.exists\(\)/);
+});
+
+
+test("daily and review journal amount inputs automatically fill the remaining opposite-side balance without overwriting manual values", () => {
+  assert.match(source, /const rebalanceJournalLines=\\(lines,index,key,value,managedCell\\)=>/);
+  assert.match(source, /rebalanceJournalLines\\(journal\\.lines,i,k,v,journalAutoBalance\\)/);
+  assert.match(source, /rebalanceJournalLines\\(journalModalDraft\\.lines\\|\\|\\[\\],index,key,value,journalModalAutoBalance\\)/);
+  assert.match(source, /if\\(editingManaged\\)return \\{lines:nextLines,autoCell:null\\}/);
+  assert.match(source, /const side=difference>0\\?"credit":"debit"/);
+  assert.match(source, /يمكنك تعديل القيمة يدويًا|يمكنك تعديله يدويًا/);
+  assert.match(source, /20261201-journal-auto-balance-v1/);
 });
