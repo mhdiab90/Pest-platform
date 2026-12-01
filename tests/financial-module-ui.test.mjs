@@ -1160,9 +1160,41 @@ test("invoice OCR opens a dedicated review for missing parties and stock items a
   assert.ok(source.includes("setInvoiceCodingModalOpen(Boolean(detectedCodingSuggestions.party||(detectedCodingSuggestions.items||[]).length))"));
   assert.ok(source.includes("const invoiceCodingModal=invoiceCodingModalOpen&&suggestionCards.length"));
   assert.ok(source.includes("مراجعة وتكويد البيانات غير المسجلة"));
-  assert.ok(source.includes("openPartyMaster((code,createdItem)=>"));
+  assert.ok(source.includes("openQuickAdd('parties',(code,createdItem)=>"));
   assert.ok(source.includes("partyId:code,partyName:partyName(saved),partyTaxNumber:partyTaxNumber(saved)"));
   assert.ok(source.includes("openQuickAdd('items',code=>"));
   assert.ok(source.includes("itemCode:code"));
   assert.ok(source.includes("بعد الحفظ سيتم اختيار الطرف والصنف تلقائيًا في الفاتورة"));
+});
+
+test("invoice editor uses one ordered panel and hides comprehensive search from correction and accounting-preview tables", () => {
+  assert.ok(source.includes("const invoiceEditorPanel=panel('فاتورة العملاء والموردين'"));
+  assert.ok(source.includes("const table=(headers,data,scrollStyle,options)=>"));
+  assert.ok(source.includes("const showSearch=!(options&&options.hideSearch)"));
+  assert.ok(source.includes("previewRows,null,{hideSearch:true}"));
+  assert.ok(source.includes("correctionRows,null,{hideSearch:true}"));
+  const invoicePanelAt = source.indexOf("const invoiceEditorPanel=panel('فاتورة العملاء والموردين'");
+  const renderEndAt = source.indexOf("return h('div',{className:'space-y-4'},invoiceDecisionDoc?decisionPanel:null,invoiceEditorPanel", invoicePanelAt);
+  assert.ok(invoicePanelAt >= 0 && renderEndAt > invoicePanelAt);
+  const grouped = source.slice(invoicePanelAt, renderEndAt);
+  const orderedSections = [
+    "invoiceHead",
+    "otherTaxesPanel",
+    "journalPreview",
+    "invoiceLines",
+    "delegationPanel",
+    "totalsBox"
+  ].map(token => grouped.indexOf(token));
+  assert.ok(orderedSections.every(index => index >= 0));
+  assert.deepEqual(orderedSections, orderedSections.slice().sort((a,b) => a-b));
+});
+
+test("invoice coding uses in-screen quick-add and closes only after the final uncoded record is saved", () => {
+  assert.ok(source.includes("openQuickAdd('parties',(code,createdItem)=>"));
+  assert.ok(source.includes("openQuickAdd('items',(code,savedItem)=>"));
+  assert.ok(source.includes("if(!(ocrSuggestions.items||[]).length)setInvoiceCodingModalOpen(false)"));
+  assert.ok(source.includes("if(!ocrSuggestions.party&&!remainingItems.length)setInvoiceCodingModalOpen(false)"));
+  assert.ok(source.includes("partyId:code,partyName:partyName(saved),partyTaxNumber:partyTaxNumber(saved)"));
+  assert.ok(source.includes("itemCode:code"));
+  assert.ok(source.includes('window.PEST_FINANCE_MODULE_VERSION="20261201-invoice-editor-unified-coding-stay-v1"'));
 });
