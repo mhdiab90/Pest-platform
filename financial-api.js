@@ -451,7 +451,7 @@ function invoiceJournalOverrideErrors(inv,chart,centers){
    if(!["accountCode","description","costCenterId"].includes(field))errors.push("حقل غير مسموح في تعديل السطر "+key+": "+field);
   });
   if(row.description!==undefined&&String(row.description).length>250)errors.push("بيان السطر "+key+" أطول من الحد المسموح.");
-  if(row.costCenterId!==undefined&&String(row.costCenterId||"").trim()&&!centers[String(row.costCenterId).trim()])errors.push("مركز التكلفة المحدد في السطر "+key+" غير موجود أو غير نشط.");
+  if(row.costCenterId!==undefined&&String(row.costCenterId||"").trim()){const center=centers[String(row.costCenterId).trim()];if(!center||center.active===false)errors.push("مركز التكلفة المحدد في السطر "+key+" غير موجود أو غير نشط.");}
   if(row.accountCode===undefined||String(row.accountCode).trim()==="")return;
   const code=txt(row.accountCode,32),account=chart[code];
   if(!account||account.isGroup||account.active===false){
