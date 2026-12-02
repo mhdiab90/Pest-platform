@@ -702,7 +702,7 @@ test("Smart closing audit checks cents, analytical control balances, account map
 });
 
 test("withholding invoice journal lines inherit the same supplier/customer analytical code as their source invoice", () => {
-  assert.match(apiSource, /const taxParty=String\(tax\.accountCode\)==="2120"\?\{partyType:purchase\?"vendor":"customer",partyId\}:\{\}/);
+  assert.match(apiSource, /const taxOverride=invoiceJournalOverrideRow\(inv,"otherTax:"\+index\),taxAccountCode=String\(taxOverride&&taxOverride\.accountCode\|\|tax\.accountCode\|\|""\)/);
   assert.match(apiSource, /Object\.assign\(\{accountCode:tax\.accountCode,debit:amount,credit:0,[\s\S]*taxParty\)/);
   assert.match(apiSource, /Object\.assign\(\{accountCode:tax\.accountCode,debit:0,credit:amount,[\s\S]*taxParty\)/);
 });
