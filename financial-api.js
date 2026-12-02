@@ -3389,7 +3389,7 @@ if(action==="submitCash"){
    reviewPushNotifications=notificationBatch.pushNotifications;
    reviewersNotified=reviewPushNotifications.length;
   }catch(notificationError){console.error("Cash movement entered review queue, but reviewer notifications could not be saved:",String(notificationError&&notificationError.message||notificationError));}
-  return {success:true,id:doc.id,status:doc.status,reviewersNotified,pushNotifications:reviewPushNotifications};
+  return {success:true,id:doc.id,status:doc.status,documentNumber:doc.documentNumber,reviewersNotified,pushNotifications:reviewPushNotifications};
  }
  if(action==="prepareBankImport"||action==="submitBankImport"){
   requireFinanceArea("bank","add");
