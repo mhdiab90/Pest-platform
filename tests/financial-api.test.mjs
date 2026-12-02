@@ -3119,6 +3119,8 @@ test("invoice accounting proposal edits persist and flow into approved purchase 
   await invoke("POST","",{action:"saveMaster",kind:"costCenters",item:{code:"CC-INV-PROP",name:"Invoice Proposal Cost Center",active:true}});
   write("chartOfAccounts/6501",{code:"6501",name:"Maintenance Expense Override",type:"expense",nature:"debit",active:true,isGroup:false});
   write("chartOfAccounts/4201",{code:"4201",name:"Service Revenue Override",type:"revenue",nature:"credit",active:true,isGroup:false});
+  write("chartOfAccounts/1499",{code:"1499",name:"فواتير بدون ضريبة - حساب بديل",type:"asset",nature:"debit",active:true,isGroup:false});
+  write("chartOfAccounts/2199",{code:"2199",name:"مخرجات ضريبة - حساب بديل",type:"liability",nature:"credit",active:true,isGroup:false});
   write("vendors/VENDOR-PROPOSAL-01",{code:"VENDOR-PROPOSAL-01",name:"Proposal Supplier",partyType:"vendor"});
   write("clients/CUSTOMER-PROPOSAL-01",{code:"CUSTOMER-PROPOSAL-01",name:"Proposal Customer",partyType:"customer"});
 
@@ -3128,7 +3130,7 @@ test("invoice accounting proposal edits persist and flow into approved purchase 
     lines:[{description:"Maintenance service",kind:"service",accountCode:"OCR-WRONG-CODE",quantity:1,unitPrice:100}],
     journalLineOverrides:{
       "invoiceLine:0":{accountCode:"6501",description:"Edited maintenance expense",costCenterId:"CC-INV-PROP"},
-      primaryVat:{description:"Edited input VAT description",costCenterId:"CC-INV-PROP"},
+      primaryVat:{accountCode:"1499",description:"Edited input VAT description",costCenterId:"CC-INV-PROP"},
       party:{accountCode:"281",description:"Edited supplier control line",costCenterId:"CC-INV-PROP"}
     }
   });
@@ -3145,7 +3147,8 @@ test("invoice accounting proposal edits persist and flow into approved purchase 
   assert.equal(expense.debit,100);
   assert.equal(expense.costCenterId,"CC-INV-PROP");
   assert.ok(inputVat);
-  assert.equal(inputVat.accountCode,"1410","standard input VAT account remains system controlled");
+  assert.equal(inputVat.accountCode,"1499","the reviewer-selected VAT posting account must be accepted");
+  assert.equal(inputVat.taxCode,"VAT-IN-14","the selected posting account must not silently change the invoice tax classification");
   assert.equal(inputVat.costCenterId,"CC-INV-PROP");
   assert.ok(supplier);
   assert.equal(supplier.accountCode,"281");
@@ -3161,7 +3164,7 @@ test("invoice accounting proposal edits persist and flow into approved purchase 
     lines:[{description:"Consulting service",kind:"service",incomeAccountCode:"4100",quantity:1,unitPrice:200}],
     journalLineOverrides:{
       "invoiceLine:0":{accountCode:"4201",description:"Edited service revenue",costCenterId:"CC-INV-PROP"},
-      primaryVat:{description:"Edited output VAT description"},
+      primaryVat:{accountCode:"2199",description:"Edited output VAT description"},
       party:{accountCode:"1210",description:"Edited customer control line",costCenterId:"CC-INV-PROP"}
     }
   });
@@ -3177,7 +3180,8 @@ test("invoice accounting proposal edits persist and flow into approved purchase 
   assert.equal(revenue.credit,200);
   assert.equal(revenue.costCenterId,"CC-INV-PROP");
   assert.ok(outputVat);
-  assert.equal(outputVat.accountCode,"2110","standard output VAT account remains system controlled");
+  assert.equal(outputVat.accountCode,"2199","the reviewer-selected output VAT posting account must be accepted");
+  assert.equal(outputVat.taxCode,"VAT-OUT-14","the selected posting account must preserve the tax code");
   assert.ok(customer);
   assert.equal(customer.accountCode,"1210");
   assert.equal(customer.debit,228);
@@ -3187,16 +3191,24 @@ test("invoice accounting proposal edits persist and flow into approved purchase 
   assert.equal(salesJournal.lines.reduce((sum,line)=>sum+Number(line.credit||0),0),228);
 });
 
-test("invoice accounting proposal rejects an account with the wrong accounting nature", async () => {
+test("invoice accounting proposal accepts any active posting account and rejects invalid accounts", async () => {
   await invoke("GET","?resource=bootstrap");
   write("vendors/VENDOR-PROPOSAL-INVALID",{code:"VENDOR-PROPOSAL-INVALID",name:"Invalid Proposal Supplier",partyType:"vendor"});
   const submitted=await invoke("POST","",{
-    action:"submitInvoice",type:"purchase",date:"2026-12-01",number:"PUR-PROPOSAL-INVALID-01",
+    action:"submitInvoice",type:"purchase",date:"2026-12-01",number:"PUR-PROPOSAL-ANY-ACCOUNT-01",
     partyId:"VENDOR-PROPOSAL-INVALID",partyName:"Invalid Proposal Supplier",currency:"EGP",taxCode:"VAT-IN-14",taxRate:14,
     lines:[{description:"Maintenance service",kind:"service",accountCode:"6100",quantity:1,unitPrice:100}],
     journalLineOverrides:{"invoiceLine:0":{accountCode:"1110"}}
   });
-  assert.ok(submitted.errors.some(error=>error.includes("مصروفًا")));
+  assert.equal(submitted.status,"pending_review","any active postable account can be selected on an invoice journal line");
+  assert.equal(read("documents/"+submitted.id).journalLineOverrides["invoiceLine:0"].accountCode,"1110");
+  const invalid=await invoke("POST","",{
+    action:"submitInvoice",type:"purchase",date:"2026-12-01",number:"PUR-PROPOSAL-INVALID-ACCOUNT-01",
+    partyId:"VENDOR-PROPOSAL-INVALID",partyName:"Invalid Proposal Supplier",currency:"EGP",taxCode:"VAT-IN-14",taxRate:14,
+    lines:[{description:"Maintenance service",kind:"service",accountCode:"6100",quantity:1,unitPrice:100}],
+    journalLineOverrides:{"invoiceLine:0":{accountCode:"999999"}}
+  });
+  assert.ok((invalid.errors||[]).some(error=>error.includes("غير موجود أو غير قابل للترحيل.")));
 });
 
 
