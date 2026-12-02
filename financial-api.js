@@ -428,6 +428,20 @@ function invoiceJournalOverrideRow(inv,key){
  const row=overrides[key];
  return row&&typeof row==="object"&&!Array.isArray(row)?row:null;
 }
+function normalizeInvoiceStockExpenseLines(inv,chart){
+ if(!inv||inv.invoiceType!=="purchase"||!Array.isArray(inv.lines))return false;
+ let changed=false;
+ inv.lines=inv.lines.map((line,index)=>{
+  if(!line||line.kind!=="stock")return line;
+  const override=invoiceJournalOverrideRow(inv,"invoiceLine:"+index);
+  const selectedCode=String(override&&override.accountCode||"").trim();
+  const selectedAccount=selectedCode&&chart?chart[selectedCode]:null;
+  if(!selectedAccount||selectedAccount.type!=="expense")return line;
+  changed=true;
+  return {...line,kind:"service",accountCode:selectedCode};
+ });
+ return changed;
+}
 function invoiceJournalOverrideErrors(inv,chart,centers){
  const errors=[],overrides=inv&&inv.journalLineOverrides;
  if(overrides===undefined||overrides===null)return errors;
@@ -3301,6 +3315,7 @@ if(action==="forwardInvoiceAssignment"){
     else{inv.partyName=txt(party.name||party.companyName||party.legalName||party.supplierName||party.vendorName||party.customerName||party.clientName||inv.partyName,180);inv.partyTaxNumber=party.taxNumber||party.taxRegistrationNumber||party.registrationNumber||party.registrationNo||party.vatNumber||party.taxId||inv.partyTaxNumber||"";}
    }
    const invoiceChart=(await adminRead("chartOfAccounts"))||{},invoiceItems=(await adminRead("items"))||{},invoiceCenters=(await adminRead("costCenters"))||{},invoiceWarehouses=(await adminRead("warehouses"))||{};
+   normalizeInvoiceStockExpenseLines(inv,invoiceChart);
    try{errors.push(...invoiceJournalOverrideErrors(inv,invoiceChart,invoiceCenters));}catch(error){errors.push(String(error.message||error));}
    inv.lines.forEach((line,index)=>{
     if(!txt(line.description,250))errors.push("وصف البند "+(index+1)+" مطلوب");
@@ -3665,10 +3680,13 @@ if(action==="submitCash"){
      if(value.costCenterId!==undefined)row.costCenterId=txt(value.costCenterId,80);
      if(value.debit!==undefined)row.debit=rnd(num(value.debit));
      if(value.credit!==undefined)row.credit=rnd(num(value.credit));
+     if(value.partyType!==undefined)row.partyType=txt(value.partyType||"",80);
+     if(value.partyId!==undefined)row.partyId=txt(value.partyId||"",120);
      if(value.deleted!==undefined)row.deleted=value.deleted===true;
      next.journalLineOverrides[key]=row;
     });
    }
+   normalizeInvoiceStockExpenseLines(next,chart);
    if(Object.prototype.hasOwnProperty.call(body,"manualJournalLines")){
     if(!Array.isArray(body.manualJournalLines)||body.manualJournalLines.length>50)throw new Error("عدد الأسطر الإضافية في القيد غير صحيح.");
     next.manualJournalLines=body.manualJournalLines.map((line,index)=>{
