@@ -3640,9 +3640,9 @@ if(action==="submitCash"){
     const requested=Number(previous.linkedInvoiceOutstanding||0);
     if(controlAmount>num(previous.amount)+0.01||controlAmount>requested+0.01)throw new Error("سطر تسوية الفاتورة في القيد يتجاوز المبلغ أو الرصيد المفتوح.");
    }
-   const next={...previous,journalLines:lines,journalBalance:validation.balance,updatedAt:now,updatedBy:claims.sub};
+   const next={...previous,journalLines:lines,journalBalance:validation.balance,updatedAt:Date.now(),updatedBy:claims.sub};
    const updates={};updates["documents/"+docId]=next;updates["reviewQueue/"+docId]=reviewRecord(next);
-   updates["audit/"+uid("AUD")]={action:"update_cash_review_journal",documentId:docId,lineCount:lines.length,uid:claims.sub,createdAt:now};
+   updates["audit/"+uid("AUD")]={action:"update_cash_review_journal",documentId:docId,lineCount:lines.length,uid:claims.sub,createdAt:Date.now()};
    await adminPatch(updates);
    return {success:true,id:docId,balance:validation.balance,journalLines:lines};
   }
