@@ -3958,7 +3958,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
    }
    j={id:uid("JRN"),date:doc.date,description:doc.description,reference:doc.reference||"",sourceType:"cash",sourceId:doc.id,currency:doc.currency||"EGP",lines,status:"posted",createdAt:doc.createdAt,createdBy:doc.createdBy,approvedAt:now,approvedBy:claims.sub,postedAt:now};
    Object.assign(updates,journalUpdates(j));
-   if(advanceRecord){advanceRecord.journalId=j.id;advanceRecord.journalNumber=j.number;advanceRecord.documentNumber=doc.documentNumber||"";updates["employeeAdvanceRecords/"+advanceRecord.employeeUid+"/"+doc.id]=advanceRecord;}
+   if(advanceRecord){advanceRecord.journalId=j.id;advanceRecord.journalNumber=j.number||j.id;advanceRecord.documentNumber=doc.documentNumber||"";updates["employeeAdvanceRecords/"+advanceRecord.employeeUid+"/"+doc.id]=advanceRecord;}
    updates["documents/"+docId+"/movementType"]=movement;
    if(custodyMirror||advanceRecord){
     updates["documents/"+docId+"/employeeUid"]=doc.employeeUid;
