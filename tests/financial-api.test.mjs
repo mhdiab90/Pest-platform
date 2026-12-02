@@ -656,6 +656,78 @@ test("supplier linking, delegated invoice completion, staff custody and advances
 
 
 
+
+
+test("other treasury movements post in either direction and employee expense advances stay analytic but non-recoverable", async () => {
+  await invoke("GET","?resource=bootstrap");
+  const employeeUid="EMPLOYEE-EXPENSE-20261202";
+  write("users/"+employeeUid,{uid:employeeUid,fullName:"Employee Expense Test",username:"employee.expense",status:"active",role:"user"});
+
+  const otherReceipt=await invoke("POST","",{action:"submitCash",movementType:"other",cashDirection:"in",date:"2026-12-02",amount:85,currency:"EGP",description:"Miscellaneous treasury receipt",cashAccountCode:"1110",offsetAccountCode:"4200"});
+  assert.match(otherReceipt.documentNumber,/^RCPT-20261202-CASH[A-Z0-9]{32}$/);
+  const otherReceiptPosted=await invoke("POST","",{action:"review",id:otherReceipt.id,decision:"approve",reason:"approve miscellaneous receipt"});
+  assert.equal(otherReceiptPosted.status,"posted");
+  const receiptJournal=read("journals/"+otherReceiptPosted.journalId);
+  assert.ok(receiptJournal.lines.some(line=>line.accountCode==="1110"&&line.debit===85),"other incoming movement debits cash");
+  assert.ok(receiptJournal.lines.some(line=>line.accountCode==="4200"&&line.credit===85),"other incoming movement credits the selected revenue account");
+
+  const otherPayment=await invoke("POST","",{action:"submitCash",movementType:"other",cashDirection:"out",date:"2026-12-02",amount:35,currency:"EGP",description:"Miscellaneous treasury payment",cashAccountCode:"1110",offsetAccountCode:"6100"});
+  assert.match(otherPayment.documentNumber,/^PAY-20261202-CASH[A-Z0-9]{32}$/);
+  const otherPaymentPosted=await invoke("POST","",{action:"review",id:otherPayment.id,decision:"approve",reason:"approve miscellaneous payment"});
+  assert.equal(otherPaymentPosted.status,"posted");
+  const paymentJournal=read("journals/"+otherPaymentPosted.journalId);
+  assert.ok(paymentJournal.lines.some(line=>line.accountCode==="6100"&&line.debit===35),"other outgoing movement debits the selected expense account");
+  assert.ok(paymentJournal.lines.some(line=>line.accountCode==="1110"&&line.credit===35),"other outgoing movement credits cash");
+
+  const expenseAdvance=await invoke("POST","",{action:"submitCash",movementType:"employee_advance_expense",date:"2026-12-02",amount:60,currency:"EGP",description:"Employee allowance expensed directly",employeeUid,cashAccountCode:"1110",offsetAccountCode:"6100"});
+  const expensePosted=await invoke("POST","",{action:"review",id:expenseAdvance.id,decision:"approve",reason:"approve employee advance as expense"});
+  assert.equal(expensePosted.status,"posted");
+  const journal=read("journals/"+expensePosted.journalId);
+  assert.ok(journal.lines.some(line=>line.accountCode==="6100"&&line.debit===60&&line.partyType==="employeeAdvance"&&line.partyId===employeeUid),"expense line keeps the employee analytic party");
+  assert.ok(journal.lines.some(line=>line.accountCode==="1110"&&line.credit===60),"cash is credited for the expense advance");
+
+  const record=read("employeeAdvanceRecords/"+employeeUid+"/"+expenseAdvance.id);
+  assert.equal(record.isExpense,true);
+  assert.equal(record.recoverable,false);
+  assert.equal(record.expenseAccountCode,"6100");
+  assert.equal(record.journalId,expensePosted.journalId);
+  assert.ok(record.journalNumber,"the personal advance record links to the journal number");
+
+  const listed=await invoke("POST","",{action:"listEmployeeAdvanceRecords",employeeUid});
+  assert.ok(listed.items.some(item=>item.id===expenseAdvance.id&&item.isExpense===true),"the employee advance register returns the approved expense record");
+
+  const recovery=await invoke("POST","",{action:"submitCash",movementType:"employee_advance_recovery",date:"2026-12-02",amount:10,currency:"EGP",description:"Attempted recovery from an expense advance",employeeUid,cashAccountCode:"1110"});
+  await assert.rejects(invoke("POST","",{action:"review",id:recovery.id,decision:"approve",reason:"expense advance is not recoverable"}),/أكبر من رصيد السلفة/);
+});
+
+
+
+test("cash statement endpoint returns posted account journals and pending vouchers under cash permission", async () => {
+  await invoke("GET","?resource=bootstrap");
+  const pending=await invoke("POST","",{action:"submitCash",movementType:"other",cashDirection:"in",date:"2026-12-02",amount:91,currency:"EGP",description:"Cash statement pending sample",cashAccountCode:"1110",offsetAccountCode:"4200"});
+  const pendingStatement=await invoke("GET","?resource=cashStatement&accountCode=1110");
+  const pendingRow=pendingStatement.items.find(row=>row.doc&&row.doc.id===pending.id);
+  assert.ok(pendingRow,"pending cash voucher appears in the cashier statement");
+  assert.equal(pendingRow.pending,true);
+  assert.equal(pendingRow.debit,91);
+  assert.equal(pendingRow.credit,0);
+
+  const posted=await invoke("POST","",{action:"review",id:pending.id,decision:"approve",reason:"post statement sample"});
+  assert.equal(posted.status,"posted");
+  const postedStatement=await invoke("GET","?resource=cashStatement&accountCode=1110");
+  const postedRow=postedStatement.items.find(row=>row.journalId===posted.journalId);
+  assert.ok(postedRow,"approved cash voucher is linked to its posted journal");
+  assert.equal(postedRow.pending,false);
+  assert.equal(postedRow.debit,91);
+  assert.equal(postedRow.credit,0);
+  assert.equal(postedRow.doc.id,pending.id);
+
+  await assert.rejects(
+    invoke("GET","?resource=cashStatement&accountCode=6100",undefined,{hasPermission:()=>false,requirePermission:()=>{throw new Error("Permission denied");}}),
+    /Permission denied/
+  );
+});
+
 test("all cash and bank transfer postings remain balanced and synchronized with source documents", async () => {
   await invoke("GET","?resource=bootstrap");
   const movements = [

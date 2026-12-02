@@ -846,7 +846,7 @@ test("refundable third-party deposits have a separate analytic registry, picker,
   assert.match(source, /value:"securityDepositParty",label:"تأمينات مستردة لدى الغير"/);
   assert.match(source, /securityDepositParty:"كشف حساب تأمينات مستردة لدى الغير"/);
   assert.match(source, /securityDepositParties:\{\}/);
-  assert.match(indexHtml, /20261202-treasury-review-v1/);
+  assert.match(indexHtml, /20261202-treasury-analytics-v2/);
 });
 
 test("refundable deposit quick coding works in journal entry, review editing, and legacy archive correction", () => {
@@ -961,7 +961,7 @@ test("journal register filters entries by account code or account name across al
   assert.ok(journal.includes("setJournalAccountSearch('')"));
   assert.ok(journal.includes("accountFilteredJournalRows.length"));
   assert.ok(journal.includes("accountFilteredJournalRows.map"));
-  assert.ok(indexHtml.includes("20261202-treasury-review-v1"));
+  assert.ok(indexHtml.includes("20261202-treasury-analytics-v2"));
 });
 
 test("financial attachment manager uses the financial API to unlink invoice metadata", () => {
@@ -1035,7 +1035,7 @@ test("comprehensive journal search includes hidden line-level account, party and
   assert.match(source, /journalPartyByCode\.get\(partyId\)/);
   assert.match(source, /journalCenterByCode\.get\(centerCode\)/);
   assert.match(source, /'data-search':journalRecordSearchText\(x\)/);
-  assert.match(indexHtml, /20261202-treasury-review-v1/);
+  assert.match(indexHtml, /20261202-treasury-analytics-v2/);
 });
 
 
@@ -1172,7 +1172,7 @@ test("daily and review journal amount inputs automatically fill the remaining op
   assert.ok(source.includes("if(editingManaged)return {lines:nextLines,autoCell:null}"));
   assert.ok(source.includes('const side=difference>0?"credit":"debit"'));
   assert.ok(source.includes("يمكنك تعديل القيمة يدويًا"));
-  assert.ok(source.includes("20261202-treasury-review-v1"));
+  assert.ok(source.includes("20261202-treasury-analytics-v2"));
 });
 
 
@@ -1233,7 +1233,7 @@ test("invoice coding uses in-screen quick-add and closes only after the final un
   assert.ok(source.includes("if(!ocrSuggestions.party&&!remainingItems.length)setInvoiceCodingModalOpen(false)"));
   assert.ok(source.includes("partyId:code,partyName:partyName(saved),partyTaxNumber:partyTaxNumber(saved)"));
   assert.ok(source.includes("itemCode:code"));
-  assert.ok(source.includes('window.PEST_FINANCE_MODULE_VERSION="20261202-treasury-review-v1"'));
+  assert.ok(source.includes('window.PEST_FINANCE_MODULE_VERSION="20261202-treasury-analytics-v2"'));
 });
 
 
@@ -1291,4 +1291,61 @@ test("treasury screen supports receipt and payment vouchers, invoice settlement,
   assert.ok(cashAttachStart>reviewStart&&cashAttachEnd>cashAttachStart);
   assert.match(attachmentPanel, /hideSearch:true/);
   assert.doesNotMatch(attachmentPanel, /بحث شامل/);
+});
+
+
+test("treasury review editors display customer, supplier and employee analytic parties on journal lines", () => {
+  assert.match(source, /const analyticSummary=line=>/);
+  assert.match(source, /الطرف التحليلي/);
+  assert.match(source, /analyticTypeForAccount\(account,line\)/);
+  assert.match(source, /analyticPartyOptions\(type,line\.accountCode,line\.partyId\)/);
+});
+
+test("treasury vouchers offer party-specific searchable invoice selection with Enter and mouse choice", () => {
+  assert.match(source, /const linkedInvoices=isCustomer\|\|isSupplier\?documents\.filter/);
+  assert.match(source, /searchablePicker\("الفواتير المفتوحة للطرف المحدد"/);
+  assert.match(source, /onKeyDown:e=>\{if\(e\.key==='Escape'\).*else if\(e\.key==='Enter'&&matches\.length/);
+  assert.match(source, /cash-linked-invoice-/);
+});
+
+test("treasury account statement includes account journal movements and exposes search filters and journal drill-through", () => {
+  assert.match(source, /const cashStatementRowMap=new Map\(\)/);
+  assert.match(source, /\[\.\.\.journalRecords,\.\.\.balanceJournals,\.\.\.periodJournals\]/);
+  assert.match(source, /cashStatementFilters\.search/);
+  assert.match(source, /cashStatementFilters\.movementType/);
+  assert.match(source, /cashStatementFilters\.status/);
+  assert.match(source, /cashStatementFilters\.direction/);
+  assert.match(source, /cashStatementFilters\.from/);
+  assert.match(source, /cashStatementFilters\.to/);
+  assert.match(source, /openStatementJournal\(row\.journalId\)/);
+  assert.match(source, /كشف حساب الخزينة/);
+});
+
+test("employee treasury movements require an active linked user and expose other and expense advances", () => {
+  assert.match(source, /movementLabels=\{[^}]*other:"أخرى"/);
+  assert.match(source, /employee_advance_expense:"سلفة كمصروف لموظف"/);
+  assert.match(source, /employeeAnalyticOptions=analyticPartyOptions/);
+  assert.match(source, /activeEmployees\.some\(user=>String\(user\.uid\)===String\(option\.value\)\)/);
+  assert.match(source, /يجب ربط كود الموظف بمستخدم داخلي نشط/);
+  assert.match(apiSource, /employee_advance_expense/);
+});
+
+test("personal custody workspace displays approved recoverable and expensed employee advances separately", () => {
+  assert.match(indexHtml, /listEmployeeAdvanceRecords/);
+  assert.match(indexHtml, /cashCustodyAdvanceRows/);
+  assert.match(indexHtml, /سجل السلف للموظف/);
+  assert.match(indexHtml, /السلفة المستحقة قابلة للاسترداد/);
+  assert.match(indexHtml, /employeeAdvanceExpenseTotal|cashCustodyAdvanceExpenseTotal/);
+  assert.match(indexHtml, /20261202-treasury-analytics-v2/);
+});
+
+
+test("cashier statement loads from the cash-permission API, shows loading errors, and drills to journal", () => {
+  assert.match(source, /api\("\?resource=cashStatement&accountCode="\+encodeURIComponent/);
+  assert.match(source, /cashStatementRemoteLoaded\?cashStatementRemoteRows:cashStatementLocalRows/);
+  assert.match(source, /cashStatementRemoteLoading/);
+  assert.match(source, /cashStatementRemoteError/);
+  assert.match(source, /openStatementJournal\(row\.journalId\)/);
+  assert.match(apiSource, /if\(res==="cashStatement"\)/);
+  assert.match(apiSource, /requireFinanceArea\("cash","view"\)/);
 });
