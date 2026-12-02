@@ -4904,7 +4904,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
   finally{setBusy(false);}
  };
  const toggleMasterSelection=(code,checked)=>{
-  const key=String(lineAccountCode||"");
+  const key=String(code||"");
   setSelectedMasterCodes(old=>checked?(old.includes(key)?old:old.concat([key])):old.filter(value=>value!==key));
  };
  const bulkDeleteMasterRecords=async(kind,records,partyType)=>{
