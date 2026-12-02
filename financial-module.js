@@ -4367,7 +4367,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
   const isSupplier=movement==="supplier_payment"||movement==="supplier_refund";
   const isParty=isCustomer||isSupplier;
   const isEmployee=movement.startsWith("employee_");
-  const isOther=movement==="other_receipt"||movement==="other_payment";
+  const isOther=movement==="other"||movement==="other_receipt"||movement==="other_payment";
   const isTransfer=movement==="cash_to_bank"||movement==="bank_to_cash";
   const isTaxPayment=movement==="tax_payment";
   const isVatRefund=movement==="vat_refund";
@@ -4473,15 +4473,28 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
     ))
    );
   });
-  const cashStatementAllRows=documents.filter(doc=>doc&&doc.type==="cash"&&String(doc.cashAccountCode||"1110")===String(cash.cashAccountCode||"1110")).map(doc=>{
+  const cashStatementRowMap=new Map();
+  const cashStatementAccountCode=String(cash.cashAccountCode||"1110");
+  [...journalRecords,...balanceJournals,...periodJournals].forEach(journal=>{
+   if(!journal||!journal.id)return;
+   const lines=Array.isArray(journal.lines)?journal.lines:[],cashLines=lines.filter(line=>String(line.accountCode||"")===cashStatementAccountCode);
+   if(!cashLines.length)return;
+   const sourceDoc=documents.find(item=>String(item.id||"")===String(journal.sourceId||""))||null;
+   const doc=sourceDoc||{id:journal.id,type:"journal",date:journal.date,documentNumber:journal.number||journal.journalNumber||journal.id,reference:journal.reference||"",description:journal.description||"قيد يومية",movementType:"journal",status:journal.status||"posted",partyName:"",employeeName:"",linkedInvoiceNumber:""};
+   const debit=cashLines.reduce((sum,line)=>sum+n(line.debit),0),credit=cashLines.reduce((sum,line)=>sum+n(line.credit),0);
+   cashStatementRowMap.set(String(journal.id),{doc,journal,journalId:String(journal.id),debit,credit,pending:journal.status!=="posted",direction:debit>=credit?"in":"out"});
+  });
+  documents.filter(doc=>doc&&doc.type==="cash"&&String(doc.cashAccountCode||"1110")===cashStatementAccountCode).forEach(doc=>{
    const journalId=String(doc.journalId||"").trim(),journal=(journalId&&statementJournalMap.get(journalId))||journalRecords.find(item=>String(item.sourceType||"")==="cash"&&String(item.sourceId||"")===String(doc.id||""))||null;
-   const lines=Array.isArray(journal&&journal.lines)?journal.lines:Array.isArray(doc.journalLines)?doc.journalLines:[],cashLines=lines.filter(line=>String(line.accountCode||"")===String(cash.cashAccountCode||"1110"));
+   const lines=Array.isArray(journal&&journal.lines)?journal.lines:Array.isArray(doc.journalLines)?doc.journalLines:[],cashLines=lines.filter(line=>String(line.accountCode||"")===cashStatementAccountCode);
    let debit=cashLines.reduce((sum,line)=>sum+n(line.debit),0),credit=cashLines.reduce((sum,line)=>sum+n(line.credit),0);
    const pending=["pending_review","duplicate_review","needs_correction","draft"].includes(doc.status);
    if(!cashLines.length&&pending){if(cashMovementIncoming(doc))debit=n(doc.amount);else credit=n(doc.amount);}
    const linkedJournalId=journalId||(journal&&journal.id)||"";
-   return {doc,journal,journalId:linkedJournalId,debit,credit,pending,direction:debit>=credit?"in":"out"};
-  }).sort((a,b)=>String(a.doc.date||"").localeCompare(String(b.doc.date||""))||n(a.doc.createdAt)-n(b.doc.createdAt)||String(a.doc.id).localeCompare(String(b.doc.id)));
+   const key=linkedJournalId||String(doc.id);
+   if(!cashStatementRowMap.has(key))cashStatementRowMap.set(key,{doc,journal,journalId:linkedJournalId,debit,credit,pending,direction:debit>=credit?"in":"out"});
+  });
+  const cashStatementAllRows=Array.from(cashStatementRowMap.values()).sort((a,b)=>String(a.doc.date||"").localeCompare(String(b.doc.date||""))||n(a.doc.createdAt)-n(b.doc.createdAt)||String(a.doc.id).localeCompare(String(b.doc.id)));
   const cashStatementPostedNet=cashStatementAllRows.filter(row=>row.doc.status==="posted").reduce((sum,row)=>sum+row.debit-row.credit,0);
   let cashStatementRunning=balanceForAccount(cash.cashAccountCode)-cashStatementPostedNet;
   const cashStatementLedgerRows=cashStatementAllRows.map(row=>{if(row.doc.status==="posted")cashStatementRunning+=row.debit-row.credit;return Object.assign({},row,{balanceAfter:row.doc.status==="posted"?cashStatementRunning:null});});
@@ -6873,5 +6886,5 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   h('p',{className:'text-xs text-slate-400'},'الأرصدة القديمة في متابعة المشروعات والعهد لا تُنقل تلقائيًا إلى الحسابات. يلزم إعداد واعتماد الأرصدة الافتتاحية.'))
 }
 window.PEST_FINANCE_MODULE=FinanceModule;
- window.PEST_FINANCE_MODULE_VERSION="20261202-treasury-review-v1";
+ window.PEST_FINANCE_MODULE_VERSION="20261202-treasury-analytics-v2";
 })();
