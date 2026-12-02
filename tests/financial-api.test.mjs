@@ -3191,6 +3191,7 @@ test("invoice approval validates the actual warehouse and stale deleted-invoice 
 
 test("treasury vouchers use unique document numbers, support reviewer journal edits and settle linked invoices only on approval", async () => {
   await invoke("GET","?resource=bootstrap");
+  write("chartOfAccounts/4100",{code:"4100",name:"Treasury Test Sales Revenue",type:"revenue",nature:"credit",active:true,isGroup:false});
   const customerId="TREASURY-LINK-CUSTOMER-20261202";
   write("parties/"+customerId,{code:customerId,name:"Treasury Link Customer",partyType:"customer",active:true});
   write("clients/"+customerId,{code:customerId,name:"Treasury Link Customer",customerName:"Treasury Link Customer",status:"active"});
