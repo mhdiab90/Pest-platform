@@ -1334,7 +1334,7 @@ test("personal custody workspace displays approved recoverable and expensed empl
   assert.match(indexHtml, /listEmployeeAdvanceRecords/);
   assert.match(indexHtml, /cashCustodyAdvanceRows/);
   assert.match(indexHtml, /سجل السلف للموظف/);
-  assert.match(indexHtml, /السلف المستحقة قابلة للاسترداد/);
+  assert.match(indexHtml, /السلفة المستحقة قابلة للاسترداد/);
   assert.match(indexHtml, /employeeAdvanceExpenseTotal|cashCustodyAdvanceExpenseTotal/);
   assert.match(indexHtml, /20261202-treasury-analytics-v2/);
 });
