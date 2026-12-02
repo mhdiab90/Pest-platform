@@ -2847,6 +2847,36 @@ const submitJournal=async()=>{
   const debit=rows.reduce((sum,line)=>sum+n(line.debit),0),credit=rows.reduce((sum,line)=>sum+n(line.credit),0),difference=debit-credit;
   const updateOverride=(key,fieldName,value)=>setSelected(old=>{const next=Object.assign({},old),map=Object.assign({},next.journalLineOverrides||{}),row=Object.assign({},map[key]||{});row[fieldName]=value;map[key]=row;next.journalLineOverrides=map;return next;});
   const updateManual=(index,fieldName,value)=>setSelected(old=>Object.assign({},old,{manualJournalLines:(old.manualJournalLines||[]).map((line,i)=>i===index?Object.assign({},line,{[fieldName]:value}):line)}));
+  const updateReviewInvoiceAccount=(line,value)=>{
+   const selectedAccount=posting.find(item=>String(item.code)===String(value));
+   const nextType=analyticTypeForAccount(selectedAccount,{})||(String(value)==="2120"?partyType:"");
+   if(line.manual){
+    const index=Number(line.key.split(":")[1]);
+    setSelected(old=>Object.assign({},old,{manualJournalLines:(old.manualJournalLines||[]).map((entry,i)=>{
+     if(i!==index)return entry;
+     const oldAccount=posting.find(item=>String(item.code)===String(entry.accountCode||""));
+     const oldType=String(entry.partyType||analyticTypeForAccount(oldAccount,entry)||"");
+     const keepParty=Boolean(nextType&&oldType===nextType&&entry.partyId);
+     const partyId=nextType?(keepParty?String(entry.partyId):(nextType===partyType?String(old.partyId||""):"")):"";
+     return Object.assign({},entry,{accountCode:String(value),partyType:nextType,partyId});
+    })}));
+    return;
+   }
+   const key=line.key,match=/^invoiceLine:(\\d+)$/.exec(key);
+   setSelected(old=>{
+    const overrides=Object.assign({},old.journalLineOverrides||{}),current=Object.assign({},overrides[key]||{});
+    const oldAccount=posting.find(item=>String(item.code)===String(current.accountCode||line.accountCode||""));
+    const oldType=String(current.partyType||analyticTypeForAccount(oldAccount,line)||"");
+    const keepParty=Boolean(nextType&&oldType===nextType&&current.partyId);
+    const partyId=nextType?(keepParty?String(current.partyId):(nextType===partyType?String(old.partyId||""):"")):"";
+    overrides[key]=Object.assign({},current,{accountCode:String(value),partyType:nextType,partyId});
+    const lines=(old.lines||[]).map((source,index)=>{
+     if(!match||Number(match[1])!==index||!purchase||source.kind!=="stock"||!selectedAccount||selectedAccount.type!=="expense")return source;
+     return Object.assign({},source,{kind:"service",accountCode:String(value)});
+    });
+    return Object.assign({},old,{journalLineOverrides:overrides,lines});
+   });
+  };
   const accountChoices=posting.map(account=>({value:account.code,label:account.code+" — "+account.name}));
   const centerChoices=[{value:"",label:"بدون مركز تكلفة"},...activeCenters.map(center=>({value:center.code,label:center.code+" — "+center.name}))];
   const analyticSummary=line=>{
@@ -2865,7 +2895,7 @@ const submitJournal=async()=>{
    );
    const manualRow=Boolean(line.manual),update=(fieldName,value)=>manualRow?updateManual(Number(line.key.split(":")[1]),fieldName,value):updateOverride(line.key,fieldName,value);
    return h("div",{key:line.key,className:"grid grid-cols-1 md:grid-cols-12 gap-2 rounded-lg border border-slate-200 bg-white p-2 items-end"},
-    h("div",{className:"md:col-span-2"},selectWithAdd("الحساب",line.accountCode||"",value=>update("accountCode",value),accountChoices,"chartOfAccounts",undefined,"review-invoice-account-"+line.key)),
+    h("div",{className:"md:col-span-2"},selectWithAdd("الحساب",line.accountCode||"",value=>updateReviewInvoiceAccount(line,value),accountChoices,"chartOfAccounts",undefined,"review-invoice-account-"+line.key)),
     h("div",{className:"md:col-span-2"},field("البيان",line.description||"",value=>update("description",value))),
     h("div",{className:"md:col-span-1"},field("مدين",line.debit==null?"":String(line.debit),value=>update("debit",value),"number")),
     h("div",{className:"md:col-span-1"},field("دائن",line.credit==null?"":String(line.credit),value=>update("credit",value),"number")),
@@ -3570,6 +3600,24 @@ const renderJournal = function() {
   const invoiceAnalyticPartyType=invoice.type==='purchase'?'vendor':'customer';
   const invoiceAccountChoices=posting.map(account=>({value:account.code,label:account.code+' — '+account.name}));
   const invoiceManualJournalLines=Array.isArray(invoice.manualJournalLines)?invoice.manualJournalLines:[];
+  const updateInvoiceJournalAccount=(key,value,forcedType)=>{
+   const selectedAccount=posting.find(item=>String(item.code)===String(value));
+   const nextType=forcedType||analyticTypeForAccount(selectedAccount,{})||(String(value)==="2120"?invoiceAnalyticPartyType:"");
+   setInvoice(old=>{
+    const overrides=Object.assign({},old.journalLineOverrides||{}),current=Object.assign({},overrides[key]||{});
+    const currentAccount=posting.find(item=>String(item.code)===String(current.accountCode||""));
+    const currentType=String(current.partyType||analyticTypeForAccount(currentAccount,{})||"");
+    const keepParty=Boolean(nextType&&currentType===nextType&&current.partyId);
+    const partyId=nextType?(keepParty?String(current.partyId):(nextType===invoiceAnalyticPartyType?String(old.partyId||""):"")):"";
+    overrides[key]=Object.assign({},current,{accountCode:String(value),partyType:nextType,partyId});
+    const match=/^invoiceLine:(\\d+)$/.exec(key);
+    const lines=(old.lines||[]).map((line,index)=>{
+     if(!match||Number(match[1])!==index||old.type!=="purchase"||line.kind!=="stock"||!selectedAccount||selectedAccount.type!=="expense")return line;
+     return Object.assign({},line,{kind:"service",accountCode:String(value)});
+    });
+    return Object.assign({},old,{lines,journalLineOverrides:overrides});
+   });
+  };
   const invoiceBaseAmounts=invoice.lines.map(line=>Math.max(0,n(line.quantity)*n(line.unitPrice)-n(line.discount)));
   const invoiceBaseSubtotal=invoiceBaseAmounts.reduce((sum,value)=>sum+value,0);
   let invoiceDiscountRemaining=n(invoice.discount||0);
@@ -3600,8 +3648,7 @@ const renderJournal = function() {
    const debit=invoiceJournalOverride(key,'debit',base.debit||0),credit=invoiceJournalOverride(key,'credit',base.credit||0);
    const accountOptions=options.partyType?posting.filter(account=>account.subledgerType===options.partyType).map(account=>({value:account.code,label:account.code+' — '+account.name})):invoiceAccountChoices;
    const accountControl=selectWithAdd(options.partyType?'حساب الطرف':'الحساب المحاسبي',accountCode,value=>{
-    if(options.onAccountChange)options.onAccountChange(value);else updateInvoiceJournalOverride(key,'accountCode',value);
-    if(!options.partyType){const nextAccount=posting.find(item=>String(item.code)===String(value)),nextType=analyticTypeForAccount(nextAccount,{})||(String(value)==="2120"?invoiceAnalyticPartyType:"");updateInvoiceJournalOverride(key,'partyType',nextType);updateInvoiceJournalOverride(key,'partyId','');}
+    if(options.onAccountChange)options.onAccountChange(value);else updateInvoiceJournalAccount(key,value,options.partyType);
    },accountOptions,'chartOfAccounts',options.partyType?{subledgerType:options.partyType}:undefined);
    const descriptionControl=field('البيان',description,value=>(options.onDescriptionChange||((next)=>updateInvoiceJournalOverride(key,'description',next)))(value));
    const centerControl=selectWithAdd('مركز التكلفة',centerCode,value=>updateInvoiceJournalOverride(key,'costCenterId',value),previewCenterOptions,'costCenters');
@@ -6961,5 +7008,5 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   h('p',{className:'text-xs text-slate-400'},'الأرصدة القديمة في متابعة المشروعات والعهد لا تُنقل تلقائيًا إلى الحسابات. يلزم إعداد واعتماد الأرصدة الافتتاحية.'))
 }
 window.PEST_FINANCE_MODULE=FinanceModule;
- window.PEST_FINANCE_MODULE_VERSION="20261202-invoice-journal-full-edit-v4";
+ window.PEST_FINANCE_MODULE_VERSION="20261202-invoice-stock-expense-account-v5";
 })();
