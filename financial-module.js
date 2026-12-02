@@ -1787,7 +1787,7 @@ const posting=accounts.filter(a=>!a.isGroup&&a.active!==false);
   const needle=normalizeMatch(query),addItem=list.find(item=>String(item.value)==='__quick_add__');
   const filteredMatches=list.filter(item=>String(item.value)!=='__quick_add__'&&(!needle||normalizeMatch(item.label).includes(needle)));
   const selectedCurrent=selected&&String(selected.value)!==''?selected:null;
-  const ordinaryMatches=(selectedCurrent?[selectedCurrent]:[]).concat(filteredMatches.filter(item=>!selectedCurrent||String(item.value)!==String(selectedCurrent.value))).slice(0,addItem?9:10);
+  const ordinaryMatches=(needle?filteredMatches:(selectedCurrent?[selectedCurrent]:[]).concat(filteredMatches.filter(item=>!selectedCurrent||String(item.value)!==String(selectedCurrent.value)))).slice(0,addItem?9:10);
   const matches=addItem?ordinaryMatches.concat([addItem]):ordinaryMatches;
   const choose=item=>{onChange(item.value);setJournalPickerSearch(old=>Object.assign({},old,{[searchKey]:String(item.label||'')}));setJournalPickerOpen(old=>Object.assign({},old,{[searchKey]:false}));};
   const menu=opened?h('div',{className:'overflow-auto overscroll-contain rounded-lg border border-slate-200 bg-white shadow-2xl','data-finance-picker-menu':'true','data-finance-picker-key':String(searchKey||''),style:Object.assign({position:'fixed',zIndex:10000},journalPickerAnchor[searchKey]||{left:8,top:8,width:'min(320px, calc(100vw - 16px))',maxHeight:224})},matches.length?matches.map((item,index)=>h('button',{key:String(item.value)+'-'+index,type:'button',onMouseDown:e=>e.preventDefault(),onClick:()=>choose(item),className:'block w-full border-b border-slate-100 px-3 py-2 text-start text-xs font-normal last:border-0 '+(String(item.value)===String(value||'')?'bg-blue-50 text-blue-900':'hover:bg-blue-50')},h('span',{className:'flex items-center justify-between gap-2'},h('span',{className:'font-bold'},String(item.label||'')),String(item.value)===String(value||'')?h('span',{className:'shrink-0 rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-blue-800'},'الاختيار الحالي'):null))):h('div',{className:'p-3 text-xs font-normal text-slate-500'},'لا توجد نتائج مطابقة')):null;
@@ -4379,7 +4379,17 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
   const selectedParty=selectedPartyList.find(item=>String(item.code||item.id)===String(cash.partyId||""))||null;
   const counterparty=isParty?partyPicker(isCustomer?"العميل":"المورد",selectedPartyList,cash.partyId,p=>changeCash({partyId:p.code||p.id,partyName:partyName(p),linkedInvoiceId:""}),cashPartySearch,setCashPartySearch,isCustomer?"customer":"vendor"):null;
   const employeeAnalyticType=isCustody?"employeeCustody":"employeeAdvance";
-  const employeeSelect=isEmployee?analyticPickerWithAdd("الطرف التحليلي — الموظف",employeeAnalyticType,cash.employeeUid,v=>{const user=activeEmployees.find(u=>String(u.uid)===String(v));const registry=rows(isCustody?master.employeeCustodies:master.employeeAdvances).find(item=>String(item.employeeUid||item.code)===String(v));changeCash({employeeUid:v,employeeName:user&&(user.fullName||user.username||user.email)||registry&&registry.name||registry&&registry.employeeName||""});},analyticPartyOptions(employeeAnalyticType,isCustody?"1220":"1230",cash.employeeUid),"cash-employee-"+movement,cash.description):null;
+  const employeeAnalyticOptions=analyticPartyOptions(employeeAnalyticType,isCustody?"1220":"1230",cash.employeeUid).filter(option=>activeEmployees.some(user=>String(user.uid)===String(option.value)));
+  const employeeSelect=isEmployee?searchablePicker("الطرف التحليلي — الموظف",cash.employeeUid,next=>{
+   if(next==="__quick_add__"){
+    const kind=isCustody?"employeeCustodies":"employeeAdvances";
+    openQuickAdd(kind,(code,record)=>{const linkedUid=String(record&&record.employeeUid||""),user=activeEmployees.find(item=>String(item.uid)===linkedUid);if(!user){setError("يجب ربط كود الموظف بمستخدم داخلي نشط قبل تسجيل حركة الخزينة.");return;}changeCash({employeeUid:linkedUid,employeeName:user.fullName||user.username||user.email||linkedUid});},{});
+    return;
+   }
+   const user=activeEmployees.find(item=>String(item.uid)===String(next));
+   if(!user){setError("اختر مستخدمًا داخليًا نشطًا أو أنشئ كودًا واربطه بالمستخدم.");return;}
+   changeCash({employeeUid:String(user.uid),employeeName:user.fullName||user.username||user.email||user.uid});
+  },employeeAnalyticOptions.concat([{value:"__quick_add__",label:"＋ إضافة كود "+(isCustody?"عهدة":"سلفة")+" وربطه بمستخدم"}]),"cash-employee-"+movement):null;
   const offsetType=movement==="other_receipt"||(movement==="other"&&cash.cashDirection==="in")?"revenue":"expense";
   const offsetSelect=isOther?selectWithAdd(offsetType==="revenue"?"حساب الإيراد المقابل":"حساب المصروف",cash.offsetAccountCode,v=>changeCash({offsetAccountCode:v}),accountOptions.filter(a=>{const x=accounts.find(z=>z.code===a.value);return x&&x.type===offsetType;}),"chartOfAccounts",{type:offsetType,nature:offsetType==="revenue"?"credit":"debit",parentCode:offsetType==="revenue"?"4":"6"}):null;
   const employeeExpenseSelect=isAdvanceExpense?selectWithAdd("حساب مصروف السلفة",cash.offsetAccountCode||"6100",v=>changeCash({offsetAccountCode:v}),accountOptions.filter(a=>{const x=accounts.find(z=>z.code===a.value);return x&&x.type==="expense";}),"chartOfAccounts",{type:"expense",nature:"debit",parentCode:"6"},"cash-employee-advance-expense-account"):null;
@@ -4535,7 +4545,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
        return h("tr",{key:doc.id||index,className:"border-t hover:bg-blue-50"},
         h("td",{className:"px-2 py-2 whitespace-nowrap"},doc.date||"—"),
         h("td",{className:"px-2 py-2 whitespace-nowrap font-bold"},doc.documentNumber||doc.reference||doc.id),
-        h("td",{className:"px-2 py-2"},movementLabels[doc.movementType]||doc.movementType||"—"),
+        h("td",{className:"px-2 py-2"},movementLabels[doc.movementType]||(doc.type==="invoice"?"فاتورة مرتبطة":"قيد يومية")||doc.movementType||"—"),
         h("td",{className:"px-2 py-2 min-w-[230px]"},doc.partyName||doc.employeeName||doc.description||"—"),
         h("td",{className:"px-2 py-2 whitespace-nowrap"},doc.linkedInvoiceNumber||"—"),
         h("td",{className:"px-2 py-2 text-end tabular-nums"},row.debit?fmt(row.debit):"—"),
