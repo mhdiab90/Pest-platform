@@ -4040,12 +4040,15 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
   }else throw new Error("نوع المستند غير مدعوم في الترحيل");
   if(j){if(!j.number)j.number=journalNumberFor(j.date,j.id);updates["documents/"+docId+"/journalNumber"]=j.number;if(String(j.id)===String(docId))updates["documents/"+docId+"/number"]=j.number;}
   updates["documents/"+docId+"/status"]="posted";updates["documents/"+docId+"/journalId"]=j.id;updates["documents/"+docId+"/approvedAt"]=now;updates["documents/"+docId+"/approvedBy"]=claims.sub;updates["documents/"+docId+"/postedAt"]=now;updates["reviewQueue/"+docId]=null;
-  if(doc.type==="cash"&&linkedInvoice&&Number(doc.linkedInvoiceAppliedAmount||0)>0){
-   const nextPaid=rnd(num(linkedInvoice.paidAmount||0)+num(doc.linkedInvoiceAppliedAmount));
-   const invoiceTotal=num(linkedInvoice.total||linkedInvoice.totals&&linkedInvoice.totals.total||invoiceTotals(linkedInvoice).total||0);
-   updates["documents/"+linkedInvoice.id+"/paidAmount"]=nextPaid;
-   updates["documents/"+linkedInvoice.id+"/paymentStatus"]=nextPaid+0.01>=invoiceTotal?"paid":"partially_paid";
-   updates["documents/"+linkedInvoice.id+"/lastCashDocumentId"]=docId;
+  if(doc.type==="cash"&&doc.linkedInvoiceId&&Number(doc.linkedInvoiceAppliedAmount||0)>0){
+   const invoiceToUpdate=await adminRead("documents/"+id(doc.linkedInvoiceId));
+   if(!invoiceToUpdate||invoiceToUpdate.type!=="invoice"||invoiceToUpdate.status!=="posted")throw new Error("تعذر تحديث حالة الفاتورة بعد اعتماد حركة الخزينة.");
+   const nextPaid=rnd(num(invoiceToUpdate.paidAmount||0)+num(doc.linkedInvoiceAppliedAmount));
+   const invoiceTotal=num(invoiceToUpdate.total||invoiceToUpdate.totals&&invoiceToUpdate.totals.total||invoiceTotals(invoiceToUpdate).total||0);
+   if(nextPaid>invoiceTotal+0.01)throw new Error("إجمالي المبالغ المسددة أصبح أكبر من قيمة الفاتورة.");
+   updates["documents/"+invoiceToUpdate.id+"/paidAmount"]=nextPaid;
+   updates["documents/"+invoiceToUpdate.id+"/paymentStatus"]=nextPaid+0.01>=invoiceTotal?"paid":"partially_paid";
+   updates["documents/"+invoiceToUpdate.id+"/lastCashDocumentId"]=docId;
   }
   updates["audit/"+uid("AUD")]={action:"approve_and_post",documentId:docId,journalId:j.id,uid:claims.sub,createdAt:now};
   if(doc.type==="journal"&&doc.reversalOf){
