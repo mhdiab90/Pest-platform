@@ -3197,7 +3197,7 @@ test("treasury vouchers use unique document numbers, support reviewer journal ed
   const invoice=await invoke("POST","",{
     action:"submitInvoice",type:"sales",date:"2026-11-20",number:"TREASURY-LINK-20261202",
     partyId:customerId,partyName:"Treasury Link Customer",currency:"EGP",taxRate:0,
-    lines:[{description:"Treasury linked service",kind:"service",incomeAccountCode:"4200",quantity:1,unitPrice:100}]
+    lines:[{description:"Treasury linked service",kind:"service",incomeAccountCode:"4100",quantity:1,unitPrice:100}]
   });
   assert.equal(invoice.status,"pending_review");
   const invoiceApproval=await invoke("POST","",{action:"review",id:invoice.id,decision:"approve",reason:"post treasury link invoice"});
@@ -3240,6 +3240,8 @@ test("treasury vouchers use unique document numbers, support reviewer journal ed
 
 test("supplier and customer refunds cannot exceed their available advance balances", async () => {
   await invoke("GET","?resource=bootstrap");
+  write("chartOfAccounts/1240",{code:"1240",name:"Supplier Advance",type:"asset",nature:"debit",active:true,isGroup:false,subledgerType:"vendor"});
+  write("chartOfAccounts/2130",{code:"2130",name:"Customer Advance",type:"liability",nature:"credit",active:true,isGroup:false,subledgerType:"customer"});
   const vendor="REFUND-VENDOR-TEST";
   const customer="REFUND-CUSTOMER-TEST";
   write("vendors/"+vendor,{code:vendor,name:"Refund Vendor",status:"active"});
