@@ -4032,10 +4032,17 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
    const bal=(await adminRead("inventory/balances"))||{};
    if(!purchase){for(const l of lines.filter(x=>x.itemCode)){const stock=bal[l.warehouseCode]&&bal[l.warehouseCode][l.itemCode]||{quantity:0,averageCost:0};if(Number(stock.quantity||0)<l.quantity)throw new Error("الرصيد غير كافٍ للصنف "+l.itemCode);const cost=rnd(l.quantity*Number(stock.averageCost||0));lines.push({accountCode:"5100",debit:cost,credit:0,description:"تكلفة مبيعات "+l.description,itemCode:l.itemCode,quantity:l.quantity,warehouseCode:l.warehouseCode,costCenterId:l.costCenterId||(projectCenter&&projectCenter.code)||"",projectCode:inv.projectCode||""},{accountCode:"1300",debit:0,credit:cost,description:"صرف مخزون "+l.description,itemCode:l.itemCode,quantity:l.quantity,warehouseCode:l.warehouseCode});}}
    const manualLines=normalizeJournalAnalyticLines(Array.isArray(inv.manualJournalLines)?inv.manualJournalLines:[],chart);
-   manualLines.forEach((line,index)=>lines.push({...line,description:txt(line.description||"سطر إضافي من المراجع",250)}));
-   const journalValidation=validateJournal({date:inv.date,description:"قيد الفاتورة "+inv.number,lines},chart,centers);
-   if(journalValidation.errors.length)throw new Error("قيد الفاتورة غير صالح: "+journalValidation.errors.join("؛ "));
-   const check=journalValidation.balance;if(Math.abs(check.difference)>0.01)throw new Error("القيد الناتج غير متوازن: "+check.difference);
+   manualLines.forEach((line,index)=>{
+    const account=chart[String(line.accountCode||"")],debit=Number(line.debit||0),credit=Number(line.credit||0);
+    if(!account||account.isGroup||account.active===false)throw new Error("الحساب المحدد في السطر الإضافي "+(index+1)+" غير صالح.");
+    if(!Number.isFinite(debit)||!Number.isFinite(credit)||debit<0||credit<0||((debit>0)===(credit>0)))throw new Error("يجب إدخال مدين أو دائن فقط في السطر الإضافي "+(index+1)+".");
+    if(line.costCenterId&&(!centers[line.costCenterId]||centers[line.costCenterId].active===false))throw new Error("مركز التكلفة غير صالح في السطر الإضافي "+(index+1)+".");
+    const required=account.subledgerType||(isRefundableThirdPartyDepositAccount(account)?"securityDepositParty":String(line.accountCode)==="2150"?"financingParty":"");
+    if(required&&(!line.partyId||String(line.partyType||"")!==String(required)))throw new Error("السطر الإضافي "+(index+1)+" يتطلب طرفًا تحليليًا من نوع "+required+".");
+    if(line.partyId&&!line.partyType)throw new Error("نوع الطرف التحليلي غير محدد في السطر الإضافي "+(index+1)+".");
+    lines.push({...line,description:txt(line.description||"سطر إضافي من المراجع",250)});
+   });
+   const check=balance(lines);if(Math.abs(check.difference)>0.01)throw new Error("القيد الناتج غير متوازن: "+check.difference);
    j={id:uid("JRN"),date:inv.date,description:(purchase?"فاتورة مشتريات ":"فاتورة مبيعات ")+inv.number,reference:inv.number,sourceType:"invoice",sourceId:doc.id,currency:inv.currency||"EGP",lines,status:"posted",createdAt:inv.createdAt,createdBy:inv.createdBy,approvedAt:now,approvedBy:claims.sub,postedAt:now,totals:tot};Object.assign(updates,journalUpdates(j));
    for(const amountRow of invoiceAmounts.filter(function(row){return row.line.kind==="stock";})){const l=amountRow.line,warehouse=id(l.warehouseCode||"default"),code=id(l.itemCode),stock=bal[warehouse]&&bal[warehouse][code]||{quantity:0,value:0,averageCost:0},qty=num(l.quantity),gross=amountRow.amount,inward=purchase,oldQty=Number(stock.quantity||0),oldValue=Number(stock.value||0),cost=inward?gross:rnd(qty*Number(stock.averageCost||0)),nextQty=inward?oldQty+qty:oldQty-qty,nextValue=inward?oldValue+gross:oldValue-cost,mov=uid("MOV");updates["inventory/balances/"+warehouse+"/"+code]={quantity:rnd(nextQty),value:rnd(nextValue),averageCost:nextQty>0?rnd(nextValue/nextQty):0,updatedAt:now};updates["inventory/movements/"+mov]={id:mov,date:inv.date,invoiceId:doc.id,journalId:j.id,itemCode:code,warehouseCode:warehouse,kind:inward?"purchase":"sale",quantity:inward?qty:-qty,unitCost:inward?rnd(gross/qty):Number(stock.averageCost||0),value:inward?gross:-cost,createdAt:now,createdBy:claims.sub};}
    updates["documentFingerprints/"+inv.fingerprint]={documentId:doc.id,createdAt:now};updates["documents/"+doc.id+"/totals"]=tot;
