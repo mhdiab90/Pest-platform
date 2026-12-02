@@ -972,6 +972,39 @@ export async function handleFinancialRequest(ctx){
     if(Object.keys(updates).length)await adminPatch(updates);
     return {items};
    }
+  if(res==="cashStatement"){
+   requireFinanceArea("cash","view");
+   const accountCode=id(url.searchParams.get("accountCode")||"1110"),chart=(await adminRead("chartOfAccounts"))||{},account=chart[accountCode];
+   if(!account||account.active===false||account.isGroup||account.type!=="asset"||!(account.isCash===true||accountCode==="1110"||/خزين|نقدية|cash/i.test(String(account.name||""))))throw new Error("اختر حساب خزينة نشطًا لعرض كشف حركاته.");
+   const [accountLedger,journals,documents]=await Promise.all([adminRead("ledger/"+accountCode),adminRead("journals"),adminRead("documents")]);
+   const journalMap=journals||{},documentMap=documents||{},itemsByJournal=new Map();
+   Object.entries(accountLedger||{}).forEach(([monthKey,periodRows])=>Object.entries(periodRows||{}).forEach(([lineKey,line])=>{
+    if(!line||!line.journalId)return;
+    const journalId=String(line.journalId),journal=journalMap[journalId]||null;
+    if(journal&&journal.status!=="posted")return;
+    const sourceId=String(line.sourceId||journal&&journal.sourceId||""),sourceDoc=sourceId&&documentMap[sourceId]||documentMap[journalId]||null;
+    const doc=sourceDoc||{id:journalId,type:"journal",date:line.date||journal&&journal.date||"",documentNumber:line.journalNumber||journal&&journal.number||journalId,reference:line.reference||journal&&journal.reference||"",description:line.description||journal&&journal.description||"قيد يومية",movementType:"journal",status:"posted",partyName:"",employeeName:"",linkedInvoiceNumber:""};
+    const current=itemsByJournal.get(journalId)||{doc,journalId,journal:journal||null,debit:0,credit:0,pending:false,direction:"out"};
+    current.debit+=Number(line.debit||0);current.credit+=Number(line.credit||0);
+    if(!current.journal)current.journal=journal;
+    if(!current.doc||current.doc.type==="journal"&&sourceDoc)current.doc=doc;
+    current.direction=current.debit>=current.credit?"in":"out";
+    itemsByJournal.set(journalId,current);
+   }));
+   const cashIncoming=["customer_receipt","supplier_refund","other_receipt","vat_refund","bank_to_cash","employee_custody_return","employee_advance_recovery"];
+   Object.entries(documentMap).forEach(([documentId,doc])=>{
+    if(!doc||doc.type!=="cash"||String(doc.cashAccountCode||"1110")!==accountCode||!["pending_review","duplicate_review","needs_correction","draft","assigned"].includes(String(doc.status||"")))return;
+    const journalId=String(doc.journalId||""),key=journalId||String(documentId);
+    if(itemsByJournal.has(key))return;
+    const incoming=cashIncoming.includes(doc.movementType)||(doc.movementType==="other"&&doc.cashDirection==="in"),amount=Number(doc.amount||0),lines=Array.isArray(doc.journalLines)?doc.journalLines:[];
+    let debit=lines.filter(line=>String(line.accountCode||"")===accountCode).reduce((sum,line)=>sum+Number(line.debit||0),0);
+    let credit=lines.filter(line=>String(line.accountCode||"")===accountCode).reduce((sum,line)=>sum+Number(line.credit||0),0);
+    if(!debit&&!credit){if(incoming)debit=amount;else credit=amount;}
+    itemsByJournal.set(key,{doc,journalId,journal:journalId?journalMap[journalId]||null:null,debit,credit,pending:true,direction:incoming?"in":"out"});
+   });
+   const items=Array.from(itemsByJournal.values()).sort((left,right)=>String(left.doc.date||"").localeCompare(String(right.doc.date||""))||Number(left.doc.createdAt||0)-Number(right.doc.createdAt||0)||String(left.journalId||left.doc.id).localeCompare(String(right.journalId||right.doc.id)));
+   return {accountCode,accountName:account.name,items};
+  }
   if(res==="document"){
    if(hasFinanceArea("review","view"))requireFinanceArea("review","view");
    else requireFinanceArea("invoices","view");
