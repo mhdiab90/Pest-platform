@@ -772,6 +772,24 @@ function FinanceModule(props){
    setError('الفاتورة ما زالت موجودة في قائمة المراجعة، لكن تعذر رفع المرفق: '+message);
   }finally{setBusy(false);}
  };
+ const retryCashReviewAttachment=async(files,documentId)=>{
+  const selectedFiles=Array.isArray(files)?files:[files];
+  if(!selectedFiles.length)return;
+  setBusy(true);setError('');
+  try{
+   const uploadedAttachments=[];
+   for(const file of selectedFiles){
+    const result=await upload(file,documentId),attachment=result.attachment||result;
+    await api('', 'POST',{action:'addAttachment',documentId,attachment});
+    uploadedAttachments.push(attachment);
+   }
+   setSelected(old=>old&&old.id===documentId?Object.assign({},old,{attachments:Object.assign({},old.attachments||{},...uploadedAttachments.map(item=>({[item.id]:item})))}):old);
+   setNotice('تم رفع '+uploadedAttachments.length+' مرفق وربطها بسند الخزينة.');
+   await refreshReviewQueue(true);
+   setSelected(old=>old&&old.id===documentId?Object.assign({},old,{attachments:Object.assign({},old.attachments||{},...uploadedAttachments.map(item=>({[item.id]:item})))}):old);
+  }catch(error){setError(error.message||String(error));}
+  finally{setBusy(false);}
+ };
  const refresh=async(options)=>{
   const initialOnly=Boolean(options&&options.initialOnly),silent=Boolean(options&&options.silent),keepBusy=Boolean(options&&options.keepBusy);
   if(!keepBusy)setBusy(true);
@@ -4116,8 +4134,8 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
      button('حفظ تصحيحات المراجع',saveReviewInvoice,'primary',busy)
     )):null,
    (selected.type==='invoice'||selected.type==='cash')&&(Object.keys(selected.attachments||{}).length>0||(selected.type==='invoice'&&(canFinance("review","edit")||canFinance("invoices","edit")||(selected.createdBy===currentUser.uid&&canFinance("invoices","add")))||selected.type==='cash'&&canFinance("review","edit"))?panel('مرفقات المستند','عرض الملفات الحالية أو إضافة مرفق آخر في نفس القسم.',h('div',{className:'space-y-2'},
-    h('div',{className:'flex flex-wrap items-center justify-between gap-2'},h('strong',{className:'text-xs'},'مرفقات الفاتورة / سند الخزينة'),(selected.type==='invoice'?(canFinance("review","edit")||canFinance("invoices","edit")||(selected.createdBy===currentUser.uid&&canFinance("invoices","add"))):canFinance("review","edit"))?h('label',{className:'inline-flex items-center gap-2 rounded-md border border-dashed border-blue-300 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800 cursor-pointer'},'＋ إضافة مرفق آخر',h('input',{type:'file',multiple:true,accept:'image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt',disabled:busy,className:'hidden',onChange:event=>{const files=Array.from(event.target.files||[]);files.forEach(file=>{if(selected.type==='invoice')void retryInvoiceAttachment(file,selected.id);else void retryCashReviewAttachment(file,selected.id);});event.target.value='';}})):null),
-    Object.keys(selected.attachments||{}).length?table(['اسم الملف','النوع','الحجم','الإجراء'],Object.values(selected.attachments||{}).map(function(attachment){return h('tr',{key:attachment.id,className:'border-t'},h('td',{className:'p-2'},attachment.fileName||'—'),h('td',{className:'p-2'},attachment.mimeType||'—'),h('td',{className:'p-2'},fmt((Number(attachment.size)||0)/1024)+' KB'),h('td',{className:'p-2'},h('div',{className:'flex flex-wrap gap-1'},button('تحميل المرفق',function(){downloadFinancialAttachment(selected.id,attachment);},'muted'),canDeleteStatementAttachment({entityType:'financial',entityId:selected.id})?button('حذف',()=>void deleteStatementAttachment(Object.assign({},attachment,{entityType:'financial',entityId:selected.id}),selected.id),'danger',busy):null)));})),h('p',{className:'text-xs text-slate-500'},'لم تتم إضافة مرفقات بعد.')
+    h('div',{className:'flex flex-wrap items-center justify-between gap-2'},h('strong',{className:'text-xs'},'مرفقات الفاتورة / سند الخزينة'),(selected.type==='invoice'?(canFinance("review","edit")||canFinance("invoices","edit")||(selected.createdBy===currentUser.uid&&canFinance("invoices","add"))):canFinance("review","edit"))?h('label',{className:'inline-flex items-center gap-2 rounded-md border border-dashed border-blue-300 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800 cursor-pointer'},'＋ إضافة مرفق آخر',h('input',{type:'file',multiple:false,accept:'image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt',disabled:busy,className:'hidden',onChange:event=>{const file=event.target.files&&event.target.files[0];if(file){if(selected.type==='invoice')void retryInvoiceAttachment(file,selected.id);else void retryCashReviewAttachment([file],selected.id);}event.target.value='';}})):null),
+    Object.keys(selected.attachments||{}).length?table(['اسم الملف','النوع','الحجم','الإجراء'],Object.values(selected.attachments||{}).map(function(attachment){return h('tr',{key:attachment.id,className:'border-t'},h('td',{className:'p-2'},attachment.fileName||'—'),h('td',{className:'p-2'},attachment.mimeType||'—'),h('td',{className:'p-2'},fmt((Number(attachment.size)||0)/1024)+' KB'),h('td',{className:'p-2'},h('div',{className:'flex flex-wrap gap-1'},button('تحميل المرفق',function(){downloadFinancialAttachment(selected.id,attachment);},'muted'),canDeleteStatementAttachment({entityType:'financial',entityId:selected.id})?button('حذف',()=>void deleteStatementAttachment(Object.assign({},attachment,{entityType:'financial',entityId:selected.id}),selected.id),'danger',busy):null)));})) : h('p',{className:'text-xs text-slate-500'},'لم تتم إضافة مرفقات بعد.')
    )):null,
    selected.type==='bankLine'?panel("توجيه القيد المقترح","حدد الحساب المقابل والطرف التحليلي ومركز التكلفة. يظهر القيد المقترح أدناه ولا يؤثر على الأستاذ أو الأرصدة إلا بعد اعتماد المراجع.",(()=>{
      const bankOffsetAccount=posting.find(account=>String(account.code)===String(offset||selected.offsetAccountCode||""));
