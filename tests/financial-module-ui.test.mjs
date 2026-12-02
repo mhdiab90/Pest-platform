@@ -1245,7 +1245,7 @@ test("invoice accounting proposal allows editing account, description and cost c
   assert.match(source,/const lineKey='invoiceLine:'\+index/);
   assert.match(source,/const key='primaryVat'/);
   assert.match(source,/const partyKey='party'/);
-  assert.match(source,/يمكنك تعديل الحساب والبيان ومركز التكلفة لكل سطر ظاهر في القيد/);
+  assert.match(source,/يمكنك تعديل الحساب والبيان ومركز التكلفة والطرف التحليلي والمدين والدائن لكل سطر/);
   assert.match(source,/const invoiceAccountChoices=posting\.map/);
   assert.match(source,/manualJournalLines/);
   assert.match(source,/＋ إضافة سطر للقيد/);
@@ -1267,7 +1267,7 @@ test("customer and supplier invoice journal preview displays the analytic party 
   assert.match(source,/const invoiceAnalyticPartyControl=\(accountCode,key,forcedType,basePartyId\)=>/);
   assert.match(source,/invoiceAnalyticPartyControl\(accountCode,key,options\.partyType,options\.partyId\)/);
   assert.match(source,/analyticPickerWithAdd\('الطرف التحليلي'/);
-  assert.match(source,/table\(\['الحساب المحاسبي','البيان','مركز التكلفة','الطرف التحليلي','مدين','دائن'\]/);
+  assert.match(source,/table\(\['الحساب المحاسبي','البيان','مركز التكلفة','الطرف التحليلي','مدين','دائن','إجراء'\]/);
   assert.match(source,/20261202-invoice-journal-full-edit-v4/);
 });
 
