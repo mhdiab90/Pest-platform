@@ -933,19 +933,17 @@ test("financial statement rows expose direct attachment management for the origi
 });
 
 
-test("all financial tables expose searchable account and cost-center filters", () => {
+test("finance workspace does not show the removed global account and cost-center filter row", () => {
   assert.match(source, /screenAccountFilter,setScreenAccountFilter/);
   assert.match(source, /screenCostCenterFilter,setScreenCostCenterFilter/);
   assert.match(source, /screenAccountFilterOptions=/);
   assert.match(source, /screenCostCenterFilterOptions=/);
-  assert.match(source, /searchablePicker\(t\('الحساب','Account'\),screenAccountFilter/);
-  assert.match(source, /searchablePicker\(t\('مركز التكلفة','Cost Center'\),screenCostCenterFilter/);
-  assert.match(source, /const tableFieldText=\(row,headers,kind\)=>/);
-  assert.match(source, /if\(!indices\.size\)return null/);
-  assert.match(source, /tableFieldText\(row,headers,'account'\)/);
-  assert.match(source, /tableFieldText\(row,headers,'costCenter'\)/);
-  assert.match(source, /accountNeedles=\[accountOption\.value/);
-  assert.match(source, /centerNeedles=\[centerOption\.value/);
+  assert.doesNotMatch(source, /searchablePicker\\(t\\('الحساب','Account'\\),screenAccountFilter/);
+  assert.doesNotMatch(source, /searchablePicker\\(t\\('مركز التكلفة','Cost Center'\\),screenCostCenterFilter/);
+  assert.doesNotMatch(source, /مسح فلاتر الحساب ومركز التكلفة/);
+  assert.match(source, /const tableFieldText=\\(row,headers,kind\\)=>/);
+  assert.match(source, /tableFieldText\\(row,headers,'account'\\)/);
+  assert.match(source, /tableFieldText\\(row,headers,'costCenter'\\)/);
 });
 test("journal register filters entries by account code or account name across all journal lines", () => {
   assert.ok(source.includes("journalAccountSearch,setJournalAccountSearch"));
@@ -963,7 +961,7 @@ test("journal register filters entries by account code or account name across al
   assert.ok(journal.includes("setJournalAccountSearch('')"));
   assert.ok(journal.includes("accountFilteredJournalRows.length"));
   assert.ok(journal.includes("accountFilteredJournalRows.map"));
-  assert.ok(indexHtml.includes("20261201-invoice-warehouse-fix-v1"));
+  assert.ok(indexHtml.includes("20261202-treasury-review-v1"));
 });
 
 test("financial attachment manager uses the financial API to unlink invoice metadata", () => {
@@ -1264,4 +1262,33 @@ test("invoice entry and reviewer correction expose warehouse selection and backe
   assert.match(apiSource,/كود المخزن .* غير موجود أو غير نشط في دليل المخازن/);
   assert.match(apiSource,/warehouses\/default/);
   assert.match(apiSource,/kind==="warehouses"&&code==="default"/);
+});
+
+ 
+test("treasury screen supports receipt and payment vouchers, invoice settlement, journal editing, balances, printing and compact attachments", () => {
+  assert.match(source, /supplier_refund/);
+  assert.match(source, /customer_refund/);
+  assert.match(source, /linkedInvoiceId/);
+  assert.match(source, /linkedInvoices=/);
+  assert.match(source, /documentNumber/);
+  assert.match(source, /الرصيد الفعلي — يشمل الحركات المعلقة/);
+  assert.match(source, /الرصيد بعد الاعتماد/);
+  assert.match(source, /قيد اليومية المقترح — قابل للتعديل/);
+  assert.match(source, /printCashVoucher/);
+  assert.match(source, /إضافة مرفق آخر/);
+  assert.match(source, /رفع القيود السابقة/);
+  assert.match(source, /renderReviewCashJournalEditor/);
+  assert.match(source, /action:"updateReviewCash"/);
+  assert.match(source, /renderReviewInvoiceJournalEditor/);
+  assert.match(source, /journalLineOverrides:selected\\.journalLineOverrides/);
+  assert.match(apiSource, /action==="updateReviewCash"/);
+  assert.match(apiSource, /linkedInvoiceAppliedAmount/);
+  assert.match(apiSource, /documentNumber:doc\\.documentNumber/);
+  const reviewStart=source.indexOf("const renderReview=()=>");
+  const cashAttachStart=source.indexOf("(selected.type==='invoice'||selected.type==='cash')",reviewStart);
+  const cashAttachEnd=source.indexOf("selected.type==='bankLine'?",cashAttachStart);
+  const attachmentPanel=source.slice(cashAttachStart,cashAttachEnd);
+  assert.ok(cashAttachStart>reviewStart&&cashAttachEnd>cashAttachStart);
+  assert.match(attachmentPanel, /hideSearch:true/);
+  assert.doesNotMatch(attachmentPanel, /بحث شامل/);
 });
