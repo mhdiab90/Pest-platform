@@ -516,17 +516,17 @@ function invoiceReviewErrors(inv,taxCodes,chart,items,warehouses={}){
  else if(standardVat.effectiveFrom&&rawDate&&rawDate<String(standardVat.effectiveFrom))errors.push("كود ضريبة القيمة المضافة الأساسي غير سارٍ بتاريخ الفاتورة.");
  if(Math.abs(rate-14)>0.01)errors.push("نسبة ضريبة القيمة المضافة الأساسية ثابتة عند 14%.");
  normalizeInvoiceOtherTaxes(inv.otherTaxes).forEach((tax,index)=>{
-  const hasData=!!(tax.description||tax.accountCode||Number(tax.rate||0)||Number(tax.amount||0));
+  const override=invoiceJournalOverrideRow(inv,"otherTax:"+index);
+  if(override&&override.deleted===true)return;
+  const effective=Object.assign({},tax,override||{});
+  const hasData=!!(effective.description||effective.accountCode||Number(effective.rate||0)||Number(effective.amount||0));
   if(!hasData)return;
-  if(!tax.description)errors.push("وصف الضريبة أو الرسم الإضافي رقم "+(index+1)+" مطلوب.");
-  if(!(Number(tax.rate||0)>=0)||!(tax.amount===""||Number(tax.amount)>=0))errors.push("قيمة الضريبة الإضافية رقم "+(index+1)+" غير صحيحة.");
-  const taxAccount=chart[tax.accountCode],configuredTax=tax.taxCode?taxCodes[tax.taxCode]:null;
-  if(!tax.accountCode||!taxAccount||taxAccount.isGroup||taxAccount.active===false)errors.push("اختر حسابًا مرحّلًا ونشطًا للضريبة أو الرسم الإضافي رقم "+(index+1)+".");
-  if(tax.taxCode&&!configuredTax)errors.push("كود الضريبة الإضافية "+tax.taxCode+" غير موجود في دليل الأكواد الضريبية.");
-  if(configuredTax&&["withholding","addition"].includes(configuredTax.taxType)&&String(tax.accountCode)!=="2120")errors.push("كود "+configuredTax.code+" مصنف "+configuredTax.taxType+" ويجب ربطه بحساب ضرائب الخصم والإضافة 2120 وليس الحساب "+tax.accountCode+".");
-  if(configuredTax&&configuredTax.taxType==="vat_input"&&String(tax.accountCode)!=="1410")errors.push("ضريبة المدخلات يجب أن توجه إلى حساب 1410 وليس "+tax.accountCode+".");
-  if(configuredTax&&configuredTax.taxType==="vat_output"&&String(tax.accountCode)!=="2110")errors.push("ضريبة المخرجات يجب أن توجه إلى حساب 2110 وليس "+tax.accountCode+".");
- });
+  if(!effective.description)errors.push("وصف الضريبة أو الرسم الإضافي رقم "+(index+1)+" مطلوب.");
+  if(!(Number(effective.rate||0)>=0)||!(effective.amount===""||Number(effective.amount)>=0))errors.push("قيمة الضريبة الإضافية رقم "+(index+1)+" غير صحيحة.");
+  const taxAccount=chart[effective.accountCode],configuredTax=effective.taxCode?taxCodes[effective.taxCode]:null;
+  if(!effective.accountCode||!taxAccount||taxAccount.isGroup||taxAccount.active===false)errors.push("اختر حسابًا مرحّلًا ونشطًا للضريبة أو الرسم الإضافي رقم "+(index+1)+".");
+  if(effective.taxCode&&!configuredTax)errors.push("كود الضريبة الإضافية "+effective.taxCode+" غير موجود في دليل الأكواد الضريبية.");
+
  try{invoiceTotals(inv);}catch(error){errors.push(String(error.message||error));}
  return [...new Set(errors)];
 }
@@ -3310,7 +3310,7 @@ if(action==="forwardInvoiceAssignment"){
      const warehouse=line.warehouseCode==="default"?{active:true}:invoiceWarehouses[line.warehouseCode];
      if(!warehouse||warehouse.active===false)errors.push("كود المخزن "+line.warehouseCode+" غير موجود أو غير نشط في دليل المخازن في البند "+(index+1));
     }
-    if(line.kind==="service"){const expected=inv.invoiceType==="purchase"?"expense":"revenue",override=invoiceJournalOverrideRow(inv,"invoiceLine:"+index),code=txt(override&&override.accountCode||(inv.invoiceType==="purchase"?(line.accountCode||""):(line.incomeAccountCode||"")),32),account=invoiceChart[code];if(!account||account.isGroup||account.active===false||account.type!==expected)errors.push("حدد حساب "+(expected==="expense"?"مصروف صحيح":"إيراد صحيح")+" للبند "+(index+1));}
+    if(line.kind==="service"){const override=invoiceJournalOverrideRow(inv,"invoiceLine:"+index),code=txt(override&&override.accountCode||(inv.invoiceType==="purchase"?(line.accountCode||""):(line.incomeAccountCode||"")),32),account=invoiceChart[code];if(!account||account.isGroup||account.active===false)errors.push("حدد حسابًا مرحّلًا ونشطًا للبند "+(index+1));}
    });
    let totals={net:0,tax:0,total:0};try{totals=invoiceTotals(inv);}catch(error){errors.push(String(error.message||error));}
    const fingerprint=inv.partyId&&inv.number&&inv.date&&/^\d{4}-\d{2}-\d{2}$/.test(inv.date)?await sha([inv.invoiceType,inv.partyId,inv.number,inv.date,Number(totals.total||0).toFixed(2)].join("|").toLowerCase()):"";
