@@ -700,6 +700,34 @@ test("other treasury movements post in either direction and employee expense adv
   await assert.rejects(invoke("POST","",{action:"review",id:recovery.id,decision:"approve",reason:"expense advance is not recoverable"}),/أكبر من رصيد السلفة/);
 });
 
+
+
+test("cash statement endpoint returns posted account journals and pending vouchers under cash permission", async () => {
+  await invoke("GET","?resource=bootstrap");
+  const pending=await invoke("POST","",{action:"submitCash",movementType:"other",cashDirection:"in",date:"2026-12-02",amount:91,currency:"EGP",description:"Cash statement pending sample",cashAccountCode:"1110",offsetAccountCode:"4200"});
+  const pendingStatement=await invoke("GET","?resource=cashStatement&accountCode=1110");
+  const pendingRow=pendingStatement.items.find(row=>row.doc&&row.doc.id===pending.id);
+  assert.ok(pendingRow,"pending cash voucher appears in the cashier statement");
+  assert.equal(pendingRow.pending,true);
+  assert.equal(pendingRow.debit,91);
+  assert.equal(pendingRow.credit,0);
+
+  const posted=await invoke("POST","",{action:"review",id:pending.id,decision:"approve",reason:"post statement sample"});
+  assert.equal(posted.status,"posted");
+  const postedStatement=await invoke("GET","?resource=cashStatement&accountCode=1110");
+  const postedRow=postedStatement.items.find(row=>row.journalId===posted.journalId);
+  assert.ok(postedRow,"approved cash voucher is linked to its posted journal");
+  assert.equal(postedRow.pending,false);
+  assert.equal(postedRow.debit,91);
+  assert.equal(postedRow.credit,0);
+  assert.equal(postedRow.doc.id,pending.id);
+
+  await assert.rejects(
+    invoke("GET","?resource=cashStatement&accountCode=6100",undefined,{hasPermission:()=>false,requirePermission:()=>{throw new Error("Permission denied");}}),
+    /Permission denied/
+  );
+});
+
 test("all cash and bank transfer postings remain balanced and synchronized with source documents", async () => {
   await invoke("GET","?resource=bootstrap");
   const movements = [
