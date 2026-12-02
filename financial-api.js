@@ -1147,8 +1147,24 @@ export async function handleFinancialRequest(ctx){
   const employeeUid=id(body.employeeUid||claims.sub);
   if(employeeUid!==String(claims.sub))requirePermission(profile,"cashCustody","viewOthers");
   else requirePermission(profile,"cashCustody","view");
-  const records=(await adminRead("employeeAdvanceRecords/"+employeeUid))||{};
-  const items=Object.entries(records).filter(([,record])=>record&&typeof record==="object"&&record.status==="posted").map(([recordId,record])=>({...record,id:record.id||recordId,employeeUid:record.employeeUid||employeeUid})).sort((left,right)=>String(right.date||"").localeCompare(String(left.date||""))||Number(right.approvedAt||right.createdAt||0)-Number(left.approvedAt||left.createdAt||0));
+  const records=(await adminRead("employeeAdvanceRecords/"+employeeUid))||{},items=Object.entries(records).filter(([,record])=>record&&typeof record==="object"&&record.status==="posted").map(([recordId,record])=>({...record,id:record.id||recordId,employeeUid:record.employeeUid||employeeUid}));
+  const knownJournalIds=new Set(items.map(record=>String(record.journalId||"")).filter(Boolean)),knownSourceIds=new Set(items.map(record=>String(record.id||"")).filter(Boolean));
+  const ledger=await readAnalyticPartyLedger("employeeAdvance",employeeUid);
+  const documents=(await adminRead("documents"))||{},legacyByJournal=new Map();
+  Object.values(ledger||{}).forEach(periodRows=>Object.values(periodRows||{}).forEach(row=>{
+   if(!row||!row.journalId||knownJournalIds.has(String(row.journalId))||knownSourceIds.has(String(row.sourceId||"")))return;
+   const journalId=String(row.journalId),sourceId=String(row.sourceId||""),document=sourceId?documents[sourceId]||null:null;
+   let kind=String(document&&document.movementType||"");
+   if(!["employee_advance","employee_advance_recovery","employee_advance_expense"].includes(kind)){
+    if(String(row.accountCode||"")==="1230")kind=Number(row.credit||0)>Number(row.debit||0)?"employee_advance_recovery":"employee_advance";
+    else kind="employee_advance_expense";
+   }
+   const existing=legacyByJournal.get(journalId)||{id:document&&document.id||sourceId||journalId,employeeUid,employeeName:document&&document.employeeName||"",kind,amount:0,currency:row.currency||"EGP",date:row.date||document&&document.date||"",reference:row.reference||document&&document.reference||"",description:row.description||document&&document.description||"",documentNumber:row.documentNumber||document&&document.documentNumber||"",journalId,journalNumber:row.journalNumber||journalId,expenseAccountCode:kind==="employee_advance_expense"?String(row.accountCode||""):"",isExpense:kind==="employee_advance_expense",recoverable:kind!=="employee_advance_expense",status:"posted",createdAt:document&&document.createdAt||0});
+   existing.amount+=Math.abs(Number(row.debit||0)-Number(row.credit||0));
+   legacyByJournal.set(journalId,existing);
+  }));
+  items.push(...Array.from(legacyByJournal.values()).filter(record=>record.amount>0.009));
+  items.sort((left,right)=>String(right.date||"").localeCompare(String(left.date||""))||Number(right.approvedAt||right.createdAt||0)-Number(left.approvedAt||left.createdAt||0));
   return {items,employeeUid};
  }
  if(action==="saveAccountReviewSettings"){
