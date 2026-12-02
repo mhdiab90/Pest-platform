@@ -2847,11 +2847,12 @@ const submitJournal=async()=>{
    !purchase?h("p",{className:"text-[11px] text-slate-500"},"تكلفة المبيعات وصرف المخزون يعيد النظام حسابهما عند الاعتماد باستخدام متوسط تكلفة المخزون الساري وقت الترحيل."):null
   ));
  };
- const saveReviewCash=async()=>{
+ const saveReviewCash=async(journalLines)=>{
   if(!selected||selected.type!=="cash"||!canFinance("review","edit")){setError("ليس لديك صلاحية تعديل قيد حركة الخزينة.");return;}
   setBusy(true);setError("");
   try{
-   const result=await api("","POST",{action:"updateReviewCash",id:selected.id,journalLines:selected.journalLines||[]});
+   const lines=Array.isArray(journalLines)?journalLines:(selected.journalLines||[]);
+   const result=await api("","POST",{action:"updateReviewCash",id:selected.id,journalLines:lines});
    setSelected(old=>old&&old.id===selected.id?Object.assign({},old,{journalLines:result.journalLines,journalBalance:result.balance}):old);
    setNotice("تم حفظ تعديل قيد سند الخزينة. راجع توازن القيد قبل الاعتماد.");
    await refreshReviewQueue(true);
@@ -2896,7 +2897,7 @@ const submitJournal=async()=>{
     h("div",{className:"md:col-span-1"},select("مركز التكلفة",line.costCenterId||"",value=>updateLine(index,"costCenterId",value),centerChoices)),
     h("div",{className:"md:col-span-1"},button("حذف",()=>setSelected(old=>Object.assign({},old,{journalLines:(Array.isArray(old.journalLines)&&old.journalLines.length?old.journalLines:lines).filter((item,i)=>i!==index)})),"danger"))
    )),
-   h("div",{className:"flex flex-wrap gap-2"},button("＋ إضافة سطر",()=>setSelected(old=>Object.assign({},old,{journalLines:(Array.isArray(old.journalLines)&&old.journalLines.length?old.journalLines:lines).concat([{accountCode:"6100",description:doc.description||"",debit:0,credit:0,costCenterId:"",partyType:"",partyId:""}])})),"muted"),button("إعادة توليد القيد",()=>setSelected(old=>Object.assign({},old,{journalLines:suggested})),"muted"),button("حفظ تعديل القيد",saveReviewCash,"primary",busy||Math.abs(difference)>0.01||lines.length<2))
+   h("div",{className:"flex flex-wrap gap-2"},button("＋ إضافة سطر",()=>setSelected(old=>Object.assign({},old,{journalLines:(Array.isArray(old.journalLines)&&old.journalLines.length?old.journalLines:lines).concat([{accountCode:"6100",description:doc.description||"",debit:0,credit:0,costCenterId:"",partyType:"",partyId:""}])})),"muted"),button("إعادة توليد القيد",()=>setSelected(old=>Object.assign({},old,{journalLines:suggested})),"muted"),button("حفظ تعديل القيد",()=>saveReviewCash(lines),"primary",busy||Math.abs(difference)>0.01||lines.length<2))
   ));
  };
  const reviewAction=async(decision)=>{
@@ -2907,6 +2908,13 @@ const submitJournal=async()=>{
   const documentId=selected.id;
   setBusy(true);setError('');
   try{
+   if((decision==="approve"||decision==="approveDuplicate")&&selected.type==="invoice"&&canFinance("review","edit")){
+    const invoicePayload={invoiceType:selected.invoiceType,date:selected.date,number:selected.number,partyId:selected.partyId,partyName:selected.partyName,partyTaxNumber:selected.partyTaxNumber,currency:selected.currency,taxCode:defaultVatCodeForInvoice(selected.invoiceType),taxType:vatTypeForInvoice(selected.invoiceType),taxRate:14,taxAmount:selected.taxAmount,otherTaxes:selected.otherTaxes||[],discount:selected.discount,projectCode:selected.projectCode,journalLineOverrides:selected.journalLineOverrides||{}};
+    await api("","POST",{action:"updateReviewInvoice",id:documentId,invoice:invoicePayload,lines:selected.lines||[],manualJournalLines:selected.manualJournalLines||[]});
+   }
+   if((decision==="approve"||decision==="approveDuplicate")&&selected.type==="cash"&&Array.isArray(selected.journalLines)&&selected.journalLines.length){
+    await api("","POST",{action:"updateReviewCash",id:documentId,journalLines:selected.journalLines});
+   }
    const r=await api('', 'POST',{action:'review',id:documentId,decision,reason:decision==='approve'?'تمت المراجعة والاعتماد':decision==='return'?'إعادة للتصحيح':'رفض المستند',allowDuplicate:decision==='approveDuplicate'});
    const operationNotice=r.status==='posted'?'تم الاعتماد والترحيل': 'تم تحديث المستند';
    setNotice(operationNotice);
