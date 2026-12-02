@@ -6654,7 +6654,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
    fields.push(selectWithAdd('الحساب المحاسبي المرتبط',quickAddForm.accountCode||'',function(v){change('accountCode',v);},posting.filter(function(a){return a.type==='asset';}).map(function(a){return {value:a.code,label:a.code+' — '+a.name};}),'chartOfAccounts',{type:'asset',nature:'debit',parentCode:'1'},'quick-bank-account-'+String(quickAddForm.code||'')));
   }
   if(quickAddType==='employeeAdvances'||quickAddType==='employeeCustodies'){
-   const linkedUsers=(userDirectory||[]).filter(user=>user&&user.uid);
+   const linkedUsers=(userDirectory||[]).filter(user=>user&&user.uid&&["active","نشط","مفعل","enabled"].includes(String(user.status||"").toLowerCase()));
    fields.push(select('اسم المستخدم المرتبط (اختياري)',quickAddForm.employeeUid||'',function(v){const user=linkedUsers.find(item=>String(item.uid)===String(v));setQuickAddForm(old=>Object.assign({},old,{employeeUid:v,name:old.name&&old.name.trim()?old.name:String(user&&(user.fullName||user.username||user.email)||'')}));},[{value:'',label:'بدون ربط بمستخدم'}].concat(linkedUsers.map(user=>({value:String(user.uid),label:(user.fullName||user.username||user.email||'مستخدم')+(user.username&&String(user.username)!==String(user.fullName||'')?' — @'+user.username:'')}))),'quick-employee-'+quickAddType));
    fields.push(h('p',{className:'text-xs text-slate-500 sm:col-span-2 lg:col-span-3'},'ربط الكود باسم مستخدم اختياري؛ يمكن إنشاء كود مستقل بدون مستخدم أو ربطه بحساب النظام الآن أو لاحقًا ما دامت لا توجد حركات تمنع تغيير الربط.'));
   }
