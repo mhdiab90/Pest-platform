@@ -394,13 +394,14 @@ test("financial workflow: bootstrap, double-entry review, invoice stock costing 
   assert.ok(expenseJournal.lines.some(x=>x.accountCode==="1240"&&x.credit===47.4&&x.partyId==="VENDOR-001"),"new supplier invoice automatically applies the outstanding supplier advance");
   assert.ok(expenseJournal.lines.some(x=>x.accountCode==="281"&&x.debit===47.4&&x.partyId==="VENDOR-001"),"supplier advance clearing reduces accounts payable");
 
-  const wrongExpenseAccount=await invoke("POST","",{
-    action:"submitInvoice",type:"purchase",date:"2026-11-18",number:"PUR-WRONG-ACC-01",
+  const editableExpenseAccount=await invoke("POST","",{
+    action:"submitInvoice",type:"purchase",date:"2026-11-18",number:"PUR-EDITABLE-ACC-01",
     partyId:"VENDOR-001",partyName:"Supplier Test",
     lines:[{description:"Training",kind:"service",accountCode:"4100",quantity:1,unitPrice:100}]
   });
-  assert.equal(wrongExpenseAccount.status,"pending_review","an invalid expense account is sent to the reviewer for correction");
-  assert.ok(wrongExpenseAccount.errors.some(x=>x.includes("مصروف صحيح")));
+  assert.equal(editableExpenseAccount.status,"pending_review","an active posting account remains selectable even when its nature differs from the invoice type");
+  assert.ok(!editableExpenseAccount.errors.some(x=>x.includes("مصروف صحيح")));
+  assert.equal(read("documents/"+editableExpenseAccount.id).lines[0].accountCode,"4100","the chosen account is preserved on the invoice");
 
   const duplicate = await invoke("POST","",{
     action:"submitInvoice",type:"purchase",date:"2026-11-18",number:"PUR-001",
