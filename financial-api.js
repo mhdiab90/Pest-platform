@@ -1143,6 +1143,14 @@ export async function handleFinancialRequest(ctx){
   throw new Error("Unknown financial data resource: "+res+".");
  }
  if(request.method!=="POST")throw new Error("Method not allowed.");const action=txt(body.action,80),now=Date.now();
+ if(action==="listEmployeeAdvanceRecords"){
+  const employeeUid=id(body.employeeUid||claims.sub);
+  if(employeeUid!==String(claims.sub))requirePermission(profile,"cashCustody","viewOthers");
+  else requirePermission(profile,"cashCustody","view");
+  const records=(await adminRead("employeeAdvanceRecords/"+employeeUid))||{};
+  const items=Object.entries(records).filter(([,record])=>record&&typeof record==="object"&&record.status==="posted").map(([recordId,record])=>({...record,id:record.id||recordId,employeeUid:record.employeeUid||employeeUid})).sort((left,right)=>String(right.date||"").localeCompare(String(left.date||""))||Number(right.approvedAt||right.createdAt||0)-Number(left.approvedAt||left.createdAt||0));
+  return {items,employeeUid};
+ }
  if(action==="saveAccountReviewSettings"){
   requireFinanceArea("reports","edit");
   const chart=(await adminRead("chartOfAccounts"))||{},previous=(await adminRead("settings/accountReviewSmallBalances"))||{};
@@ -3950,7 +3958,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
    }
    j={id:uid("JRN"),date:doc.date,description:doc.description,reference:doc.reference||"",sourceType:"cash",sourceId:doc.id,currency:doc.currency||"EGP",lines,status:"posted",createdAt:doc.createdAt,createdBy:doc.createdBy,approvedAt:now,approvedBy:claims.sub,postedAt:now};
    Object.assign(updates,journalUpdates(j));
-   if(advanceRecord){advanceRecord.journalId=j.id;advanceRecord.documentNumber=doc.documentNumber||"";updates["employeeAdvanceRecords/"+advanceRecord.employeeUid+"/"+doc.id]=advanceRecord;}
+   if(advanceRecord){advanceRecord.journalId=j.id;advanceRecord.journalNumber=j.number;advanceRecord.documentNumber=doc.documentNumber||"";updates["employeeAdvanceRecords/"+advanceRecord.employeeUid+"/"+doc.id]=advanceRecord;}
    updates["documents/"+docId+"/movementType"]=movement;
    if(custodyMirror||advanceRecord){
     updates["documents/"+docId+"/employeeUid"]=doc.employeeUid;
