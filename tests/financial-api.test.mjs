@@ -3210,14 +3210,14 @@ test("treasury vouchers use unique document numbers, support reviewer journal ed
     description:"Receipt linked to a specific open invoice"
   });
   assert.equal(receipt.status,"pending_review");
-  assert.match(receipt.documentNumber,/^RCPT-20261120-[A-Z0-9]{8}$/);
+  assert.match(receipt.documentNumber,/^RCPT-20261120-CASH[A-Z0-9]{32}$/);
   assert.equal(read("documents/"+invoice.id).paidAmount||0,0,"a pending receipt must not change the paid amount on the invoice");
   const otherReceipt=await invoke("POST","",{
     action:"submitCash",movementType:"other_receipt",date:"2026-11-20",amount:7,currency:"EGP",
     cashAccountCode:"1110",offsetAccountCode:"4200",description:"Second receipt number check"
   });
   assert.notEqual(otherReceipt.documentNumber,receipt.documentNumber,"two treasury vouchers must never share a document number");
-  assert.match(otherReceipt.documentNumber,/^RCPT-20261120-[A-Z0-9]{8}$/);
+  assert.match(otherReceipt.documentNumber,/^RCPT-20261120-CASH[A-Z0-9]{32}$/);
   const edited=await invoke("POST","",{
     action:"updateReviewCash",id:otherReceipt.id,
     journalLines:[
