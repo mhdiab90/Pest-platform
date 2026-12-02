@@ -983,7 +983,7 @@ function FinanceModule(props){
        const expectedAccount=taxCode.taxType==="vat_input"?"1410":taxCode.taxType==="vat_output"?"2110":["withholding","addition"].includes(taxCode.taxType)?"2120":"";
        if(expectedAccount&&code!==expectedAccount&&!invoiceTaxAccountAllowed(line.taxCode,code))pushFinding("error","توجيه الضريبة","الكود الضريبي "+taxCode.code+" نوعه "+taxCode.taxType+" ويجب أن يوجّه إلى الحساب "+expectedAccount+" أو الحساب المعتمد صراحةً على مستند الفاتورة ("+code+").",{...base,taxCode:taxCode.code,expectedAccountCode:expectedAccount});
        const configured=String(taxCode.accountCode||taxCode.glAccountCode||taxCode.accountingAccountCode||"");
-       if(configured&&expectedAccount&&configured!==expectedAccount&&!invoiceTaxAccountAllowed(line.taxCode))pushFinding("error","إعدادات الأكواد الضريبية","الكود "+taxCode.code+" مربوط في الإعدادات بالحساب "+configured+" بينما الحساب المعتمد لهذا النوع هو "+expectedAccount+".",{...base,taxCode:taxCode.code,expectedAccountCode:expectedAccount,actualAccountCode:configured});
+       if(configured&&expectedAccount&&configured!==expectedAccount&&!invoiceTaxAccountAllowed(line.taxCode,code))pushFinding("error","إعدادات الأكواد الضريبية","الكود "+taxCode.code+" مربوط في الإعدادات بالحساب "+configured+" بينما الحساب المعتمد لهذا النوع هو "+expectedAccount+".",{...base,taxCode:taxCode.code,expectedAccountCode:expectedAccount,actualAccountCode:configured});
       }
      }
      const taxType=String(line.taxType||"");
