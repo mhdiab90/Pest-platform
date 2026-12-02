@@ -451,8 +451,8 @@ function FinanceModule(props){
  const [journalFiles,setJournalFiles]=React.useState([]);
  const [invoice,setInvoice]=React.useState({id:'',type:'purchase',date:today(),number:'',partyId:'',partyName:'',partyTaxNumber:'',currency:'EGP',taxCode:'VAT-IN-14',taxRate:'14',taxAmount:'',discount:'',projectCode:'',lines:[{description:'',kind:'stock',itemCode:'',quantity:'1',unit:'قطعة',unitPrice:'',discount:'',accountCode:'6100',incomeAccountCode:'4100',costCenterId:'',warehouseCode:'default'}]});
  const [invoiceTypeManuallySelected,setInvoiceTypeManuallySelected]=React.useState(false);
- const [invoiceFile,setInvoiceFile]=React.useState(null),[invoicePartySearch,setInvoicePartySearch]=React.useState(''),[cashPartySearch,setCashPartySearch]=React.useState(''),[statementPartySearch,setStatementPartySearch]=React.useState(''),[ocrSuggestions,setOcrSuggestions]=React.useState({party:null,items:[]}),[invoiceCodingModalOpen,setInvoiceCodingModalOpen]=React.useState(false),[cash,setCash]=React.useState({movementType:'customer_receipt',date:today(),amount:'',description:'',reference:'',partyType:'customer',partyId:'',partyName:'',employeeUid:'',employeeName:'',cashAccountCode:'1110',bankAccountCode:'1120',offsetAccountCode:'6100',taxAccountCode:'2110',projectCode:'',currency:'EGP'});
- const [cashHistorySearch,setCashHistorySearch]=React.useState(''),[masterViewKind,setMasterViewKind]=React.useState('chartOfAccounts');
+ const [invoiceFile,setInvoiceFile]=React.useState(null),[invoicePartySearch,setInvoicePartySearch]=React.useState(''),[cashPartySearch,setCashPartySearch]=React.useState(''),[statementPartySearch,setStatementPartySearch]=React.useState(''),[ocrSuggestions,setOcrSuggestions]=React.useState({party:null,items:[]}),[invoiceCodingModalOpen,setInvoiceCodingModalOpen]=React.useState(false),[cash,setCash]=React.useState({movementType:'customer_receipt',date:today(),amount:'',description:'',reference:'',documentNumber:'',linkedInvoiceId:'',partyType:'customer',partyId:'',partyName:'',employeeUid:'',employeeName:'',cashAccountCode:'1110',bankAccountCode:'1120',offsetAccountCode:'6100',taxAccountCode:'2110',projectCode:'',currency:'EGP'});
+ const [cashHistorySearch,setCashHistorySearch]=React.useState(''),[cashFiles,setCashFiles]=React.useState([]),[masterViewKind,setMasterViewKind]=React.useState('chartOfAccounts');
  const [bankFile,setBankFile]=React.useState(null),[bankFiles,setBankFiles]=React.useState([]),[bankRows,setBankRows]=React.useState([]),[bankAccount,setBankAccount]=React.useState('1120'),[bankAccountNumber,setBankAccountNumber]=React.useState('');
  const [bankImports,setBankImports]=React.useState({}),[bankImportLines,setBankImportLines]=React.useState([]);
  const [search,setSearch]=React.useState(''),[masterPartySearch,setMasterPartySearch]=React.useState(''),[journalAccountSearch,setJournalAccountSearch]=React.useState(''),[screenTableSearch,setScreenTableSearch]=React.useState('');
@@ -771,6 +771,24 @@ function FinanceModule(props){
    setSelected(old=>old&&old.id===documentId?Object.assign({},old,{attachmentUploadStatus:'pending',attachmentFileName:file&&file.name||old.attachmentFileName||'',attachmentUploadError:message}):old);
    setError('الفاتورة ما زالت موجودة في قائمة المراجعة، لكن تعذر رفع المرفق: '+message);
   }finally{setBusy(false);}
+ };
+ const retryCashReviewAttachment=async(files,documentId)=>{
+  const selectedFiles=Array.isArray(files)?files:[files];
+  if(!selectedFiles.length)return;
+  setBusy(true);setError('');
+  try{
+   const uploadedAttachments=[];
+   for(const file of selectedFiles){
+    const result=await upload(file,documentId),attachment=result.attachment||result;
+    await api('', 'POST',{action:'addAttachment',documentId,attachment});
+    uploadedAttachments.push(attachment);
+   }
+   setSelected(old=>old&&old.id===documentId?Object.assign({},old,{attachments:Object.assign({},old.attachments||{},...uploadedAttachments.map(item=>({[item.id]:item})))}):old);
+   setNotice('تم رفع '+uploadedAttachments.length+' مرفق وربطها بسند الخزينة.');
+   await refreshReviewQueue(true);
+   setSelected(old=>old&&old.id===documentId?Object.assign({},old,{attachments:Object.assign({},old.attachments||{},...uploadedAttachments.map(item=>({[item.id]:item})))}):old);
+  }catch(error){setError(error.message||String(error));}
+  finally{setBusy(false);}
  };
  const refresh=async(options)=>{
   const initialOnly=Boolean(options&&options.initialOnly),silent=Boolean(options&&options.silent),keepBusy=Boolean(options&&options.keepBusy);
@@ -2764,13 +2782,129 @@ const submitJournal=async()=>{
   if(!selected||selected.type!=="invoice"||!canFinance("review","edit")){setError("ليس لديك صلاحية تعديل بيانات الفاتورة أثناء المراجعة.");return;}
   setBusy(true);setError('');
   try{
-   const payload={invoiceType:selected.invoiceType,date:selected.date,number:selected.number,partyId:selected.partyId,partyName:selected.partyName,partyTaxNumber:selected.partyTaxNumber,currency:selected.currency,taxCode:defaultVatCodeForInvoice(selected.invoiceType),taxType:vatTypeForInvoice(selected.invoiceType),taxRate:14,taxAmount:selected.taxAmount,otherTaxes:selected.otherTaxes||[],discount:selected.discount,projectCode:selected.projectCode};
-   const result=await api('', 'POST',{action:'updateReviewInvoice',id:selected.id,invoice:payload,lines:selected.lines||[]});
+   const payload={invoiceType:selected.invoiceType,date:selected.date,number:selected.number,partyId:selected.partyId,partyName:selected.partyName,partyTaxNumber:selected.partyTaxNumber,currency:selected.currency,taxCode:defaultVatCodeForInvoice(selected.invoiceType),taxType:vatTypeForInvoice(selected.invoiceType),taxRate:14,taxAmount:selected.taxAmount,otherTaxes:selected.otherTaxes||[],discount:selected.discount,projectCode:selected.projectCode,journalLineOverrides:selected.journalLineOverrides||{}};
+   const result=await api('', 'POST',{action:'updateReviewInvoice',id:selected.id,invoice:payload,lines:selected.lines||[],manualJournalLines:selected.manualJournalLines||[]});
    setNotice((result.errors||[]).length?'تم حفظ تصحيحات الفاتورة. ما زالت هناك نواقص ظاهرة للمراجعة قبل الاعتماد.':'تم حفظ التصحيحات وأصبحت الفاتورة جاهزة للاعتماد.');
    await refreshReviewQueue(true);
    await openReviewItem({id:selected.id});
   }catch(e){setError(e.message||String(e));}
   finally{setBusy(false);}
+ };
+ const renderReviewInvoiceJournalEditor=()=>{
+  const doc=selected,purchase=doc.invoiceType==="purchase",overrides=doc.journalLineOverrides||{},manual=Array.isArray(doc.manualJournalLines)?doc.manualJournalLines:[];
+  const sourceLines=Array.isArray(doc.lines)?doc.lines:[];
+  const baseValues=sourceLines.map(line=>Math.max(0,n(line.quantity)*n(line.unitPrice)-n(line.discount||0)));
+  const subtotal=baseValues.reduce((sum,value)=>sum+value,0),invoiceDiscount=n(doc.discount||0);
+  let remainingDiscount=invoiceDiscount;
+  const amounts=baseValues.map((value,index)=>{const share=index===baseValues.length-1?remainingDiscount:(subtotal>0?Math.round(invoiceDiscount*value/subtotal*100)/100:0);remainingDiscount=Math.round((remainingDiscount-share)*100)/100;return Math.max(0,Math.round((value-share)*100)/100);});
+  const net=doc.totals&&doc.totals.net!==undefined?n(doc.totals.net):amounts.reduce((sum,value)=>sum+value,0);
+  const vat=doc.totals&&doc.totals.vat!==undefined?n(doc.totals.vat):(doc.taxAmount!==undefined&&doc.taxAmount!==null&&String(doc.taxAmount)!==""?n(doc.taxAmount):net*n(doc.taxRate||14)/100);
+  const otherTaxes=Array.isArray(doc.otherTaxes)?doc.otherTaxes:[];
+  const otherTotal=otherTaxes.reduce((sum,tax)=>sum+(tax.amount!==""&&tax.amount!==null&&tax.amount!==undefined?n(tax.amount):net*n(tax.rate||0)/100),0);
+  const total=doc.totals&&doc.totals.total!==undefined?n(doc.totals.total):n(doc.total||net+vat+otherTotal);
+  const rows=[];
+  const add=(key,row)=>{const override=overrides[key]||{};if(override.deleted===true)return;rows.push(Object.assign({key},row,override));};
+  sourceLines.forEach((line,index)=>{
+   const value=amounts[index]||0,stock=line.kind==="stock";
+   add("invoiceLine:"+index,{accountCode:purchase?(stock?"1300":line.accountCode||"6100"):(stock?"4100":line.incomeAccountCode||"4200"),description:line.description||("بند فاتورة "+(index+1)),debit:purchase?value:0,credit:purchase?0:value,costCenterId:line.costCenterId||doc.projectCode||""});
+  });
+  if(vat)add("primaryVat",{accountCode:purchase?"1410":"2110",description:purchase?"ضريبة مدخلات 14%":"ضريبة مخرجات 14%",debit:purchase?vat:0,credit:purchase?0:vat,costCenterId:""});
+  otherTaxes.forEach((tax,index)=>{const value=tax.amount!==""&&tax.amount!==null&&tax.amount!==undefined?n(tax.amount):net*n(tax.rate||0)/100;if(value)add("otherTax:"+index,{accountCode:tax.accountCode||"",description:tax.description||("ضريبة / رسم إضافي "+(index+1)),debit:purchase?value:0,credit:purchase?0:value,costCenterId:""});});
+  const partyType=purchase?"vendor":"customer",partyAccount=purchase?"281":"1210";
+  add("party",{accountCode:partyAccount,description:purchase?"فاتورة مشتريات — "+(doc.number||""):"فاتورة مبيعات — "+(doc.number||""),debit:purchase?0:total,credit:purchase?total:0,partyType,partyId:doc.partyId||"",costCenterId:doc.projectCode||""});
+  const advanceCode=purchase?"1240":"2130";
+  const advance=balanceFlat.filter(line=>line.accountCode===advanceCode&&line.partyType===partyType&&String(line.partyId||"")===String(doc.partyId||"")).reduce((sum,line)=>sum+(purchase?n(line.debit)-n(line.credit):n(line.credit)-n(line.debit)),0);
+  const applied=Math.min(total,Math.max(0,advance));
+  if(applied>0.009){
+   rows.push({key:"systemAdvanceControl",accountCode:partyAccount,description:"تسوية دفعة مقدمة "+(purchase?"للمورد":"من العميل"),debit:purchase?applied:0,credit:purchase?0:applied,partyType,partyId:doc.partyId||"",readOnly:true});
+   rows.push({key:"systemAdvance",accountCode:advanceCode,description:"تسوية رصيد الدفعة المقدمة",debit:purchase?0:applied,credit:purchase?applied:0,partyType,partyId:doc.partyId||"",readOnly:true});
+  }
+  if(!purchase){
+   const inventoryBalances=master.inventory&&master.inventory.balances||{};
+   sourceLines.forEach((line,index)=>{if(line.kind!=="stock")return;const warehouse=String(line.warehouseCode||"default"),stock=inventoryBalances[warehouse]&&inventoryBalances[warehouse][line.itemCode]||{},cost=Math.round(n(line.quantity)*n(stock.averageCost||0)*100)/100;if(cost>0.009){rows.push({key:"systemCogs:"+index,accountCode:"5100",description:"تكلفة مبيعات "+(line.description||""),debit:cost,credit:0,readOnly:true});rows.push({key:"systemInventory:"+index,accountCode:"1300",description:"صرف مخزون "+(line.description||""),debit:0,credit:cost,readOnly:true});}});
+  }
+  manual.forEach((line,index)=>rows.push(Object.assign({key:"manual:"+index,manual:true},line)));
+  const debit=rows.reduce((sum,line)=>sum+n(line.debit),0),credit=rows.reduce((sum,line)=>sum+n(line.credit),0),difference=debit-credit;
+  const updateOverride=(key,fieldName,value)=>setSelected(old=>{const next=Object.assign({},old),map=Object.assign({},next.journalLineOverrides||{}),row=Object.assign({},map[key]||{});row[fieldName]=value;map[key]=row;next.journalLineOverrides=map;return next;});
+  const updateManual=(index,fieldName,value)=>setSelected(old=>Object.assign({},old,{manualJournalLines:(old.manualJournalLines||[]).map((line,i)=>i===index?Object.assign({},line,{[fieldName]:value}):line)}));
+  const accountChoices=posting.map(account=>({value:account.code,label:account.code+" — "+account.name}));
+  const centerChoices=[{value:"",label:"بدون مركز تكلفة"},...activeCenters.map(center=>({value:center.code,label:center.code+" — "+center.name}))];
+  const rowEditor=line=>{
+   if(line.readOnly)return h("div",{key:line.key,className:"grid grid-cols-1 md:grid-cols-12 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2 text-xs items-center"},
+    h("div",{className:"md:col-span-3 font-bold"},line.accountCode),
+    h("div",{className:"md:col-span-5"},line.description),
+    h("div",{className:"md:col-span-2"}, "مدين: "+fmt(line.debit)),
+    h("div",{className:"md:col-span-2"}, "دائن: "+fmt(line.credit))
+   );
+   const manualRow=Boolean(line.manual),update=(fieldName,value)=>manualRow?updateManual(Number(line.key.split(":")[1]),fieldName,value):updateOverride(line.key,fieldName,value);
+   return h("div",{key:line.key,className:"grid grid-cols-1 md:grid-cols-12 gap-2 rounded-lg border border-slate-200 bg-white p-2 items-end"},
+    h("div",{className:"md:col-span-3"},selectWithAdd("الحساب",line.accountCode||"",value=>update("accountCode",value),accountChoices,"chartOfAccounts",undefined,"review-invoice-account-"+line.key)),
+    h("div",{className:"md:col-span-3"},field("البيان",line.description||"",value=>update("description",value))),
+    h("div",{className:"md:col-span-2"},field("مدين",line.debit==null?"":String(line.debit),value=>update("debit",value),"number")),
+    h("div",{className:"md:col-span-2"},field("دائن",line.credit==null?"":String(line.credit),value=>update("credit",value),"number")),
+    h("div",{className:"md:col-span-1"},select("مركز التكلفة",line.costCenterId||"",value=>update("costCenterId",value),centerChoices)),
+    h("div",{className:"md:col-span-1"},manualRow?button("حذف",()=>setSelected(old=>Object.assign({},old,{manualJournalLines:(old.manualJournalLines||[]).filter((item,i)=>i!==Number(line.key.split(":")[1]))})),"danger"):button("حذف",()=>updateOverride(line.key,"deleted",true),"danger"))
+   );
+  };
+  return panel("قيد اليومية المقترح","عدّل الحساب والبيان ومركز التكلفة والمبالغ، واحذف السطور غير اللازمة أو أضف سطرًا يدويًا. لن يتم الترحيل إلا إذا كان القيد متوازنًا وصالحًا محاسبيًا.",h("div",{className:"space-y-2"},
+   h("div",{className:"flex flex-wrap gap-3 rounded-md bg-slate-50 p-2 text-xs font-bold"},h("span",null,"مدين: "+fmt(debit)),h("span",null,"دائن: "+fmt(credit)),h("span",{className:Math.abs(difference)>0.01?"text-rose-700":"text-emerald-700"},"الفرق: "+fmt(difference))),
+   rows.map(rowEditor),
+   h("div",{className:"flex flex-wrap items-center gap-2"},button("＋ إضافة سطر للقيد",()=>setSelected(old=>Object.assign({},old,{manualJournalLines:(old.manualJournalLines||[]).concat([{accountCode:"6100",description:"",debit:0,credit:0,costCenterId:"",partyType:"",partyId:""}])})),"muted"),button("حفظ القيد المقترح",saveReviewInvoice,"primary",busy||Math.abs(difference)>0.01||rows.length<2)),
+   !purchase?h("p",{className:"text-[11px] text-slate-500"},"تكلفة المبيعات وصرف المخزون يعيد النظام حسابهما عند الاعتماد باستخدام متوسط تكلفة المخزون الساري وقت الترحيل."):null
+  ));
+ };
+ const saveReviewCash=async(journalLines)=>{
+  if(!selected||selected.type!=="cash"||!canFinance("review","edit")){setError("ليس لديك صلاحية تعديل قيد حركة الخزينة.");return;}
+  setBusy(true);setError("");
+  try{
+   const lines=Array.isArray(journalLines)?journalLines:(selected.journalLines||[]);
+   const result=await api("","POST",{action:"updateReviewCash",id:selected.id,journalLines:lines});
+   setSelected(old=>old&&old.id===selected.id?Object.assign({},old,{journalLines:result.journalLines,journalBalance:result.balance}):old);
+   setNotice("تم حفظ تعديل قيد سند الخزينة. راجع توازن القيد قبل الاعتماد.");
+   await refreshReviewQueue(true);
+  }catch(error){setError(error.message||String(error));}
+  finally{setBusy(false);}
+ };
+ const renderReviewCashJournalEditor=()=>{
+  const doc=selected,movement=doc.movementType||"",amount=n(doc.amount),cashCode=doc.cashAccountCode||"1110";
+  const incoming=["customer_receipt","supplier_refund","other_receipt","vat_refund","bank_to_cash","employee_custody_return","employee_advance_recovery"].includes(movement);
+  const partyType=movement==="customer_receipt"||movement==="customer_refund"?"customer":"vendor";
+  const controlCode=partyType==="customer"?"1210":"281";
+  const partyBalance=balanceFlat.filter(line=>line.accountCode===controlCode&&line.partyType===partyType&&String(line.partyId||"")===String(doc.partyId||"")).reduce((sum,line)=>sum+(partyType==="customer"?n(line.debit)-n(line.credit):n(line.credit)-n(line.debit)),0);
+  const linkedOpen=n(doc.linkedInvoiceOutstanding||0);
+  const settled=Math.min(amount,Math.max(0,doc.linkedInvoiceId?linkedOpen:partyBalance)),remainder=Math.max(0,amount-settled);
+  const suggested=(()=>{
+   const rows=[],add=(accountCode,debit,credit,description,subledgerType,subledgerId)=>rows.push({accountCode:String(accountCode||""),debit:n(debit),credit:n(credit),description:description||doc.description||"",partyType:subledgerType||"",partyId:subledgerId||"",costCenterId:doc.costCenterId||doc.projectCode||""});
+   if(movement==="customer_receipt"){add(cashCode,amount,0,doc.description);if(settled)add("1210",0,settled,"تحصيل مديونية العميل","customer",doc.partyId);if(remainder)add("2130",0,remainder,"دفعة مقدمة من العميل","customer",doc.partyId);}
+   else if(movement==="supplier_payment"){if(settled)add("281",settled,0,"سداد مديونية المورد","vendor",doc.partyId);if(remainder)add("1240",remainder,0,"دفعة مقدمة للمورد","vendor",doc.partyId);add(cashCode,0,amount,doc.description);}
+   else if(movement==="supplier_refund"){add(cashCode,amount,0,doc.description);add("1240",0,amount,"استرداد دفعة مقدمة من المورد","vendor",doc.partyId);}
+   else if(movement==="customer_refund"){add("2130",amount,0,"رد دفعة مقدمة إلى العميل","customer",doc.partyId);add(cashCode,0,amount,doc.description);}
+   else if(movement==="other_receipt"){add(cashCode,amount,0,doc.description);add(doc.offsetAccountCode,0,amount,doc.description);}
+   else if(movement==="other_payment"){add(doc.offsetAccountCode,amount,0,doc.description);add(cashCode,0,amount,doc.description);}
+   else if(movement==="tax_payment"){add(doc.taxAccountCode||"2110",amount,0,doc.description);add(cashCode,0,amount,doc.description);}
+   else if(movement==="vat_refund"){add(cashCode,amount,0,doc.description);add("1410",0,amount,"استرداد ضريبة قيمة مضافة");}
+   else if(movement==="cash_to_bank"){add(doc.bankAccountCode,amount,0,doc.description);add(cashCode,0,amount,doc.description);}
+   else if(movement==="bank_to_cash"){add(cashCode,amount,0,doc.description);add(doc.bankAccountCode,0,amount,doc.description);}
+   else if(movement.startsWith("employee_")){const custody=movement.startsWith("employee_custody"),code=custody?"1220":"1230",type=custody?"employeeCustody":"employeeAdvance",back=movement==="employee_custody_return"||movement==="employee_advance_recovery";if(back){add(cashCode,amount,0,doc.description);add(code,0,amount,doc.description,type,doc.employeeUid);}else{add(code,amount,0,doc.description,type,doc.employeeUid);add(cashCode,0,amount,doc.description);}}
+   return rows;
+  })();
+  const lines=Array.isArray(doc.journalLines)&&doc.journalLines.length?doc.journalLines:suggested;
+  const debit=lines.reduce((sum,line)=>sum+n(line.debit),0),credit=lines.reduce((sum,line)=>sum+n(line.credit),0),difference=debit-credit;
+  const accountChoices=posting.map(account=>({value:account.code,label:account.code+" — "+account.name}));
+  const centerChoices=[{value:"",label:"بدون مركز تكلفة"},...activeCenters.map(center=>({value:center.code,label:center.code+" — "+center.name}))];
+  const updateLine=(index,key,value)=>setSelected(old=>Object.assign({},old,{journalLines:(Array.isArray(old.journalLines)&&old.journalLines.length?old.journalLines:lines).map((line,i)=>i===index?Object.assign({},line,{[key]:value}):line)}));
+  return panel("قيد اليومية المقترح لسند الخزينة","راجع الحسابات والمبالغ ومراكز التكلفة. يمكنك تعديل السطور وإضافة أو حذف سطر. لن يؤثر القيد على دفتر الأستاذ حتى الاعتماد.",h("div",{className:"space-y-2"},
+   h("div",{className:"flex flex-wrap gap-3 rounded-md bg-slate-50 p-2 text-xs font-bold"},h("span",null,"رقم السند: "+(doc.documentNumber||doc.id)),h("span",null,"مدين: "+fmt(debit)),h("span",null,"دائن: "+fmt(credit)),h("span",{className:Math.abs(difference)>0.01?"text-rose-700":"text-emerald-700"},"الفرق: "+fmt(difference))),
+   lines.map((line,index)=>h("div",{key:index,className:"grid grid-cols-1 md:grid-cols-12 gap-2 items-end rounded-lg border bg-white p-2"},
+    h("div",{className:"md:col-span-3"},selectWithAdd("الحساب",line.accountCode||"",value=>updateLine(index,"accountCode",value),accountChoices,"chartOfAccounts",undefined,"review-cash-account-"+index)),
+    h("div",{className:"md:col-span-3"},field("البيان",line.description||"",value=>updateLine(index,"description",value))),
+    h("div",{className:"md:col-span-2"},field("مدين",line.debit==null?"":String(line.debit),value=>updateLine(index,"debit",value),"number")),
+    h("div",{className:"md:col-span-2"},field("دائن",line.credit==null?"":String(line.credit),value=>updateLine(index,"credit",value),"number")),
+    h("div",{className:"md:col-span-1"},select("مركز التكلفة",line.costCenterId||"",value=>updateLine(index,"costCenterId",value),centerChoices)),
+    h("div",{className:"md:col-span-1"},button("حذف",()=>setSelected(old=>Object.assign({},old,{journalLines:(Array.isArray(old.journalLines)&&old.journalLines.length?old.journalLines:lines).filter((item,i)=>i!==index)})),"danger"))
+   )),
+   h("div",{className:"flex flex-wrap gap-2"},button("＋ إضافة سطر",()=>setSelected(old=>Object.assign({},old,{journalLines:(Array.isArray(old.journalLines)&&old.journalLines.length?old.journalLines:lines).concat([{accountCode:"6100",description:doc.description||"",debit:0,credit:0,costCenterId:"",partyType:"",partyId:""}])})),"muted"),button("إعادة توليد القيد",()=>setSelected(old=>Object.assign({},old,{journalLines:suggested})),"muted"),button("حفظ تعديل القيد",()=>saveReviewCash(lines),"primary",busy||Math.abs(difference)>0.01||lines.length<2))
+  ));
  };
  const reviewAction=async(decision)=>{
   if(!selected)return;
@@ -2780,6 +2914,13 @@ const submitJournal=async()=>{
   const documentId=selected.id;
   setBusy(true);setError('');
   try{
+   if((decision==="approve"||decision==="approveDuplicate")&&selected.type==="invoice"&&canFinance("review","edit")){
+    const invoicePayload={invoiceType:selected.invoiceType,date:selected.date,number:selected.number,partyId:selected.partyId,partyName:selected.partyName,partyTaxNumber:selected.partyTaxNumber,currency:selected.currency,taxCode:defaultVatCodeForInvoice(selected.invoiceType),taxType:vatTypeForInvoice(selected.invoiceType),taxRate:14,taxAmount:selected.taxAmount,otherTaxes:selected.otherTaxes||[],discount:selected.discount,projectCode:selected.projectCode,journalLineOverrides:selected.journalLineOverrides||{}};
+    await api("","POST",{action:"updateReviewInvoice",id:documentId,invoice:invoicePayload,lines:selected.lines||[],manualJournalLines:selected.manualJournalLines||[]});
+   }
+   if((decision==="approve"||decision==="approveDuplicate")&&selected.type==="cash"&&Array.isArray(selected.journalLines)&&selected.journalLines.length){
+    await api("","POST",{action:"updateReviewCash",id:documentId,journalLines:selected.journalLines});
+   }
    const r=await api('', 'POST',{action:'review',id:documentId,decision,reason:decision==='approve'?'تمت المراجعة والاعتماد':decision==='return'?'إعادة للتصحيح':'رفض المستند',allowDuplicate:decision==='approveDuplicate'});
    const operationNotice=r.status==='posted'?'تم الاعتماد والترحيل': 'تم تحديث المستند';
    setNotice(operationNotice);
@@ -2831,10 +2972,20 @@ const submitJournal=async()=>{
    if(!recovered)setError(error.message||String(error));
   }finally{setBusy(false);}
  };
-  const submitCash=async()=>{
+  const submitCash=async(journalLines)=>{
   setBusy(true);setError('');
-  try{const r=await api('', 'POST',Object.assign({action:'submitCash'},cash,{amount:n(cash.amount)}));setNotice('تم تسجيل الحركة وإرسالها للمراجعة. لا تؤثر على الأرصدة قبل الاعتماد.');setCash(o=>Object.assign({},o,{amount:'',description:'',reference:''}));await refresh();}
-  catch(e){setError(e.message||String(e));}finally{setBusy(false);}
+  try{
+   const r=await api('', 'POST',Object.assign({action:'submitCash'},cash,{amount:n(cash.amount),journalLines:Array.isArray(journalLines)?journalLines:[]}));
+   const attachmentErrors=[];
+   for(const file of cashFiles){
+    try{const uploaded=await upload(file,r.id),attachment=uploaded.attachment||uploaded;await api('', 'POST',{action:'addAttachment',documentId:r.id,attachment});}
+    catch(error){attachmentErrors.push((file.name||"مرفق")+": "+String(error.message||error));}
+   }
+   setNotice("تم حفظ السند "+(r.documentNumber||"") +" وإرساله إلى المراجعة. الرصيد الفعلي يشمل الحركة المعلقة، بينما الرصيد بعد الاعتماد لا يتغير قبل موافقة المراجع."+(attachmentErrors.length?" تعذر رفع بعض المرفقات: "+attachmentErrors.join(" · "):cashFiles.length?" تم ربط المرفقات بنجاح.":""));
+   setCash(o=>Object.assign({},o,{amount:'',description:'',reference:'',documentNumber:'',linkedInvoiceId:'',journalLines:null}));
+   setCashFiles([]);
+   await refresh();
+  }catch(e){setError(e.message||String(e));}finally{setBusy(false);}
  };
  const loadBankImports=async()=>{
   const result=await api("?resource=bank");
@@ -4067,6 +4218,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
   selected?h('div',{className:'space-y-3'},
    h('div',{className:'flex items-center justify-between'},h('strong',null,selected.type==='journal'&&selected.number?'رقم القيد: '+selected.number+(selected.title&&selected.title!=='قيد رقم '+selected.number?' — '+selected.title:''):selected.title||selected.number||selected.id),button('إغلاق',()=>setSelected(null))),
    h('p',{className:'text-sm'},t('النوع: ','Type: ')+(selected.type==='invoice'?(selected.invoiceType==='purchase'?t('فاتورة مشتريات','Purchase Invoice'):t('فاتورة مبيعات','Sales Invoice')):documentType(selected.type))+' · '+t('التاريخ: ','Date: ')+(selected.date||'—')+' · '+t('الحالة: ','Status: ')+status(selected.status)),
+   selected.type==='cash'?h('p',{className:'text-sm rounded-md bg-slate-50 border border-slate-200 p-2'},'رقم السند: '+(selected.documentNumber||selected.id)+' · الطرف: '+(selected.partyName||selected.employeeName||'—')+' · الفاتورة المرتبطة: '+(selected.linkedInvoiceNumber||'بدون ربط')+' · المرجع: '+(selected.reference||'—')):null,
    h('p',{className:'text-sm font-bold'},t('قيمة القيد / المستند: ','Journal / Document Amount: ')+moneyLabel(selected.total||selected.amount||(selected.type==='journal'?(selected.lines||[]).reduce((sum,line)=>sum+n(line.debit),0):0))),
    selected.type==='journal'?renderReviewJournalDetails():null,
     selected.type==='journal'&&canFinance('review','edit')&&['pending_review','needs_correction'].includes(selected.status)?button('تعديل القيد',()=>openJournalModal(selected),'primary',busy):null,
@@ -4105,8 +4257,12 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
      button('إضافة بند للفاتورة',()=>setSelected(old=>Object.assign({},old,{lines:(old.lines||[]).concat([{description:'',kind:'',quantity:'',unitPrice:'',discount:'',itemCode:'',accountCode:'',incomeAccountCode:'',costCenterId:'',warehouseCode:'default'}])})),'muted'),
      button('حفظ تصحيحات المراجع',saveReviewInvoice,'primary',busy)
     )):null,
-   selected.type==='invoice'&&(canFinance("review","edit")||canFinance("invoices","edit")||(selected.createdBy===currentUser.uid&&canFinance("invoices","add")))?panel(selected.attachmentUploadStatus==='pending'?'المرفق لم يتم رفعه بعد':'إضافة مرفق للفاتورة',selected.attachmentUploadError||'يمكنك رفع صورة أو ملف الفاتورة وربطه بالمستند من هنا.',h('label',{className:'inline-flex flex-col gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 text-sm font-bold cursor-pointer'},'اختيار صورة أو ملف وإرفاقه',h('input',{type:'file',accept:'image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt',disabled:busy,className:'text-xs font-normal',onChange:e=>{const file=e.target.files&&e.target.files[0];if(file)void retryInvoiceAttachment(file,selected.id);e.target.value='';}}))):null,
-   Object.keys(selected.attachments||{}).length?panel('مرفقات المستند','الملفات محفوظة في مساحة المرفقات المالية المرتبطة بالفاتورة.',table(['اسم الملف','النوع','الحجم','الإجراء'],Object.values(selected.attachments||{}).map(function(attachment){return h('tr',{key:attachment.id,className:'border-t'},h('td',{className:'p-2'},attachment.fileName||'—'),h('td',{className:'p-2'},attachment.mimeType||'—'),h('td',{className:'p-2'},fmt((Number(attachment.size)||0)/1024)+' KB'),h('td',{className:'p-2'},h('div',{className:'flex flex-wrap gap-1'},button('تحميل المرفق',function(){downloadFinancialAttachment(selected.id,attachment);},'muted'),canDeleteStatementAttachment({entityType:'financial',entityId:selected.id})?button('حذف',()=>void deleteStatementAttachment(Object.assign({},attachment,{entityType:'financial',entityId:selected.id}),selected.id),'danger',busy):null)));}))) : null,
+   selected.type==='invoice'&&canFinance("review","edit")?renderReviewInvoiceJournalEditor():null,
+   selected.type==='cash'&&canFinance("review","edit")?renderReviewCashJournalEditor():null,
+   (selected.type==='invoice'||selected.type==='cash')&&(Object.keys(selected.attachments||{}).length>0||(selected.type==='invoice'&&(canFinance("review","edit")||canFinance("invoices","edit")||(selected.createdBy===currentUser.uid&&canFinance("invoices","add")))||selected.type==='cash'&&canFinance("review","edit")))?panel('مرفقات المستند','عرض الملفات الحالية أو إضافة مرفق آخر في نفس القسم.',h('div',{className:'space-y-2'},
+    h('div',{className:'flex flex-wrap items-center justify-between gap-2'},h('strong',{className:'text-xs'},'مرفقات الفاتورة / سند الخزينة'),(selected.type==='invoice'?(canFinance("review","edit")||canFinance("invoices","edit")||(selected.createdBy===currentUser.uid&&canFinance("invoices","add"))):canFinance("review","edit"))?h('label',{className:'inline-flex items-center gap-2 rounded-md border border-dashed border-blue-300 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800 cursor-pointer'},'＋ إضافة مرفق آخر',h('input',{type:'file',multiple:false,accept:'image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt',disabled:busy,className:'hidden',onChange:event=>{const file=event.target.files&&event.target.files[0];if(file){if(selected.type==='invoice')void retryInvoiceAttachment(file,selected.id);else void retryCashReviewAttachment([file],selected.id);}event.target.value='';}})):null),
+    Object.keys(selected.attachments||{}).length?table(['اسم الملف','النوع','الحجم','الإجراء'],Object.values(selected.attachments||{}).map(function(attachment){return h('tr',{key:attachment.id,className:'border-t'},h('td',{className:'p-2'},attachment.fileName||'—'),h('td',{className:'p-2'},attachment.mimeType||'—'),h('td',{className:'p-2'},fmt((Number(attachment.size)||0)/1024)+' KB'),h('td',{className:'p-2'},h('div',{className:'flex flex-wrap gap-1'},button('تحميل المرفق',function(){downloadFinancialAttachment(selected.id,attachment);},'muted'),canDeleteStatementAttachment({entityType:'financial',entityId:selected.id})?button('حذف',()=>void deleteStatementAttachment(Object.assign({},attachment,{entityType:'financial',entityId:selected.id}),selected.id),'danger',busy):null)));}),null,{hideSearch:true}) : h('p',{className:'text-xs text-slate-500'},'لم تتم إضافة مرفقات بعد.')
+   )):null,
    selected.type==='bankLine'?panel("توجيه القيد المقترح","حدد الحساب المقابل والطرف التحليلي ومركز التكلفة. يظهر القيد المقترح أدناه ولا يؤثر على الأستاذ أو الأرصدة إلا بعد اعتماد المراجع.",(()=>{
      const bankOffsetAccount=posting.find(account=>String(account.code)===String(offset||selected.offsetAccountCode||""));
      const requiredPartyType=bankAnalyticTypeForAccount(bankOffsetAccount),partyType=String(selected.partyType||requiredPartyType||"");
@@ -4186,39 +4342,176 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
    renderReviewJournalEditor()
   ));
  const renderCash=()=>{
-  const movementLabels={customer_receipt:"تحصيل من عميل",supplier_payment:"سداد إلى مورد",other_receipt:"استلام نقدية / إيراد آخر",other_payment:"مصروف / مدفوعات أخرى",tax_payment:"سداد ضريبة (قيمة مضافة / خصم وإضافة)",vat_refund:"استرداد قيمة مضافة",cash_to_bank:"إيداع نقدية بالبنك",bank_to_cash:"سحب نقدية من البنك",employee_custody:"تسليم عهدة لموظف",employee_custody_return:"استرداد عهدة من موظف",employee_advance:"صرف سلفة لموظف",employee_advance_recovery:"تحصيل سلفة من موظف"};
-  const movement=cash.movementType;
+  const movementLabels={customer_receipt:"تحصيل من عميل",supplier_payment:"سداد إلى مورد",supplier_refund:"استلام رد من مورد",customer_refund:"رد مبلغ إلى عميل",other_receipt:"استلام نقدية / إيراد آخر",other_payment:"مصروف / مدفوعات أخرى",tax_payment:"سداد ضريبة (قيمة مضافة / خصم وإضافة)",vat_refund:"استرداد قيمة مضافة",cash_to_bank:"إيداع نقدية بالبنك",bank_to_cash:"سحب نقدية من البنك",employee_custody:"تسليم عهدة لموظف",employee_custody_return:"استرداد عهدة من موظف",employee_advance:"صرف سلفة لموظف",employee_advance_recovery:"تحصيل سلفة من موظف"};
+  const movement=cash.movementType||"customer_receipt";
+  const incomingTypes=["customer_receipt","supplier_refund","other_receipt","vat_refund","bank_to_cash","employee_custody_return","employee_advance_recovery"];
+  const outgoingTypes=["supplier_payment","customer_refund","other_payment","tax_payment","cash_to_bank","employee_custody","employee_advance"];
   const activeEmployees=(userDirectory||[]).filter(u=>u.uid&&u.uid!==currentUser.uid&&["active","نشط","مفعل","enabled"].includes(String(u.status||"").toLowerCase()));
   const accountOptions=posting.map(a=>({value:a.code,label:a.code+" — "+a.name}));
   const bankOptions=[{value:"1120",label:"1120 — البنوك"}].concat(rows(master.bankAccounts).filter(x=>x.active!==false).map(x=>({value:x.accountCode||x.code,label:(x.accountCode||x.code)+" — "+x.name})));
-  const isParty=movement==="customer_receipt"||movement==="supplier_payment",isEmployee=movement.startsWith("employee_"),isOther=movement==="other_receipt"||movement==="other_payment",isTransfer=movement==="cash_to_bank"||movement==="bank_to_cash",isCustody=movement==="employee_custody"||movement==="employee_custody_return",isAdvance=movement==="employee_advance"||movement==="employee_advance_recovery",isTaxPayment=movement==="tax_payment",isVatRefund=movement==="vat_refund";
-  const counterparty=movement==="customer_receipt"?partyPicker("العميل",activeClients,cash.partyId,p=>setCash(o=>Object.assign({},o,{partyId:p.code||p.id,partyName:partyName(p)})),cashPartySearch,setCashPartySearch,"customer"):movement==="supplier_payment"?partyPicker("المورد",activeVendors,cash.partyId,p=>setCash(o=>Object.assign({},o,{partyId:p.code||p.id,partyName:partyName(p)})),cashPartySearch,setCashPartySearch,"vendor"):null;
-  const employeeSelect=isEmployee?select("الموظف المستلم / المسدد",cash.employeeUid,v=>{const user=activeEmployees.find(u=>u.uid===v);setCash(o=>Object.assign({},o,{employeeUid:v,employeeName:user&&(user.fullName||user.username||user.email)||""}));},[{value:"",label:"اختر المستخدم الداخلي"},...activeEmployees.map(u=>({value:u.uid,label:(u.fullName||u.username||u.email)+" — "+(u.jobTitle||"")}))]):null;
+  const cashAccountOptions=posting.filter(a=>a.type==="asset"&&(a.code==="1110"||a.isCash||/خزين|نقدية|cash/i.test(String(a.name||"")))).map(a=>({value:a.code,label:a.code+" — "+a.name}));
+  const isCustomer=movement==="customer_receipt"||movement==="customer_refund";
+  const isSupplier=movement==="supplier_payment"||movement==="supplier_refund";
+  const isParty=isCustomer||isSupplier;
+  const isEmployee=movement.startsWith("employee_");
+  const isOther=movement==="other_receipt"||movement==="other_payment";
+  const isTransfer=movement==="cash_to_bank"||movement==="bank_to_cash";
+  const isTaxPayment=movement==="tax_payment";
+  const isVatRefund=movement==="vat_refund";
+  const isCustody=movement==="employee_custody"||movement==="employee_custody_return";
+  const isAdvance=movement==="employee_advance"||movement==="employee_advance_recovery";
+  const changeCash=patch=>setCash(old=>Object.assign({},old,patch,{journalLines:null}));
+  const selectedPartyList=isCustomer?activeClients:activeVendors;
+  const selectedParty=selectedPartyList.find(item=>String(item.code||item.id)===String(cash.partyId||""))||null;
+  const counterparty=isParty?partyPicker(isCustomer?"العميل":"المورد",selectedPartyList,cash.partyId,p=>changeCash({partyId:p.code||p.id,partyName:partyName(p),linkedInvoiceId:""}),cashPartySearch,setCashPartySearch,isCustomer?"customer":"vendor"):null;
+  const employeeSelect=isEmployee?select("الموظف المستلم / المسدد",cash.employeeUid,v=>{const user=activeEmployees.find(u=>u.uid===v);changeCash({employeeUid:v,employeeName:user&&(user.fullName||user.username||user.email)||""});},[{value:"",label:"اختر المستخدم الداخلي"},...activeEmployees.map(u=>({value:u.uid,label:(u.fullName||u.username||u.email)+" — "+(u.jobTitle||"")}))]):null;
   const offsetType=movement==="other_receipt"?"revenue":"expense";
-  const offsetSelect=isOther?selectWithAdd(offsetType==="revenue"?"حساب الإيراد المقابل":"حساب المصروف",cash.offsetAccountCode,v=>setCash(o=>Object.assign({},o,{offsetAccountCode:v})),accountOptions.filter(a=>{const x=accounts.find(z=>z.code===a.value);return x&&x.type===offsetType;}),"chartOfAccounts",{type:offsetType,nature:offsetType==="revenue"?"credit":"debit",parentCode:offsetType==="revenue"?"4":"6"}):null;
-  const taxAccountSelect=isTaxPayment?select("حساب الضريبة المطلوب سداده",cash.taxAccountCode||"2110",v=>setCash(o=>Object.assign({},o,{taxAccountCode:v})),[{value:"2110",label:"2110 — ضريبة القيمة المضافة - مخرجات"},{value:"2120",label:"2120 — ضرائب الخصم والإضافة المستحقة"}]):null;
-  const bankSelect=isTransfer?selectWithAdd("حساب البنك",cash.bankAccountCode,v=>setCash(o=>Object.assign({},o,{bankAccountCode:v})),bankOptions,"bankAccounts",{code:"BANK-NEW",name:"حساب بنك جديد",accountCode:"1120"}):null;
-  const cashAccountSelect=selectWithAdd("حساب النقدية",cash.cashAccountCode,v=>setCash(o=>Object.assign({},o,{cashAccountCode:v})),posting.filter(a=>a.type==="asset"&&(a.code==="1110"||a.code==="1120"||a.isCash)).map(a=>({value:a.code,label:a.code+" — "+a.name})),"chartOfAccounts",{type:"asset",nature:"debit",parentCode:"11"});
-  const history=documents.filter(x=>x.type==="cash"&&(!cashHistorySearch||[x.id,x.reference,x.description,x.partyName,x.employeeName,x.movementType,x.partyId,x.employeeUid].join(" ").toLowerCase().includes(cashHistorySearch.toLowerCase()))).sort((a,b)=>n(b.createdAt)-n(a.createdAt));
-  const historyRows=history.map(x=>h("tr",{key:x.id,className:"border-t"},h("td",{className:"p-2"},x.date||"—"),h("td",{className:"p-2"},movementLabels[x.movementType]||x.movementType||"—"),h("td",{className:"p-2"},x.partyName||x.employeeName||x.description||"—"),h("td",{className:"p-2"},x.reference||"—"),h("td",{className:"p-2 font-bold"},fmt(x.amount)),h("td",{className:"p-2"},status(x.status)),h("td",{className:"p-2"},x.status==="pending_review"?button("فتح للمراجعة",()=>{setSelected(x);setTab("review");},"muted"):"—")));
-  return h("div",{className:"space-y-4"},
-   panel("سندات الخزينة والبنوك","سجّل أي حركة نقدية أو بنكية. العهد والسلف تُربط بحساب الموظف التحليلي وتنعكس في كشف العهد الشخصية، ولا يتم ترحيل الأرصدة قبل الاعتماد.",h("div",{className:"grid md:grid-cols-3 gap-3"},
-    select("نوع الحركة",movement,v=>setCash(o=>Object.assign({},o,{movementType:v,partyId:"",partyName:"",employeeUid:"",employeeName:""})),Object.entries(movementLabels).map(([value,label])=>({value,label}))),
-    field("التاريخ",cash.date,v=>setCash(o=>Object.assign({},o,{date:v})),"date"),
-    field("المبلغ",cash.amount,v=>setCash(o=>Object.assign({},o,{amount:v})),"number"),
-    select("العملة",cash.currency,v=>setCash(o=>Object.assign({},o,{currency:v})),["EGP"].map(x=>({value:x,label:x+' — الجنيه المصري'}))),
-    h("p",{className:"md:col-span-3 text-xs text-amber-700"},"العملات الأجنبية غير مفعّلة محاسبيًا حتى تجهيز أسعار الصرف وفروق العملة؛ الحركات الحالية بالجنيه المصري فقط."),
-    counterparty,employeeSelect,cashAccountSelect,bankSelect,offsetSelect,taxAccountSelect,
-    select("مركز التكلفة / المشروع",cash.projectCode,v=>setCash(o=>Object.assign({},o,{projectCode:v})),[{value:"",label:"بدون مركز تكلفة"},...activeCenters.map(x=>({value:x.code,label:x.code+" — "+x.name}))]),
-    field("مرجع / رقم مستند",cash.reference,v=>setCash(o=>Object.assign({},o,{reference:v}))),
-    h("div",{className:"md:col-span-3"},area("البيان والتفاصيل",cash.description,v=>setCash(o=>Object.assign({},o,{description:v})))),
-    isCustody?h("p",{className:"md:col-span-3 text-xs text-blue-700 bg-blue-50 p-2 rounded"},"التسليم ينشئ حركة مقابلة في عهدة الموظف الشخصية، والاسترداد يخفض رصيد العهدة تلقائيًا بعد الاعتماد."):null,
-    isAdvance?h("p",{className:"md:col-span-3 text-xs text-blue-700 bg-blue-50 p-2 rounded"},"السلفة تسجل على حساب السلف للموظف بصورة مستقلة عن العهدة، والتحصيل يخفض رصيد السلفة بعد الاعتماد."):null,
-    isTaxPayment?h("p",{className:"md:col-span-3 text-xs text-blue-700 bg-blue-50 p-2 rounded"},"سداد 2110 يُخفض التزام ضريبة القيمة المضافة، وسداد 2120 يُخفض ضريبة الخصم والإضافة. القيد المقابل على الخزينة أو البنك، ولا يُسجل السداد كمصروف."):null,
-    isVatRefund?h("p",{className:"md:col-span-3 text-xs text-blue-700 bg-blue-50 p-2 rounded"},"استرداد ضريبة المدخلات يسجل مدينًا في الخزينة / البنك ودائنًا في 1410 — ضريبة القيمة المضافة مدخلات."):null,
-    button(busy?"جارٍ الحفظ...":"حفظ وإرسال إلى المراجعة",submitCash,"primary",busy||!canFinance("cash","add")||!cash.amount||!cash.description.trim()||(isParty&&!cash.partyId)||(isEmployee&&!cash.employeeUid)||(isOther&&!cash.offsetAccountCode)||(isTransfer&&!cash.bankAccountCode)||(isTaxPayment&&!["2110","2120"].includes(String(cash.taxAccountCode||"2110"))))
+  const offsetSelect=isOther?selectWithAdd(offsetType==="revenue"?"حساب الإيراد المقابل":"حساب المصروف",cash.offsetAccountCode,v=>changeCash({offsetAccountCode:v}),accountOptions.filter(a=>{const x=accounts.find(z=>z.code===a.value);return x&&x.type===offsetType;}),"chartOfAccounts",{type:offsetType,nature:offsetType==="revenue"?"credit":"debit",parentCode:offsetType==="revenue"?"4":"6"}):null;
+  const taxAccountSelect=isTaxPayment?select("حساب الضريبة المطلوب سداده",cash.taxAccountCode||"2110",v=>changeCash({taxAccountCode:v}),[{value:"2110",label:"2110 — ضريبة القيمة المضافة - مخرجات"},{value:"2120",label:"2120 — ضرائب الخصم والإضافة المستحقة"}]):null;
+  const bankSelect=isTransfer?selectWithAdd("حساب البنك",cash.bankAccountCode,v=>changeCash({bankAccountCode:v}),bankOptions,"bankAccounts",{code:"BANK-NEW",name:"حساب بنك جديد",accountCode:"1120"}):null;
+  const cashAccountSelect=selectWithAdd("حساب الخزينة",cash.cashAccountCode,v=>changeCash({cashAccountCode:v}),cashAccountOptions,"chartOfAccounts",{type:"asset",nature:"debit",parentCode:"11"});
+  const linkedInvoices=isCustomer||isSupplier?documents.filter(x=>x.type==="invoice"&&x.status==="posted"&&x.invoiceType===(isCustomer?"sales":"purchase")&&String(x.partyId||"")===String(cash.partyId||"")).map(x=>{const total=n(x.total||x.totals&&x.totals.total||0),paid=n(x.paidAmount||0),remaining=Math.max(0,total-paid);return Object.assign({},x,{_remaining:remaining});}).filter(x=>x._remaining>0.009).sort((a,b)=>String(a.date||"").localeCompare(String(b.date||""))):[];
+  const linkedInvoice=linkedInvoices.find(x=>String(x.id)===String(cash.linkedInvoiceId||""))||null;
+  const invoiceOutstanding=linkedInvoice?linkedInvoice._remaining:0;
+  const partyLedgerBalance=isCustomer?balanceFlat.filter(line=>line.accountCode==="1210"&&line.partyType==="customer"&&String(line.partyId||"")===String(cash.partyId||"")).reduce((sum,line)=>sum+n(line.debit)-n(line.credit),0):isSupplier?balanceFlat.filter(line=>line.accountCode==="281"&&line.partyType==="vendor"&&String(line.partyId||"")===String(cash.partyId||"")).reduce((sum,line)=>sum+n(line.credit)-n(line.debit),0):0;
+  const amount=n(cash.amount);
+  const settled=linkedInvoice?Math.min(amount,invoiceOutstanding):Math.min(amount,Math.max(0,partyLedgerBalance));
+  const remainder=Math.max(0,amount-settled);
+  const suggestedLines=(()=>{
+   const rows=[];
+   const add=(accountCode,debit,credit,description,partyType,partyId,costCenterId)=>rows.push({accountCode:String(accountCode||""),debit:n(debit),credit:n(credit),description:description||cash.description||"",partyType:partyType||"",partyId:partyId||"",costCenterId:costCenterId||cash.projectCode||""});
+   if(movement==="customer_receipt"){
+    add(cash.cashAccountCode,amount,0,"تحصيل نقدي — "+(cash.description||""));
+    if(settled)add("1210",0,settled,"تحصيل مقابل "+(linkedInvoice?"الفاتورة "+(linkedInvoice.number||linkedInvoice.id):"مديونية العميل"),"customer",cash.partyId);
+    if(remainder)add("2130",0,remainder,"دفعة مقدمة من العميل","customer",cash.partyId);
+   }else if(movement==="supplier_payment"){
+    if(settled)add("281",settled,0,"سداد "+(linkedInvoice?"الفاتورة "+(linkedInvoice.number||linkedInvoice.id):"مديونية المورد"),"vendor",cash.partyId);
+    if(remainder)add("1240",remainder,0,"دفعة مقدمة للمورد","vendor",cash.partyId);
+    add(cash.cashAccountCode,0,amount,"سداد نقدي — "+(cash.description||""));
+   }else if(movement==="supplier_refund"){
+    add(cash.cashAccountCode,amount,0,"استرداد من المورد — "+(cash.description||""));
+    add("1240",0,amount,"تخفيض الدفعات المقدمة للمورد","vendor",cash.partyId);
+   }else if(movement==="customer_refund"){
+    add("2130",amount,0,"رد دفعة مقدمة إلى العميل","customer",cash.partyId);
+    add(cash.cashAccountCode,0,amount,"رد نقدي — "+(cash.description||""));
+   }else if(movement==="other_receipt"){
+    add(cash.cashAccountCode,amount,0,cash.description);
+    add(cash.offsetAccountCode,0,amount,cash.description,"","",cash.projectCode);
+   }else if(movement==="other_payment"){
+    add(cash.offsetAccountCode,amount,0,cash.description,"","",cash.projectCode);
+    add(cash.cashAccountCode,0,amount,cash.description);
+   }else if(movement==="tax_payment"){
+    add(cash.taxAccountCode||"2110",amount,0,cash.description);
+    add(cash.cashAccountCode,0,amount,cash.description);
+   }else if(movement==="vat_refund"){
+    add(cash.cashAccountCode,amount,0,cash.description);
+    add("1410",0,amount,"استرداد ضريبة قيمة مضافة");
+   }else if(movement==="cash_to_bank"){
+    add(cash.bankAccountCode,amount,0,cash.description);
+    add(cash.cashAccountCode,0,amount,cash.description);
+   }else if(movement==="bank_to_cash"){
+    add(cash.cashAccountCode,amount,0,cash.description);
+    add(cash.bankAccountCode,0,amount,cash.description);
+   }else if(movement.startsWith("employee_")){
+    const custody=movement.startsWith("employee_custody"),accountCode=custody?"1220":"1230",partyType=custody?"employeeCustody":"employeeAdvance",incoming=movement==="employee_custody_return"||movement==="employee_advance_recovery";
+    if(incoming){add(cash.cashAccountCode,amount,0,cash.description);add(accountCode,0,amount,cash.description,partyType,cash.employeeUid);}
+    else{add(accountCode,amount,0,cash.description,partyType,cash.employeeUid);add(cash.cashAccountCode,0,amount,cash.description);}
+   }
+   return rows;
+  })();
+  const previewLines=Array.isArray(cash.journalLines)&&cash.journalLines.length?cash.journalLines:suggestedLines;
+  const updateCashLine=(index,key,value)=>setCash(old=>{const lines=(Array.isArray(old.journalLines)&&old.journalLines.length?old.journalLines:suggestedLines).map((line,i)=>i===index?Object.assign({},line,{[key]:value}):line);return Object.assign({},old,{journalLines:lines});});
+  const balanceForAccount=accountCode=>balanceFlat.filter(line=>String(line.accountCode)===String(accountCode)).reduce((sum,line)=>sum+n(line.debit)-n(line.credit),0);
+  const pendingCashDocs=documents.filter(x=>x.type==="cash"&&["pending_review","duplicate_review","needs_correction","draft"].includes(x.status));
+  const pendingEffect=pendingCashDocs.reduce((sum,doc)=>{
+   const v=n(doc.amount),isIncoming=incomingTypes.includes(doc.movementType);
+   if(String(doc.cashAccountCode||"1110")===String(cash.cashAccountCode))return sum+(isIncoming?v:-v);
+   if(String(doc.bankAccountCode||"")===String(cash.cashAccountCode)&&["cash_to_bank","bank_to_cash"].includes(doc.movementType))return sum+(doc.movementType==="cash_to_bank"?v:-v);
+   return sum;
+  },0);
+  const approvedBalance=balanceForAccount(cash.cashAccountCode),actualBalance=approvedBalance+pendingEffect;
+  const movementAccountOption=accountOptions.find(x=>String(x.value)===String(cash.cashAccountCode));
+  const history=documents.filter(x=>x.type==="cash"&&(!cashHistorySearch||[x.id,x.documentNumber,x.reference,x.description,x.partyName,x.employeeName,x.movementType,x.partyId,x.employeeUid,x.linkedInvoiceNumber].join(" ").toLowerCase().includes(cashHistorySearch.toLowerCase()))).sort((a,b)=>n(b.createdAt)-n(a.createdAt));
+  const historyRows=history.map(x=>{
+   const attachments=Object.values(x.attachments||{});
+   const isPending=["pending_review","duplicate_review","needs_correction"].includes(x.status);
+   return h("tr",{key:x.id,className:"border-t"},
+    h("td",{className:"p-2 font-bold whitespace-nowrap"},x.documentNumber||x.reference||"—"),
+    h("td",{className:"p-2 whitespace-nowrap"},x.date||"—"),
+    h("td",{className:"p-2"},movementLabels[x.movementType]||x.movementType||"—"),
+    h("td",{className:"p-2"},x.partyName||x.employeeName||x.description||"—"),
+    h("td",{className:"p-2 whitespace-nowrap"},x.linkedInvoiceNumber||"—"),
+    h("td",{className:"p-2 font-bold whitespace-nowrap"},fmt(x.amount)),
+    h("td",{className:"p-2"},status(x.status)),
+    h("td",{className:"p-2"},h("div",{className:"flex flex-wrap gap-1"},
+     button("طباعة",()=>printCashVoucher(x),"muted"),
+     isPending?button("فتح للمراجعة",()=>{setSelected(x);setTab("review");},"primary"):null,
+     attachments.map(att=>button("مرفق: "+(att.fileName||"عرض"),()=>downloadFinancialAttachment(x.id,att),"muted"))
+    ))
+   );
+  });
+  const escapeVoucher=value=>String(value==null?"":value).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+  const printCashVoucher=doc=>{
+   const win=window.open("","_blank","width=900,height=700");
+   if(!win){setError("اسمح بفتح نافذة الطباعة لإصدار السند.");return;}
+   const incoming=incomingTypes.includes(doc.movementType),title=incoming?"سند قبض":"سند صرف",party=doc.partyName||doc.employeeName||doc.description||"—",voucher=doc.documentNumber||doc.reference||doc.id;
+   const journalRows=(doc.journalLines||[]).map(line=>"<tr><td>"+escapeVoucher(line.accountCode)+"</td><td>"+escapeVoucher(line.description)+"</td><td>"+escapeVoucher(fmt(line.debit))+"</td><td>"+escapeVoucher(fmt(line.credit))+"</td></tr>").join("");
+   const html="<!doctype html><html lang='ar' dir='rtl'><head><meta charset='utf-8'><title>"+title+" "+escapeVoucher(voucher)+"</title><style>body{font-family:Arial,sans-serif;color:#172033;margin:28px}h1{text-align:center;margin:0 0 6px}h2{font-size:15px;margin:22px 0 8px}.meta{display:grid;grid-template-columns:1fr 1fr;gap:10px;border:1px solid #9aa7b5;padding:12px}.meta div{padding:5px;border-bottom:1px solid #e5e7eb}table{border-collapse:collapse;width:100%;margin-top:10px}th,td{border:1px solid #9aa7b5;padding:8px;text-align:right;font-size:12px}.sign{display:grid;grid-template-columns:1fr 1fr 1fr;gap:30px;margin-top:55px;text-align:center}.sign div{padding-top:12px;border-top:1px solid #374151}.sub{color:#475569;text-align:center;font-size:12px;margin-bottom:20px}@media print{body{margin:12mm}button{display:none}}</style></head><body><h1>"+title+"</h1><div class='sub'>مستند خزينة — Pest Platform</div><div class='meta'><div><b>رقم السند:</b> "+escapeVoucher(voucher)+"</div><div><b>التاريخ:</b> "+escapeVoucher(doc.date||"—")+"</div><div><b>نوع الحركة:</b> "+escapeVoucher(movementLabels[doc.movementType]||doc.movementType)+"</div><div><b>الطرف:</b> "+escapeVoucher(party)+"</div><div><b>رقم المرجع:</b> "+escapeVoucher(doc.reference||"—")+"</div><div><b>الفاتورة المرتبطة:</b> "+escapeVoucher(doc.linkedInvoiceNumber||"غير مرتبط")+"</div><div><b>المبلغ:</b> "+escapeVoucher(fmt(doc.amount))+" جنيه</div><div><b>حساب الخزينة:</b> "+escapeVoucher(doc.cashAccountCode||"1110")+"</div><div><b>البيان:</b> "+escapeVoucher(doc.description||"—")+"</div></div><h2>القيد المحاسبي المقترح</h2><table><thead><tr><th>الحساب</th><th>البيان</th><th>مدين</th><th>دائن</th></tr></thead><tbody>"+journalRows+"</tbody></table><div class='sign'><div>"+(incoming?"المحصل منه":"المستلم")+"</div><div>أمين الخزينة</div><div>المراجع / المعتمد</div></div></body></html>";
+   win.document.open();win.document.write(html);win.document.close();win.focus();win.print();
+  };
+  const partyInvoiceControl=isParty?select("الفاتورة المفتوحة (اختياري)",cash.linkedInvoiceId||"",v=>changeCash({linkedInvoiceId:v}),[{value:"",label:"حركة بدون ربط بفاتورة"},...linkedInvoices.map(x=>({value:x.id,label:(x.number||x.id)+" — متبقي "+fmt(x._remaining)+" جنيه"}))]):null;
+  const lineRows=previewLines.map((line,index)=>h("div",{key:index,className:"grid grid-cols-1 md:grid-cols-12 gap-2 items-end rounded-lg border border-slate-200 bg-white p-2"},
+   h("div",{className:"md:col-span-3"},selectWithAdd("الحساب",line.accountCode,v=>updateCashLine(index,"accountCode",v),accountOptions,"chartOfAccounts",undefined,"cash-line-account-"+index)),
+   h("div",{className:"md:col-span-3"},field("البيان",line.description||"",v=>updateCashLine(index,"description",v))),
+   h("div",{className:"md:col-span-2 pest-resizable-number"},field("مدين",line.debit==null?"":String(line.debit),v=>updateCashLine(index,"debit",v),"number")),
+   h("div",{className:"md:col-span-2 pest-resizable-number"},field("دائن",line.credit==null?"":String(line.credit),v=>updateCashLine(index,"credit",v),"number")),
+   h("div",{className:"md:col-span-1"},select("مركز التكلفة",line.costCenterId||"",v=>updateCashLine(index,"costCenterId",v),[{value:"",label:"بدون"},...activeCenters.map(x=>({value:x.code,label:x.code+" — "+x.name}))])),
+   h("div",{className:"md:col-span-1"},button("حذف",()=>setCash(old=>Object.assign({},old,{journalLines:(Array.isArray(old.journalLines)&&old.journalLines.length?old.journalLines:suggestedLines).filter((x,i)=>i!==index)})),"danger"))
+  ));
+  const debitTotal=previewLines.reduce((sum,line)=>sum+n(line.debit),0),creditTotal=previewLines.reduce((sum,line)=>sum+n(line.credit),0),difference=debitTotal-creditTotal;
+  const historyFileName=cashFiles.length?cashFiles.map(x=>x.name).join("، "):"لم يتم اختيار مرفقات";
+  return h("div",{className:"space-y-3"},
+   h("div",{className:"grid grid-cols-1 sm:grid-cols-3 gap-2"},
+    h("div",{className:"rounded-lg border border-slate-200 bg-white p-3"},h("div",{className:"text-xs text-slate-500"},"الرصيد الفعلي — يشمل الحركات المعلقة"),h("div",{className:"text-xl font-extrabold text-slate-900"},fmt(actualBalance)+" جنيه"),h("div",{className:"text-[11px] text-slate-500"},movementAccountOption&&movementAccountOption.label||cash.cashAccountCode)),
+    h("div",{className:"rounded-lg border border-slate-200 bg-white p-3"},h("div",{className:"text-xs text-slate-500"},"الرصيد بعد الاعتماد"),h("div",{className:"text-xl font-extrabold text-slate-900"},fmt(approvedBalance)+" جنيه"),h("div",{className:"text-[11px] text-slate-500"},"من دفتر الأستاذ المرحّل فقط")),
+    h("div",{className:"rounded-lg border border-slate-200 bg-white p-3"},h("div",{className:"text-xs text-slate-500"},"صافي الحركات المعلقة"),h("div",{className:"text-xl font-extrabold"},fmt(pendingEffect)+" جنيه"),h("div",{className:"text-[11px] text-slate-500"},pendingCashDocs.length+" حركة لم تعتمد بعد"))
+   ),
+   panel("تسجيل سند قبض أو صرف","الموظف يسجل الحركة فقط. النظام يقترح القيد ويراجع توازنه، ثم يرسله للمراجعة والاعتماد قبل ترحيل الأستاذ.",h("div",{className:"space-y-3"},
+    h("div",{className:"grid md:grid-cols-3 gap-2"},
+     select("نوع الحركة",movement,v=>changeCash({movementType:v,partyId:"",partyName:"",employeeUid:"",employeeName:"",linkedInvoiceId:""}),Object.entries(movementLabels).map(([value,label])=>({value,label}))),
+     field("تاريخ السند",cash.date,v=>changeCash({date:v}),"date"),
+     field("المبلغ بالجنيه",cash.amount,v=>changeCash({amount:v}),"number"),
+     cashAccountSelect,bankSelect,counterparty,employeeSelect,partyInvoiceControl,
+     linkedInvoice?h("div",{className:"md:col-span-3 rounded-md bg-blue-50 border border-blue-100 p-2 text-xs text-blue-900"},"الفاتورة "+(linkedInvoice.number||linkedInvoice.id)+" — القيمة: "+fmt(linkedInvoice.total||linkedInvoice.totals&&linkedInvoice.totals.total||0)+" جنيه — المسدد: "+fmt(n(linkedInvoice.paidAmount||0))+" جنيه — المتبقي: "+fmt(invoiceOutstanding)+" جنيه. يجب ألا يتجاوز السند المتبقي."):isParty&&cash.partyId?h("div",{className:"md:col-span-3 text-xs text-slate-600"},"يمكن ربط السند بفاتورة مفتوحة أو تركه بدون ربط؛ عند تركه بدون فاتورة يوزع النظام المبلغ على رصيد الطرف المفتوح ثم الدفعات المقدمة."):null,
+     offsetSelect,taxAccountSelect,
+     select("مركز التكلفة / المشروع",cash.projectCode,v=>changeCash({projectCode:v}),[{value:"",label:"بدون مركز تكلفة"},...activeCenters.map(x=>({value:x.code,label:x.code+" — "+x.name}))]),
+     field("رقم مرجع خارجي (اختياري)",cash.reference,v=>changeCash({reference:v})),
+     h("div",{className:"md:col-span-3"},area("البيان والتفاصيل",cash.description,v=>changeCash({description:v}))),
+     h("div",{className:"md:col-span-3 flex flex-wrap items-center gap-2 rounded-md border border-dashed border-slate-300 p-2"},
+      h("b",{className:"text-xs"},"مرفقات السند"),
+      h("label",{className:"inline-flex items-center rounded-md border bg-slate-50 px-3 py-2 text-xs font-bold cursor-pointer"},"＋ إضافة ملفات",h("input",{type:"file",multiple:true,accept:"image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt",className:"hidden",disabled:busy,onChange:event=>{setCashFiles(old=>old.concat(Array.from(event.target.files||[])));event.target.value="";}})),
+      h("span",{className:"text-xs text-slate-500"},historyFileName),
+      cashFiles.length?button("إزالة المحدد",()=>setCashFiles([]),"muted"):null
+     ),
+     isCustody?h("p",{className:"md:col-span-3 text-xs text-blue-700 bg-blue-50 p-2 rounded"},"التسليم والاسترداد يرتبطان بكشف العهدة الشخصية للموظف بعد اعتماد السند."):null,
+     isAdvance?h("p",{className:"md:col-span-3 text-xs text-blue-700 bg-blue-50 p-2 rounded"},"السلفة والتحصيل منها يرتبطان بحساب السلف التحليلي للموظف."):null,
+     isTaxPayment?h("p",{className:"md:col-span-3 text-xs text-blue-700 bg-blue-50 p-2 rounded"},"سداد الضريبة يخفض الالتزام الضريبي ولا يسجل كمصروف جديد."):null,
+     isVatRefund?h("p",{className:"md:col-span-3 text-xs text-blue-700 bg-blue-50 p-2 rounded"},"استرداد ضريبة المدخلات يظهر مدينًا في الخزينة ودائنًا في حساب 1410."):null
+    ),
+    h("div",{className:"rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2"},
+     h("div",{className:"flex flex-wrap items-center justify-between gap-2"},h("b",{className:"text-sm"},"قيد اليومية المقترح — قابل للتعديل"),h("span",{className:"text-xs text-slate-500"},"مدين: "+fmt(debitTotal)+" | دائن: "+fmt(creditTotal)+" | الفرق: "+fmt(difference))),
+     lineRows,
+     h("div",{className:"flex flex-wrap gap-2"},button("＋ إضافة سطر للقيد",()=>setCash(old=>Object.assign({},old,{journalLines:(Array.isArray(old.journalLines)&&old.journalLines.length?old.journalLines:suggestedLines).concat([{accountCode:"6100",description:cash.description||"",debit:0,credit:0,costCenterId:"",partyType:"",partyId:""}])})),"muted"),button("إعادة توليد القيد المقترح",()=>setCash(old=>Object.assign({},old,{journalLines:null})),"muted"))
+    ),
+    h("div",{className:"flex flex-wrap items-center gap-2"},
+     h("span",{className:"text-xs text-slate-500"},"رقم السند يتولد آليًا بشكل فريد عند الحفظ."),
+     button(busy?"جارٍ الحفظ...":"حفظ السند وإرساله للمراجعة",()=>submitCash(previewLines),"primary",busy||!canFinance("cash","add")||amount<=0||!cash.description.trim()||(isParty&&!cash.partyId)||(isEmployee&&!cash.employeeUid)||(isOther&&!cash.offsetAccountCode)||(isTransfer&&!cash.bankAccountCode)||(isTaxPayment&&!("2110,2120".split(",").includes(String(cash.taxAccountCode||"2110"))))||Math.abs(difference)>0.01||!previewLines.length||linkedInvoice&&amount>invoiceOutstanding+0.01)
+    )
    )),
-   panel("كشف حركات الخزينة","كل التسجيلات ظاهرة هنا ويمكن البحث فيها، سواء كانت معلقة أو معتمدة أو مرفوضة.",h("div",{className:"space-y-3"},field("بحث برقم المستند أو الطرف أو الموظف أو البيان",cashHistorySearch,setCashHistorySearch),table(["التاريخ","نوع الحركة","الطرف / البيان","المرجع","المبلغ","الحالة","الإجراء"],historyRows)))
+   panel("الأوامر والمستندات السابقة","يمكن طباعة سند القبض أو الصرف ومراجعة مرفقاته. القيود القديمة يمكن رفعها من مستورد الأرشيف ثم تمر بالمراجعة والاعتماد.",h("div",{className:"space-y-2"},
+    h("div",{className:"flex flex-wrap items-center justify-between gap-2"},field("بحث برقم السند أو الطرف أو الفاتورة أو البيان",cashHistorySearch,setCashHistorySearch,"search"),button("رفع القيود السابقة",()=>setTab("legacyImport"),"muted",!canFinance("legacyImport","view"))),
+    table(["رقم السند","التاريخ","نوع الحركة","الطرف / البيان","الفاتورة","المبلغ","الحالة","الإجراء"],historyRows,null,{hideSearch:true})
+   ))
   );
  };
  const renderBank=()=>{
@@ -6486,10 +6779,9 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   `),
   h('header',{className:'flex flex-wrap items-center justify-between gap-3'},h('div',null,h('h2',{className:'text-2xl font-extrabold'},masterDirectoryOnly?t('دليل الأكواد والبيانات الأساسية','Master Codes & Master Data'):t('النظام المالي والمحاسبي','Financial & Accounting System')),h('p',{className:'text-xs text-slate-500'},masterDirectoryOnly?t('مكان موحد لكل الأكواد والبيانات الأساسية وربطها بكل الحقول المستخدمة في النظام.','One directory for master codes used throughout the application.'):t('دفتر أستاذ مستقل — لا ترحيل قبل المراجعة والاعتماد','Separate General Ledger — No Posting Before Review & Approval'))),button(busy?t('جارٍ التحديث','Updating'):t('تحديث البيانات','Refresh Data'),refresh,'muted',busy)),
   h('nav',{className:'flex flex-wrap gap-2'},visibleNav.map(x=>button(rtl?x[1]:x[2],()=>{setTab(x[0]);setNotice('');setError('');setScreenTableSearch('');},tab===x[0]?'primary':'muted'))),
-  h('div',{className:'grid grid-cols-1 md:grid-cols-3 gap-2 items-end'},searchablePicker(t('الحساب','Account'),screenAccountFilter,setScreenAccountFilter,screenAccountFilterOptions,'global-screen-account-filter'),searchablePicker(t('مركز التكلفة','Cost Center'),screenCostCenterFilter,setScreenCostCenterFilter,screenCostCenterFilterOptions,'global-screen-cost-center-filter'),button(t('مسح فلاتر الحساب ومركز التكلفة','Clear account and cost center filters'),()=>{setScreenAccountFilter('');setScreenCostCenterFilter('');},'muted')),
   noticeElement,content,accountDetailModal,statementJournalModal,renderQuickAdd(),statementAttachmentListModal,statementAttachmentPreviewModal,busy?h('p',{className:'text-xs text-slate-500'},'جارٍ تحميل البيانات...'):null,
   h('p',{className:'text-xs text-slate-400'},'الأرصدة القديمة في متابعة المشروعات والعهد لا تُنقل تلقائيًا إلى الحسابات. يلزم إعداد واعتماد الأرصدة الافتتاحية.'))
 }
 window.PEST_FINANCE_MODULE=FinanceModule;
- window.PEST_FINANCE_MODULE_VERSION="20261201-invoice-warehouse-fix-v1";
+ window.PEST_FINANCE_MODULE_VERSION="20261202-treasury-review-v1";
 })();

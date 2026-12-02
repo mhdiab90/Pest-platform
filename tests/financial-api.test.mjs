@@ -3187,3 +3187,80 @@ test("invoice approval validates the actual warehouse and stale deleted-invoice 
   assert.equal(approvedRetry.status,"posted","approval rechecks an old duplicate_review marker and permits the invoice when its linked record has been deleted");
   assert.equal(read("documents/"+retry.id+"/status"),"posted");
 });
+
+
+test("treasury vouchers use unique document numbers, support reviewer journal edits and settle linked invoices only on approval", async () => {
+  await invoke("GET","?resource=bootstrap");
+  write("chartOfAccounts/4100",{code:"4100",name:"Treasury Test Sales Revenue",type:"revenue",nature:"credit",active:true,isGroup:false});
+  const customerId="TREASURY-LINK-CUSTOMER-20261202";
+  write("parties/"+customerId,{code:customerId,name:"Treasury Link Customer",partyType:"customer",active:true});
+  write("clients/"+customerId,{code:customerId,name:"Treasury Link Customer",customerName:"Treasury Link Customer",status:"active"});
+  const invoice=await invoke("POST","",{
+    action:"submitInvoice",type:"sales",date:"2026-11-20",number:"TREASURY-LINK-20261202",
+    partyId:customerId,partyName:"Treasury Link Customer",currency:"EGP",taxRate:0,
+    lines:[{description:"Treasury linked service",kind:"service",incomeAccountCode:"4100",quantity:1,unitPrice:100}]
+  });
+  assert.equal(invoice.status,"pending_review");
+  const invoiceApproval=await invoke("POST","",{action:"review",id:invoice.id,decision:"approve",reason:"post treasury link invoice"});
+  assert.equal(invoiceApproval.status,"posted");
+  const invoiceTotal=Number(read("documents/"+invoice.id).total||read("documents/"+invoice.id).totals.total);
+  const receipt=await invoke("POST","",{
+    action:"submitCash",movementType:"customer_receipt",date:"2026-11-20",amount:invoiceTotal,currency:"EGP",
+    partyId:customerId,partyName:"Treasury Link Customer",cashAccountCode:"1110",linkedInvoiceId:invoice.id,
+    description:"Receipt linked to a specific open invoice"
+  });
+  assert.equal(receipt.status,"pending_review");
+  assert.match(receipt.documentNumber,/^RCPT-20261120-CASH[A-Z0-9]{32}$/);
+  assert.equal(read("documents/"+invoice.id).paidAmount||0,0,"a pending receipt must not change the paid amount on the invoice");
+  const otherReceipt=await invoke("POST","",{
+    action:"submitCash",movementType:"other_receipt",date:"2026-11-20",amount:7,currency:"EGP",
+    cashAccountCode:"1110",offsetAccountCode:"4100",description:"Second receipt number check"
+  });
+  assert.notEqual(otherReceipt.documentNumber,receipt.documentNumber,"two treasury vouchers must never share a document number");
+  assert.match(otherReceipt.documentNumber,/^RCPT-20261120-CASH[A-Z0-9]{32}$/);
+  const edited=await invoke("POST","",{
+    action:"updateReviewCash",id:otherReceipt.id,
+    journalLines:[
+      {accountCode:"1110",debit:7,credit:0,description:"إيصال نقدية معدل"},
+      {accountCode:"4100",debit:0,credit:7,description:"إيراد معدل"}
+    ]
+  });
+  assert.equal(edited.success,true);
+  const otherPosted=await invoke("POST","",{action:"review",id:otherReceipt.id,decision:"approve",reason:"approve edited cash journal"});
+  assert.equal(otherPosted.status,"posted");
+  const otherJournal=read("journals/"+otherPosted.journalId);
+  assert.ok(otherJournal.lines.some(line=>line.accountCode==="1110"&&line.debit===7&&line.description==="إيصال نقدية معدل"),"reviewer changes must be used by the posted journal");
+  const receiptPosted=await invoke("POST","",{action:"review",id:receipt.id,decision:"approve",reason:"approve linked customer receipt"});
+  assert.equal(receiptPosted.status,"posted");
+  const settledInvoice=read("documents/"+invoice.id);
+  assert.equal(settledInvoice.paidAmount,invoiceTotal,"the linked invoice is updated only after the cash voucher is approved");
+  assert.equal(settledInvoice.paymentStatus,"paid");
+  assert.equal(read("documents/"+receipt.id).linkedInvoiceAppliedAmount,invoiceTotal);
+});
+
+
+test("supplier and customer refunds cannot exceed their available advance balances", async () => {
+  await invoke("GET","?resource=bootstrap");
+  write("chartOfAccounts/1240",{code:"1240",name:"Supplier Advance",type:"asset",nature:"debit",active:true,isGroup:false,subledgerType:"vendor"});
+  write("chartOfAccounts/2130",{code:"2130",name:"Customer Advance",type:"liability",nature:"credit",active:true,isGroup:false,subledgerType:"customer"});
+  const vendor="REFUND-VENDOR-TEST";
+  const customer="REFUND-CUSTOMER-TEST";
+  write("vendors/"+vendor,{code:vendor,name:"Refund Vendor",status:"active"});
+  write("parties/"+vendor,{code:vendor,name:"Refund Vendor",partyType:"vendor",active:true});
+  write("clients/"+customer,{code:customer,name:"Refund Customer",status:"active"});
+  write("parties/"+customer,{code:customer,name:"Refund Customer",partyType:"customer",active:true});
+  write("partyLedger/vendor/"+vendor+"/2026-11/OPEN-ADV",{accountCode:"1240",partyType:"vendor",partyId:vendor,debit:50,credit:0});
+  write("partyLedger/customer/"+customer+"/2026-11/OPEN-ADV",{accountCode:"2130",partyType:"customer",partyId:customer,debit:0,credit:35});
+  const supplierRefund=await invoke("POST","",{action:"submitCash",movementType:"supplier_refund",date:"2026-11-20",amount:20,currency:"EGP",partyId:vendor,cashAccountCode:"1110",description:"Vendor returns part of an advance"});
+  const supplierPosted=await invoke("POST","",{action:"review",id:supplierRefund.id,decision:"approve",reason:"supplier refund"});
+  assert.equal(supplierPosted.status,"posted");
+  assert.ok(read("journals/"+supplierPosted.journalId).lines.some(line=>line.accountCode==="1240"&&line.credit===20&&line.partyId===vendor));
+  const excessiveSupplierRefund=await invoke("POST","",{action:"submitCash",movementType:"supplier_refund",date:"2026-11-20",amount:40,currency:"EGP",partyId:vendor,cashAccountCode:"1110",description:"Excess vendor refund"});
+  await assert.rejects(invoke("POST","",{action:"review",id:excessiveSupplierRefund.id,decision:"approve",reason:"must not exceed supplier advance"}),/أكبر من رصيد الدفعات المقدمة/);
+  const customerRefund=await invoke("POST","",{action:"submitCash",movementType:"customer_refund",date:"2026-11-20",amount:15,currency:"EGP",partyId:customer,cashAccountCode:"1110",description:"Return part of customer advance"});
+  const customerPosted=await invoke("POST","",{action:"review",id:customerRefund.id,decision:"approve",reason:"customer refund"});
+  assert.equal(customerPosted.status,"posted");
+  assert.ok(read("journals/"+customerPosted.journalId).lines.some(line=>line.accountCode==="2130"&&line.debit===15&&line.partyId===customer));
+  const excessiveCustomerRefund=await invoke("POST","",{action:"submitCash",movementType:"customer_refund",date:"2026-11-20",amount:25,currency:"EGP",partyId:customer,cashAccountCode:"1110",description:"Excess customer refund"});
+  await assert.rejects(invoke("POST","",{action:"review",id:excessiveCustomerRefund.id,decision:"approve",reason:"must not exceed customer advance"}),/أكبر من رصيد الدفعات المقدمة/);
+});
