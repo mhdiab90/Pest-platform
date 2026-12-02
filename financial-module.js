@@ -2831,10 +2831,20 @@ const submitJournal=async()=>{
    if(!recovered)setError(error.message||String(error));
   }finally{setBusy(false);}
  };
-  const submitCash=async()=>{
+  const submitCash=async(journalLines)=>{
   setBusy(true);setError('');
-  try{const r=await api('', 'POST',Object.assign({action:'submitCash'},cash,{amount:n(cash.amount)}));setNotice('تم تسجيل الحركة وإرسالها للمراجعة. لا تؤثر على الأرصدة قبل الاعتماد.');setCash(o=>Object.assign({},o,{amount:'',description:'',reference:''}));await refresh();}
-  catch(e){setError(e.message||String(e));}finally{setBusy(false);}
+  try{
+   const r=await api('', 'POST',Object.assign({action:'submitCash'},cash,{amount:n(cash.amount),journalLines:Array.isArray(journalLines)?journalLines:[]}));
+   const attachmentErrors=[];
+   for(const file of cashFiles){
+    try{const uploaded=await upload(file,r.id),attachment=uploaded.attachment||uploaded;await api('', 'POST',{action:'addAttachment',documentId:r.id,attachment});}
+    catch(error){attachmentErrors.push((file.name||"مرفق")+": "+String(error.message||error));}
+   }
+   setNotice("تم حفظ السند "+(r.documentNumber||"") +" وإرساله إلى المراجعة. الرصيد الفعلي يشمل الحركة المعلقة، بينما الرصيد بعد الاعتماد لا يتغير قبل موافقة المراجع."+(attachmentErrors.length?" تعذر رفع بعض المرفقات: "+attachmentErrors.join(" · "):cashFiles.length?" تم ربط المرفقات بنجاح.":""));
+   setCash(o=>Object.assign({},o,{amount:'',description:'',reference:'',documentNumber:'',linkedInvoiceId:'',journalLines:null}));
+   setCashFiles([]);
+   await refresh();
+  }catch(e){setError(e.message||String(e));}finally{setBusy(false);}
  };
  const loadBankImports=async()=>{
   const result=await api("?resource=bank");
