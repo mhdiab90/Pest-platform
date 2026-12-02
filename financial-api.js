@@ -3283,13 +3283,14 @@ if(action==="forwardInvoiceAssignment"){
   }
 if(action==="submitCash"){
   requireFinanceArea("cash","add");
-  const movementTypes=["customer_receipt","supplier_payment","supplier_refund","customer_refund","other_receipt","other_payment","tax_payment","vat_refund","cash_to_bank","bank_to_cash","employee_custody","employee_custody_return","employee_advance","employee_advance_recovery"];
+  const movementTypes=["customer_receipt","supplier_payment","supplier_refund","customer_refund","other","other_receipt","other_payment","tax_payment","vat_refund","cash_to_bank","bank_to_cash","employee_custody","employee_custody_return","employee_advance","employee_advance_recovery","employee_advance_expense"];
   const movementType=txt(body.movementType||"",40);
   if(!movementTypes.includes(movementType))throw new Error("حدد نوع حركة الخزينة.");
-  const doc={...body,id:id(body.id||uid("CASH")),type:"cash",movementType,date:date(body.date),amount:num(body.amount),description:txt(body.description,500),reference:txt(body.reference||"",120),documentNumber:txt(body.documentNumber||"",80),cashAccountCode:txt(body.cashAccountCode||"1110",32),createdAt:now,createdBy:claims.sub,status:"pending_review"};
+  const doc={...body,id:id(body.id||uid("CASH")),type:"cash",movementType,date:date(body.date),amount:num(body.amount),description:txt(body.description,500),reference:txt(body.reference||"",120),documentNumber:txt(body.documentNumber||"",80),cashAccountCode:txt(body.cashAccountCode||"1110",32),cashDirection:movementType==="other"?(body.cashDirection==="in"?"in":"out"):"",createdAt:now,createdBy:claims.sub,status:"pending_review"};
   if(!doc.amount)throw new Error("أدخل مبلغًا صحيحًا.");
   const allCashDocuments=(await adminRead("documents"))||{},incomingCashTypes=["customer_receipt","other_receipt","vat_refund","bank_to_cash","employee_custody_return","employee_advance_recovery","supplier_refund"];
-  const voucherPrefix=incomingCashTypes.includes(movementType)?"RCPT":"PAY",dateToken=doc.date.replace(/-/g,"");
+  const voucherIncoming=incomingCashTypes.includes(movementType)||(movementType==="other"&&doc.cashDirection==="in");
+  const voucherPrefix=voucherIncoming?"RCPT":"PAY",dateToken=doc.date.replace(/-/g,"");
   if(doc.documentNumber){
    const duplicateNumber=Object.values(allCashDocuments).find(item=>item&&item.type==="cash"&&String(item.id||"")!==doc.id&&String(item.documentNumber||"").toLowerCase()===doc.documentNumber.toLowerCase());
    if(duplicateNumber)throw new Error("رقم السند مستخدم بالفعل في مستند "+String(duplicateNumber.documentNumber)+".");
@@ -3332,6 +3333,10 @@ if(action==="submitCash"){
    doc.offsetAccountCode=id(body.offsetAccountCode||"");
    requirePosting(doc.offsetAccountCode,"expense");
   }
+  if(movementType==="other"){
+   doc.offsetAccountCode=id(body.offsetAccountCode||"");
+   requirePosting(doc.offsetAccountCode,doc.cashDirection==="in"?"revenue":"expense");
+  }
   if(movementType==="tax_payment"){
    doc.taxAccountCode=id(body.taxAccountCode||"2110");
    if(!["2110","2120"].includes(doc.taxAccountCode))throw new Error("سداد الضرائب مسموح فقط من حساب ضريبة القيمة المضافة - مخرجات 2110 أو ضرائب الخصم والإضافة 2120.");
@@ -3347,14 +3352,15 @@ if(action==="submitCash"){
    requirePosting(doc.bankAccountCode,"asset");
    if(doc.bankAccountCode===doc.cashAccountCode)throw new Error("اختر حساب خزينة وحساب بنك مختلفين لإجراء التحويل.");
   }
-  if(["employee_custody","employee_custody_return","employee_advance","employee_advance_recovery"].includes(movementType)){
+  if(["employee_custody","employee_custody_return","employee_advance","employee_advance_recovery","employee_advance_expense"].includes(movementType)){
    if(profile.role!=="admin")throw new Error("تحويل العهد والسلف للعاملين متاح لمدير النظام أو مستخدم مخوّل من الإدارة.");
    doc.employeeUid=id(body.employeeUid);
    const employee=adminReadRoot?await adminReadRoot("users/"+doc.employeeUid):null;
    if(!employee||!["active","نشط","مفعل","enabled"].includes(String(employee.status||"").toLowerCase()))throw new Error("اختر مستخدمًا داخليًا نشطًا.");
    doc.employeeName=txt(employee.fullName||employee.username||employee.email||doc.employeeUid,120);
-   const isCustody=movementType.startsWith("employee_custody");
-   requirePosting(isCustody?"1220":"1230","asset");
+   const isCustody=movementType.startsWith("employee_custody"),isExpenseAdvance=movementType==="employee_advance_expense";
+   if(isExpenseAdvance){doc.offsetAccountCode=id(body.offsetAccountCode||"6100");doc.employeeExpenseAccountCode=doc.offsetAccountCode;requirePosting(doc.offsetAccountCode,"expense");}
+   else requirePosting(isCustody?"1220":"1230","asset");
    if(isCustody)doc.pairCustody=true;
   }
   if(["customer_receipt","supplier_payment","supplier_refund","customer_refund"].includes(movementType)&&!doc.partyId)throw new Error("اختر العميل أو المورد.");
@@ -3631,9 +3637,13 @@ if(action==="submitCash"){
    const chart=(await adminRead("chartOfAccounts"))||{},centers=(await adminRead("costCenters"))||{},lines=normalizeJournalAnalyticLines(body.journalLines,chart);
    const validation=validateJournal({date:previous.date,description:previous.description,lines},chart,centers);
    if(validation.errors.length)throw new Error("القيد المقترح غير صالح: "+validation.errors.join("؛ "));
-   const incoming=["customer_receipt","supplier_refund","other_receipt","vat_refund","bank_to_cash","employee_custody_return","employee_advance_recovery"].includes(previous.movementType);
+   const incoming=["customer_receipt","supplier_refund","other_receipt","vat_refund","bank_to_cash","employee_custody_return","employee_advance_recovery"].includes(previous.movementType)||(previous.movementType==="other"&&previous.cashDirection==="in");
    const cashDelta=lines.filter(line=>String(line.accountCode)===String(previous.cashAccountCode||"1110")).reduce((sum,line)=>sum+Number(line.debit||0)-Number(line.credit||0),0);
    if(Math.abs(cashDelta-(incoming?num(previous.amount):-num(previous.amount)))>0.01)throw new Error("قيمة حساب الخزينة في القيد لا تطابق مبلغ السند أو اتجاهه.");
+   if(previous.movementType==="employee_advance_expense"){
+    const employeeExpenseAmount=lines.filter(line=>String(line.accountCode)===String(previous.employeeExpenseAccountCode||previous.offsetAccountCode||"")&&String(line.partyType||"")==="employeeAdvance"&&String(line.partyId||"")===String(previous.employeeUid||"")).reduce((sum,line)=>sum+Number(line.debit||0)-Number(line.credit||0),0);
+    if(Math.abs(employeeExpenseAmount-num(previous.amount))>0.01)throw new Error("يجب أن يظل كامل مبلغ السلفة كمصروف مربوطًا بالطرف التحليلي للموظف المحدد.");
+   }
    if(previous.linkedInvoiceId){
     const controlCode=previous.movementType==="customer_receipt"?"1210":"281";
     const controlAmount=lines.filter(line=>String(line.accountCode)===controlCode).reduce((sum,line)=>sum+(controlCode==="1210"?Number(line.credit||0):Number(line.debit||0)),0);
@@ -3871,6 +3881,12 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
    }else if(movement==="other_payment"){
     const offset=id(doc.offsetAccountCode);validate(offset,"expense");
     lines=[{accountCode:offset,debit:amount,credit:0,description:doc.description,costCenterId:doc.costCenterId||doc.projectCode||"",projectCode:doc.projectCode||""},{accountCode:cash,debit:0,credit:amount,description:doc.description}];
+   }else if(movement==="other"){
+    const offset=id(doc.offsetAccountCode),incoming=doc.cashDirection==="in";
+    validate(offset,incoming?"revenue":"expense");
+    lines=incoming?
+     [{accountCode:cash,debit:amount,credit:0,description:doc.description},{accountCode:offset,debit:0,credit:amount,description:doc.description,costCenterId:doc.costCenterId||doc.projectCode||"",projectCode:doc.projectCode||""}]:
+     [{accountCode:offset,debit:amount,credit:0,description:doc.description,costCenterId:doc.costCenterId||doc.projectCode||"",projectCode:doc.projectCode||""},{accountCode:cash,debit:0,credit:amount,description:doc.description}];
    }else if(movement==="tax_payment"){
     const taxAccount=id(doc.taxAccountCode||"2110");
     if(!["2110","2120"].includes(taxAccount))throw new Error("كود حساب الضريبة غير معتمد لسداد الضرائب.");
@@ -3885,17 +3901,17 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
    }else if(movement==="bank_to_cash"){
     const bank=id(doc.bankAccountCode||"1120");validate(bank,"asset");
     lines=[{accountCode:cash,debit:amount,credit:0,description:doc.description},{accountCode:bank,debit:0,credit:amount,description:doc.description}];
-   }else if(["employee_custody","employee_custody_return","employee_advance","employee_advance_recovery"].includes(movement)){
+   }else if(["employee_custody","employee_custody_return","employee_advance","employee_advance_recovery","employee_advance_expense"].includes(movement)){
     if(profile.role!=="admin")throw new Error("اعتماد تحويلات العهد والسلف للعاملين يتطلب صلاحية مدير النظام.");
     const employeeUid=id(doc.employeeUid),employee=adminReadRoot?await adminReadRoot("users/"+employeeUid):null;
     if(!employee||!["active","نشط","مفعل","enabled"].includes(String(employee.status||"").toLowerCase()))throw new Error("المستخدم الداخلي غير موجود أو غير نشط.");
-    const employeeName=txt(employee.fullName||employee.username||employee.email||employeeUid,120),custody=movement.startsWith("employee_custody"),accountCode=custody?"1220":"1230",partyType=custody?"employeeCustody":"employeeAdvance";
-    validate(accountCode,"asset");
+    const employeeName=txt(employee.fullName||employee.username||employee.email||employeeUid,120),custody=movement.startsWith("employee_custody"),expenseAdvance=movement==="employee_advance_expense",accountCode=custody?"1220":expenseAdvance?id(doc.employeeExpenseAccountCode||doc.offsetAccountCode||"6100"):"1230",partyType=custody?"employeeCustody":"employeeAdvance";
+    validate(accountCode,expenseAdvance?"expense":"asset");
     const incoming=["employee_custody_return","employee_advance_recovery"].includes(movement);
     if(incoming){
      const ledger=await readAnalyticPartyLedger(partyType,employeeUid);
      let outstanding=0;
-     Object.values(ledger).forEach(periodRows=>Object.values(periodRows||{}).forEach(entry=>{outstanding+=Number(entry.debit||0)-Number(entry.credit||0);}));
+     Object.values(ledger).forEach(periodRows=>Object.values(periodRows||{}).forEach(entry=>{if(String(entry.accountCode||"")===String(accountCode))outstanding+=Number(entry.debit||0)-Number(entry.credit||0);}));
      if(amount>outstanding+0.01)throw new Error((custody?"قيمة الاسترداد أكبر من رصيد العهدة المستحق للموظف.":"قيمة تحصيل السلفة أكبر من رصيد السلفة المستحق على الموظف.")+" الرصيد الحالي: "+Math.max(0,outstanding).toFixed(2));
     }
     lines=incoming?
@@ -3913,23 +3929,28 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
      const notification={id:notificationId,recipientUid:employeeUid,senderUid:claims.sub,senderName,amount,currency,date:doc.date,description:doc.description,bookScope:"personal",transactionId:mirrorId,pairGroupId:sourceId,createdAt:now,read:false};
      custodyMirror={companyOwnerUid,sourceId,mirrorId,employeeUid,source,mirror,notificationId,notification};
     }else{
-     advanceRecord={id:doc.id,employeeUid,employeeName,kind:movement,amount,currency:doc.currency||"EGP",date:doc.date,reference:doc.reference||"",description:doc.description,createdAt:now,createdBy:doc.createdBy,approvedAt:now,approvedBy:claims.sub,status:"posted"};
+     advanceRecord={id:doc.id,employeeUid,employeeName,kind:movement,amount,currency:doc.currency||"EGP",date:doc.date,reference:doc.reference||"",description:doc.description,expenseAccountCode:expenseAdvance?accountCode:"",isExpense:expenseAdvance,recoverable:!expenseAdvance,createdAt:now,createdBy:doc.createdBy,approvedAt:now,approvedBy:claims.sub,status:"posted"};
      updates["employeeAdvanceRecords/"+employeeUid+"/"+doc.id]=advanceRecord;
     }
    }else throw new Error("نوع حركة الخزينة غير مدعوم.");
    if(Array.isArray(doc.journalLines)&&doc.journalLines.length){
     const centers=(await adminRead("costCenters"))||{},editedLines=normalizeJournalAnalyticLines(doc.journalLines,chart),editedCheck=validateJournal({date:doc.date,description:doc.description,lines:editedLines},chart,centers);
     if(editedCheck.errors.length)throw new Error("القيد المعدل غير صالح: "+editedCheck.errors.join("؛ "));
-    const incoming=["customer_receipt","supplier_refund","other_receipt","vat_refund","bank_to_cash","employee_custody_return","employee_advance_recovery"].includes(movement),cashDelta=editedLines.filter(line=>String(line.accountCode)===cash).reduce((sum,line)=>sum+Number(line.debit||0)-Number(line.credit||0),0);
+    const incoming=["customer_receipt","supplier_refund","other_receipt","vat_refund","bank_to_cash","employee_custody_return","employee_advance_recovery"].includes(movement)||(movement==="other"&&doc.cashDirection==="in"),cashDelta=editedLines.filter(line=>String(line.accountCode)===cash).reduce((sum,line)=>sum+Number(line.debit||0)-Number(line.credit||0),0);
     if(Math.abs(cashDelta-(incoming?amount:-amount))>0.01)throw new Error("القيد المعدل لا يطابق مبلغ السند واتجاه الخزينة.");
     if(linkedInvoice){
      const controlCode=movement==="customer_receipt"?"1210":"281",controlAmount=editedLines.filter(line=>String(line.accountCode)===controlCode).reduce((sum,line)=>sum+(controlCode==="1210"?Number(line.credit||0):Number(line.debit||0)),0);
      if(Math.abs(controlAmount-num(doc.linkedInvoiceAppliedAmount||0))>0.01)throw new Error("قيمة تسوية الفاتورة في القيد المعدل يجب أن تساوي المبلغ الذي سيتم إضافته إلى المدفوعات.");
     }
+    if(movement==="employee_advance_expense"){
+     const employeeExpenseAmount=editedLines.filter(line=>String(line.accountCode)===String(doc.employeeExpenseAccountCode||doc.offsetAccountCode||"")&&String(line.partyType||"")==="employeeAdvance"&&String(line.partyId||"")===String(doc.employeeUid||"")).reduce((sum,line)=>sum+Number(line.debit||0)-Number(line.credit||0),0);
+     if(Math.abs(employeeExpenseAmount-amount)>0.01)throw new Error("قيد سلفة المصروف يجب أن يتضمن كامل المبلغ على حساب المصروف والطرف التحليلي للموظف المحدد.");
+    }
     lines=editedLines;
    }
    j={id:uid("JRN"),date:doc.date,description:doc.description,reference:doc.reference||"",sourceType:"cash",sourceId:doc.id,currency:doc.currency||"EGP",lines,status:"posted",createdAt:doc.createdAt,createdBy:doc.createdBy,approvedAt:now,approvedBy:claims.sub,postedAt:now};
    Object.assign(updates,journalUpdates(j));
+   if(advanceRecord){advanceRecord.journalId=j.id;advanceRecord.documentNumber=doc.documentNumber||"";updates["employeeAdvanceRecords/"+advanceRecord.employeeUid+"/"+doc.id]=advanceRecord;}
    updates["documents/"+docId+"/movementType"]=movement;
    if(custodyMirror||advanceRecord){
     updates["documents/"+docId+"/employeeUid"]=doc.employeeUid;
