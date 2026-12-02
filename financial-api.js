@@ -3855,9 +3855,15 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     lines.push({accountCode:cash,debit:0,credit:amount,description:doc.description});
    }else if(movement==="supplier_refund"){
     validate("1240","asset");
+    const vendorLedger=await readAnalyticPartyLedger("vendor",doc.partyId);
+    const supplierAdvanceBalance=Object.values(vendorLedger||{}).reduce((sum,periodRows)=>sum+Object.values(periodRows||{}).reduce((part,row)=>part+(String(row.accountCode||"")==="1240"?Number(row.debit||0)-Number(row.credit||0):0),0),0);
+    if(amount>supplierAdvanceBalance+0.01)throw new Error("قيمة رد المورد أكبر من رصيد الدفعات المقدمة المتاح. الرصيد الحالي: "+Math.max(0,supplierAdvanceBalance).toFixed(2));
     lines=[{accountCode:cash,debit:amount,credit:0,description:doc.description},{accountCode:"1240",debit:0,credit:amount,description:"استرداد دفعة مقدمة من المورد — "+doc.description,partyType:"vendor",partyId:doc.partyId}];
    }else if(movement==="customer_refund"){
     validate("2130","liability");
+    const customerLedger=await readAnalyticPartyLedger("customer",doc.partyId);
+    const customerAdvanceBalance=Object.values(customerLedger||{}).reduce((sum,periodRows)=>sum+Object.values(periodRows||{}).reduce((part,row)=>part+(String(row.accountCode||"")==="2130"?Number(row.credit||0)-Number(row.debit||0):0),0),0);
+    if(amount>customerAdvanceBalance+0.01)throw new Error("قيمة رد العميل أكبر من رصيد الدفعات المقدمة المتاح. الرصيد الحالي: "+Math.max(0,customerAdvanceBalance).toFixed(2));
     lines=[{accountCode:"2130",debit:amount,credit:0,description:"رد دفعة مقدمة إلى العميل — "+doc.description,partyType:"customer",partyId:doc.partyId},{accountCode:cash,debit:0,credit:amount,description:doc.description}];
    }else if(movement==="other_receipt"){
     const offset=id(doc.offsetAccountCode);validate(offset,"revenue");
