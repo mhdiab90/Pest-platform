@@ -3194,6 +3194,49 @@ test("invoice accounting proposal edits persist and flow into approved purchase 
   assert.equal(customer.costCenterId,"CC-INV-PROP");
   assert.equal(salesJournal.lines.reduce((sum,line)=>sum+Number(line.debit||0),0),228);
   assert.equal(salesJournal.lines.reduce((sum,line)=>sum+Number(line.credit||0),0),228);
+
+  write("chartOfAccounts/6502",{code:"6502",name:"Buffet expense with supplier analysis",type:"expense",nature:"debit",active:true,isGroup:false,subledgerType:"vendor"});
+  const analyticInvoice=await invoke("POST","",{
+    action:"submitInvoice",type:"purchase",date:"2026-12-01",number:"PUR-PROPOSAL-ANALYTIC-01",
+    partyId:"VENDOR-PROPOSAL-01",partyName:"Proposal Supplier",currency:"EGP",
+    lines:[{description:"Buffet supplies",kind:"service",accountCode:"6100",quantity:1,unitPrice:50}]
+  });
+  assert.equal(analyticInvoice.status,"pending_review");
+  const analyticUpdate=await invoke("POST","",{action:"updateReviewInvoice",id:analyticInvoice.id,
+    invoice:{invoiceType:"purchase",date:"2026-12-01",number:"PUR-PROPOSAL-ANALYTIC-01",partyId:"VENDOR-PROPOSAL-01",partyName:"Proposal Supplier",currency:"EGP",taxRate:14,taxAmount:"",discount:0,
+      journalLineOverrides:{"invoiceLine:0":{accountCode:"6502",description:"Buffet expense with vendor analysis",costCenterId:"CC-INV-PROP",partyType:"vendor",partyId:"VENDOR-PROPOSAL-01"}}},
+    lines:read("documents/"+analyticInvoice.id).lines
+  });
+  assert.deepEqual(analyticUpdate.errors,[],"reviewer-selected subledger type and party must pass validation");
+  const savedAnalyticOverride=read("documents/"+analyticInvoice.id+"/journalLineOverrides/invoiceLine:0");
+  assert.equal(savedAnalyticOverride.partyType,"vendor","review API persists the selected analytical party type");
+  assert.equal(savedAnalyticOverride.partyId,"VENDOR-PROPOSAL-01","review API persists the selected analytical party code");
+  const analyticPosted=await invoke("POST","",{action:"review",id:analyticInvoice.id,decision:"approve",reason:"verify analytical fields update with account"});
+  assert.equal(analyticPosted.status,"posted");
+  const analyticJournal=read("journals/"+analyticPosted.journalId);
+  const analyticExpense=analyticJournal.lines.find(line=>line.description==="Buffet expense with vendor analysis");
+  assert.ok(analyticExpense);
+  assert.equal(analyticExpense.accountCode,"6502");
+  assert.equal(analyticExpense.partyType,"vendor");
+  assert.equal(analyticExpense.partyId,"VENDOR-PROPOSAL-01");
+  assert.equal(analyticExpense.costCenterId,"CC-INV-PROP");
+
+  write("items/ITEM-BOUFFET-EXPENSE-01",{code:"ITEM-BOUFFET-EXPENSE-01",name:"Buffet supplies recognized by OCR",itemType:"stock",unit:"piece",active:true,warehouseCode:"default"});
+  const buffetInvoice=await invoke("POST","",{
+    action:"submitInvoice",type:"purchase",date:"2026-12-01",number:"PUR-BOUFFET-EXPENSE-01",
+    partyId:"VENDOR-PROPOSAL-01",partyName:"Proposal Supplier",currency:"EGP",
+    lines:[{description:"Buffet supplies",kind:"stock",itemCode:"ITEM-BOUFFET-EXPENSE-01",warehouseCode:"default",quantity:2,unitPrice:40}],
+    journalLineOverrides:{"invoiceLine:0":{accountCode:"6501",description:"Buffet operating expense"}}
+  });
+  assert.equal(buffetInvoice.status,"pending_review");
+  assert.deepEqual(buffetInvoice.errors,[],"a stock-recognized invoice line may be reclassified to an expense account");
+  assert.equal(read("documents/"+buffetInvoice.id+"/lines/0/kind"),"service","expense account changes the item's accounting treatment");
+  const buffetPosted=await invoke("POST","",{action:"review",id:buffetInvoice.id,decision:"approve",reason:"post buffet supplies as expense"});
+  assert.equal(buffetPosted.status,"posted");
+  const buffetJournal=read("journals/"+buffetPosted.journalId);
+  assert.ok(buffetJournal.lines.some(line=>line.accountCode==="6501"&&line.debit===80&&line.description==="Buffet operating expense"));
+  assert.equal(Object.values(read("inventory/movements")||{}).some(movement=>movement&&movement.invoiceId===buffetInvoice.id),false,"expense-classified buffet lines do not create stock receipts");
+  assert.equal(read("inventory/balances/default/ITEM-BOUFFET-EXPENSE-01"),null,"expense-classified buffet lines do not increase inventory");
 });
 
 test("invoice accounting proposal accepts any active posting account and rejects invalid accounts", async () => {
