@@ -4501,7 +4501,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
     h("div",{className:"rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2"},
      h("div",{className:"flex flex-wrap items-center justify-between gap-2"},h("b",{className:"text-sm"},"قيد اليومية المقترح — قابل للتعديل"),h("span",{className:"text-xs text-slate-500"},"مدين: "+fmt(debitTotal)+" | دائن: "+fmt(creditTotal)+" | الفرق: "+fmt(difference))),
      lineRows,
-     h("div",{className:"flex flex-wrap gap-2"},button("＋ إضافة سطر للقيد",()=>setCash(old=>Object.assign({},old,{journalLines:(Array.isArray(old.journalLines)&&old.journalLines.length?old.journalLines:suggestedLines).concat([{accountCode:"6100",description:cash.description||"",debit:0,credit:0,costCenterId:"",partyType:"",partyId:""}])}),"muted"),button("إعادة توليد القيد المقترح",()=>setCash(old=>Object.assign({},old,{journalLines:null})),"muted"))
+     h("div",{className:"flex flex-wrap gap-2"},button("＋ إضافة سطر للقيد",()=>setCash(old=>Object.assign({},old,{journalLines:(Array.isArray(old.journalLines)&&old.journalLines.length?old.journalLines:suggestedLines).concat([{accountCode:"6100",description:cash.description||"",debit:0,credit:0,costCenterId:"",partyType:"",partyId:""}])})),"muted"),button("إعادة توليد القيد المقترح",()=>setCash(old=>Object.assign({},old,{journalLines:null})),"muted"))
     ),
     h("div",{className:"flex flex-wrap items-center gap-2"},
      h("span",{className:"text-xs text-slate-500"},"رقم السند يتولد آليًا بشكل فريد عند الحفظ."),
