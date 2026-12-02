@@ -3575,8 +3575,8 @@ if(action==="submitCash"){
     if(!Array.isArray(body.manualJournalLines)||body.manualJournalLines.length>50)throw new Error("عدد الأسطر الإضافية في القيد غير صحيح.");
     next.manualJournalLines=body.manualJournalLines.map((line,index)=>{
      if(!line||typeof line!=="object"||Array.isArray(line))throw new Error("بيانات السطر الإضافي "+(index+1)+" غير صحيحة.");
-     const accountCode=txt(line.accountCode||"",32),account=accountCode?((await adminRead("chartOfAccounts/"+accountCode))||null):null;
-     if(!account||account.isGroup||account.active===false)throw new Error("اختر حسابًا صالحًا للسطر الإضافي "+(index+1)+".");
+     const accountCode=txt(line.accountCode||"",32);
+     if(!accountCode)throw new Error("اختر حسابًا للسطر الإضافي "+(index+1)+".");
      const debit=rnd(num(line.debit||0)),credit=rnd(num(line.credit||0));
      if((debit>0&&credit>0)||(!debit&&!credit))throw new Error("يجب إدخال مبلغ مدين أو دائن واحد للسطر الإضافي "+(index+1)+".");
      return {accountCode,description:txt(line.description||"",250),debit,credit,costCenterId:txt(line.costCenterId||"",80),partyType:txt(line.partyType||"",40),partyId:txt(line.partyId||"",120)};
@@ -3584,6 +3584,7 @@ if(action==="submitCash"){
    }
    let totals={net:0,tax:0,total:0};try{totals=invoiceTotals(next);next.totals=totals;next.netTotal=totals.net;next.total=totals.total;}catch(error){next.errors=[String(error.message||error)];}
    next.errors=invoiceReviewErrors(next,taxCodes,chart,items,warehouses);
+   (next.manualJournalLines||[]).forEach((line,index)=>{const account=chart[line.accountCode];if(!account||account.isGroup||account.active===false)next.errors.push("الحساب الإضافي غير صالح في السطر "+(index+1)+".");});
    try{next.errors.push(...invoiceJournalOverrideErrors(next,chart,(await adminRead("costCenters"))||{}));}catch(error){next.errors.push(String(error.message||error));}
    const fingerprint=next.partyId&&next.number&&next.date?await sha([next.invoiceType,next.partyId,next.number,next.date,Number(totals.total||0).toFixed(2)].join("|").toLowerCase()):"";
    const duplicateMatch=fingerprint?await resolveInvoiceFingerprintDuplicate(fingerprint,docId):{documentId:"",stale:false};
