@@ -934,16 +934,16 @@ test("financial statement rows expose direct attachment management for the origi
 
 
 test("finance workspace does not show the removed global account and cost-center filter row", () => {
-  assert.match(source, /screenAccountFilter,setScreenAccountFilter/);
-  assert.match(source, /screenCostCenterFilter,setScreenCostCenterFilter/);
-  assert.match(source, /screenAccountFilterOptions=/);
-  assert.match(source, /screenCostCenterFilterOptions=/);
-  assert.doesNotMatch(source, /searchablePicker\\(t\\('الحساب','Account'\\),screenAccountFilter/);
-  assert.doesNotMatch(source, /searchablePicker\\(t\\('مركز التكلفة','Cost Center'\\),screenCostCenterFilter/);
-  assert.doesNotMatch(source, /مسح فلاتر الحساب ومركز التكلفة/);
-  assert.match(source, /const tableFieldText=\\(row,headers,kind\\)=>/);
-  assert.match(source, /tableFieldText\\(row,headers,'account'\\)/);
-  assert.match(source, /tableFieldText\\(row,headers,'costCenter'\\)/);
+  assert.ok(source.includes("screenAccountFilter,setScreenAccountFilter"));
+  assert.ok(source.includes("screenCostCenterFilter,setScreenCostCenterFilter"));
+  assert.ok(source.includes("screenAccountFilterOptions="));
+  assert.ok(source.includes("screenCostCenterFilterOptions="));
+  assert.equal(source.includes("searchablePicker(t('الحساب','Account'),screenAccountFilter"), false);
+  assert.equal(source.includes("searchablePicker(t('مركز التكلفة','Cost Center'),screenCostCenterFilter"), false);
+  assert.equal(source.includes("مسح فلاتر الحساب ومركز التكلفة"), false);
+  assert.ok(source.includes("const tableFieldText=(row,headers,kind)=>"));
+  assert.ok(source.includes("tableFieldText(row,headers,'account')"));
+  assert.ok(source.includes("tableFieldText(row,headers,'costCenter')"));
 });
 test("journal register filters entries by account code or account name across all journal lines", () => {
   assert.ok(source.includes("journalAccountSearch,setJournalAccountSearch"));
@@ -1280,10 +1280,10 @@ test("treasury screen supports receipt and payment vouchers, invoice settlement,
   assert.match(source, /renderReviewCashJournalEditor/);
   assert.match(source, /action:"updateReviewCash"/);
   assert.match(source, /renderReviewInvoiceJournalEditor/);
-  assert.match(source, /journalLineOverrides:selected\\.journalLineOverrides/);
+  assert.ok(source.includes("journalLineOverrides:selected.journalLineOverrides"));
   assert.match(apiSource, /action==="updateReviewCash"/);
   assert.match(apiSource, /linkedInvoiceAppliedAmount/);
-  assert.match(apiSource, /documentNumber:doc\\.documentNumber/);
+  assert.ok(apiSource.includes("documentNumber:doc.documentNumber"));
   const reviewStart=source.indexOf("const renderReview=()=>");
   const cashAttachStart=source.indexOf("(selected.type==='invoice'||selected.type==='cash')",reviewStart);
   const cashAttachEnd=source.indexOf("selected.type==='bankLine'?",cashAttachStart);
