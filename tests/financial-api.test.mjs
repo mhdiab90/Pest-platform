@@ -3187,3 +3187,52 @@ test("invoice approval validates the actual warehouse and stale deleted-invoice 
   assert.equal(approvedRetry.status,"posted","approval rechecks an old duplicate_review marker and permits the invoice when its linked record has been deleted");
   assert.equal(read("documents/"+retry.id+"/status"),"posted");
 });
+
+
+test("treasury vouchers use unique document numbers, support reviewer journal edits and settle linked invoices only on approval", async () => {
+  await invoke("GET","?resource=bootstrap");
+  const customerId="TREASURY-LINK-CUSTOMER-20261202";
+  write("parties/"+customerId,{code:customerId,name:"Treasury Link Customer",partyType:"customer",active:true});
+  write("clients/"+customerId,{code:customerId,name:"Treasury Link Customer",customerName:"Treasury Link Customer",status:"active"});
+  const invoice=await invoke("POST","",{
+    action:"submitInvoice",type:"sales",date:"2026-11-20",number:"TREASURY-LINK-20261202",
+    partyId:customerId,partyName:"Treasury Link Customer",currency:"EGP",taxRate:0,
+    lines:[{description:"Treasury linked service",kind:"service",incomeAccountCode:"4200",quantity:1,unitPrice:100}]
+  });
+  assert.equal(invoice.status,"pending_review");
+  const invoiceApproval=await invoke("POST","",{action:"review",id:invoice.id,decision:"approve",reason:"post treasury link invoice"});
+  assert.equal(invoiceApproval.status,"posted");
+  const invoiceTotal=Number(read("documents/"+invoice.id).total||read("documents/"+invoice.id).totals.total);
+  const receipt=await invoke("POST","",{
+    action:"submitCash",movementType:"customer_receipt",date:"2026-11-20",amount:invoiceTotal,currency:"EGP",
+    partyId:customerId,partyName:"Treasury Link Customer",cashAccountCode:"1110",linkedInvoiceId:invoice.id,
+    description:"Receipt linked to a specific open invoice"
+  });
+  assert.equal(receipt.status,"pending_review");
+  assert.match(receipt.documentNumber,/^RCPT-20261120-[A-Z0-9]{8}$/);
+  assert.equal(read("documents/"+invoice.id).paidAmount||0,0,"a pending receipt must not change the paid amount on the invoice");
+  const otherReceipt=await invoke("POST","",{
+    action:"submitCash",movementType:"other_receipt",date:"2026-11-20",amount:7,currency:"EGP",
+    cashAccountCode:"1110",offsetAccountCode:"4200",description:"Second receipt number check"
+  });
+  assert.notEqual(otherReceipt.documentNumber,receipt.documentNumber,"two treasury vouchers must never share a document number");
+  assert.match(otherReceipt.documentNumber,/^RCPT-20261120-[A-Z0-9]{8}$/);
+  const edited=await invoke("POST","",{
+    action:"updateReviewCash",id:otherReceipt.id,
+    journalLines:[
+      {accountCode:"1110",debit:7,credit:0,description:"إيصال نقدية معدل"},
+      {accountCode:"4200",debit:0,credit:7,description:"إيراد معدل"}
+    ]
+  });
+  assert.equal(edited.success,true);
+  const otherPosted=await invoke("POST","",{action:"review",id:otherReceipt.id,decision:"approve",reason:"approve edited cash journal"});
+  assert.equal(otherPosted.status,"posted");
+  const otherJournal=read("journals/"+otherPosted.journalId);
+  assert.ok(otherJournal.lines.some(line=>line.accountCode==="1110"&&line.debit===7&&line.description==="إيصال نقدية معدل"),"reviewer changes must be used by the posted journal");
+  const receiptPosted=await invoke("POST","",{action:"review",id:receipt.id,decision:"approve",reason:"approve linked customer receipt"});
+  assert.equal(receiptPosted.status,"posted");
+  const settledInvoice=read("documents/"+invoice.id);
+  assert.equal(settledInvoice.paidAmount,invoiceTotal,"the linked invoice is updated only after the cash voucher is approved");
+  assert.equal(settledInvoice.paymentStatus,"paid");
+  assert.equal(read("documents/"+receipt.id).linkedInvoiceAppliedAmount,invoiceTotal);
+});
