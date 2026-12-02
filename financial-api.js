@@ -458,8 +458,10 @@ function invoiceJournalOverrideErrors(inv,chart,centers){
   for(const amountField of ["debit","credit"])if(row[amountField]!==undefined&&(!Number.isFinite(Number(row[amountField]))||Number(row[amountField])<0||Number(row[amountField])>1e15))errors.push("قيمة "+amountField+" غير صحيحة في السطر "+key+".");
   if(row.debit!==undefined&&row.credit!==undefined&&Number(row.debit)>0&&Number(row.credit)>0)errors.push("لا يجوز أن يحتوي السطر "+key+" على مدين ودائن معًا.");
   if(row.deleted===true)return;
-  if(row.accountCode===undefined||String(row.accountCode).trim()==="")return;
-  const code=txt(row.accountCode,32),account=chart[code];
+  const otherTaxIndex=key.startsWith("otherTax:")?Number(key.slice("otherTax:".length)):-1,sourceOtherTax=otherTaxIndex>=0?normalizeInvoiceOtherTaxes(inv.otherTaxes)[otherTaxIndex]:null;
+  const selectedAccountCode=row.accountCode!==undefined?String(row.accountCode).trim():String(sourceOtherTax&&sourceOtherTax.accountCode||"").trim();
+  if(!selectedAccountCode)return;
+  const code=txt(selectedAccountCode,32),account=chart[code];
   if(!account||account.isGroup||account.active===false){
    errors.push("الحساب المحدد في السطر "+key+" غير موجود أو غير قابل للترحيل.");
    return;
