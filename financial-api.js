@@ -469,7 +469,7 @@ function invoiceJournalOverrideErrors(inv,chart,centers){
    if(account.subledgerType!==expectedSubledger)errors.push("حساب الطرف في القيد يجب أن يكون حساب مراقبة تحليليًا من نوع "+(purchase?"مورد":"عميل")+".");
    if(row.partyId!==undefined&&String(row.partyId)!==String(inv.partyId||""))errors.push("الطرف التحليلي في سطر مراقبة الفاتورة يجب أن يطابق المورد أو العميل المحدد في بيانات الفاتورة.");
   }else if(row.partyType!==undefined||row.partyId!==undefined){
-   const required=account.subledgerType||"";
+   const required=account.subledgerType||(code==="2120"?(purchase?"vendor":"customer"):"");
    if(required&&row.partyType!==undefined&&String(row.partyType)!==required)errors.push("نوع الطرف التحليلي في السطر "+key+" لا يتوافق مع الحساب المختار.");
    if(required&&row.partyType!==undefined&&!String(row.partyId||"").trim())errors.push("اختر الطرف التحليلي المطلوب في السطر "+key+".");
    if(!required&&row.partyType!==undefined&&String(row.partyType||"").trim())errors.push("الحساب المختار في السطر "+key+" لا يقبل نوع الطرف التحليلي المحدد.");
@@ -526,7 +526,7 @@ function invoiceReviewErrors(inv,taxCodes,chart,items,warehouses={}){
   const taxAccount=chart[effective.accountCode],configuredTax=effective.taxCode?taxCodes[effective.taxCode]:null;
   if(!effective.accountCode||!taxAccount||taxAccount.isGroup||taxAccount.active===false)errors.push("اختر حسابًا مرحّلًا ونشطًا للضريبة أو الرسم الإضافي رقم "+(index+1)+".");
   if(effective.taxCode&&!configuredTax)errors.push("كود الضريبة الإضافية "+effective.taxCode+" غير موجود في دليل الأكواد الضريبية.");
-
+ });
  try{invoiceTotals(inv);}catch(error){errors.push(String(error.message||error));}
  return [...new Set(errors)];
 }
@@ -4101,7 +4101,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
    normalizeInvoiceOtherTaxes(inv.otherTaxes).forEach((tax,index)=>{
     const fixed=tax.amount!==""&&tax.amount!==null&&tax.amount!==undefined,amount=rnd(fixed?num(tax.amount):tot.net*num(tax.rate||0)/100);
     if(!amount)return;
-    const taxParty=String(tax.accountCode)==="2120"?{partyType:purchase?"vendor":"customer",partyId}:{};
+    const taxOverride=invoiceJournalOverrideRow(inv,"otherTax:"+index),taxAccountCode=String(taxOverride&&taxOverride.accountCode||tax.accountCode||""),taxAccount=chart[taxAccountCode],requiredTaxParty=taxAccount&&(taxAccount.subledgerType||(taxAccountCode==="2120"?(purchase?"vendor":"customer"):"")),taxParty=requiredTaxParty?{partyType:requiredTaxParty,partyId:String(taxOverride&&taxOverride.partyId||(["vendor","customer"].includes(requiredTaxParty)?partyId:""))}:{};
     const generated=purchase
      ?Object.assign({accountCode:tax.accountCode,debit:amount,credit:0,description:tax.description||("ضريبة/رسم إضافي "+(index+1)),taxCode:tax.taxCode||"",taxType:"other"},taxParty)
      :Object.assign({accountCode:tax.accountCode,debit:0,credit:amount,description:tax.description||("ضريبة/رسم إضافي "+(index+1)),taxCode:tax.taxCode||"",taxType:"other"},taxParty);
