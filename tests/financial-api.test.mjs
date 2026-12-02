@@ -311,12 +311,16 @@ test("financial workflow: bootstrap, double-entry review, invoice stock costing 
   assert.ok(additionalTaxJournal.lines.some(line=>line.accountCode==="281"&&line.credit===115),"supplier control includes both taxes");
 
   write("taxCodes/WHT-TEST",{code:"WHT-TEST",name:"Withholding Tax Test",taxType:"withholding",rate:1,active:true});
-  const wrongWithholdingAccount=await invoke("POST","",{action:"submitInvoice",type:"purchase",date:"2026-11-18",number:"PUR-WHT-WRONG-01",
+  const editableWithholdingAccount=await invoke("POST","",{action:"submitInvoice",type:"purchase",date:"2026-11-18",number:"PUR-WHT-EDITABLE-01",
     partyId:"VENDOR-TAX-01",partyName:"Other Tax Supplier",currency:"EGP",
     otherTaxes:[{description:"Withholding tax",taxCode:"WHT-TEST",rate:1,accountCode:"6200"}],
     lines:[{description:"Maintenance service",kind:"service",accountCode:"6100",quantity:1,unitPrice:100}]
   });
-  await assert.rejects(invoke("POST","",{action:"review",id:wrongWithholdingAccount.id,decision:"approve",reason:"withholding account mapping test"}),/يجب ربطه بحساب ضرائب الخصم والإضافة 2120/);
+  assert.equal(editableWithholdingAccount.status,"pending_review");
+  const editableWithholdingPosted=await invoke("POST","",{action:"review",id:editableWithholdingAccount.id,decision:"approve",reason:"reviewer-selected withholding ledger account"});
+  assert.equal(editableWithholdingPosted.status,"posted");
+  const editableWithholdingJournal=read("journals/"+editableWithholdingPosted.journalId);
+  assert.ok(editableWithholdingJournal.lines.some(line=>line.accountCode==="6200"&&line.debit===1),"the selected active account is retained when posting a withholding tax line");
 
   const fixedOverride=await invoke("POST","",{action:"submitInvoice",type:"purchase",date:"2026-11-18",number:"PUR-VAT-OVERRIDE-01",partyId:"VENDOR-001",partyName:"Supplier Test",currency:"EGP",taxAmount:12,otherTaxes:[],lines:[{description:"Tax override test",kind:"service",accountCode:"6100",quantity:1,unitPrice:100}]});
   assert.equal(fixedOverride.totals.vat,12,"a user-entered fixed primary VAT amount overrides the 14% calculation");
