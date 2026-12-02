@@ -3294,7 +3294,7 @@ if(action==="submitCash"){
    const duplicateNumber=Object.values(allCashDocuments).find(item=>item&&item.type==="cash"&&String(item.id||"")!==doc.id&&String(item.documentNumber||"").toLowerCase()===doc.documentNumber.toLowerCase());
    if(duplicateNumber)throw new Error("رقم السند مستخدم بالفعل في مستند "+String(duplicateNumber.documentNumber)+".");
   }else{
-   const uniqueToken=String(doc.id).replace(/[^A-Za-z0-9]/g,"").toUpperCase().slice(-8);
+   const uniqueToken=String(doc.id).replace(/[^A-Za-z0-9]/g,"").toUpperCase();
    doc.documentNumber=voucherPrefix+"-"+dateToken+"-"+uniqueToken;
   }
   if(doc.currency!=="EGP")throw new Error("القيود متعددة العملات وأسعار الصرف غير مفعّلة بعد. سجّل الحركة بالجنيه المصري حتى لا تختلط أرصدة العملات في القوائم المالية.");
