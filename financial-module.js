@@ -452,7 +452,7 @@ function FinanceModule(props){
  const [invoice,setInvoice]=React.useState({id:'',type:'purchase',date:today(),number:'',partyId:'',partyName:'',partyTaxNumber:'',currency:'EGP',taxCode:'VAT-IN-14',taxRate:'14',taxAmount:'',discount:'',projectCode:'',lines:[{description:'',kind:'stock',itemCode:'',quantity:'1',unit:'قطعة',unitPrice:'',discount:'',accountCode:'6100',incomeAccountCode:'4100',costCenterId:'',warehouseCode:'default'}]});
  const [invoiceTypeManuallySelected,setInvoiceTypeManuallySelected]=React.useState(false);
  const [invoiceFile,setInvoiceFile]=React.useState(null),[invoicePartySearch,setInvoicePartySearch]=React.useState(''),[cashPartySearch,setCashPartySearch]=React.useState(''),[statementPartySearch,setStatementPartySearch]=React.useState(''),[ocrSuggestions,setOcrSuggestions]=React.useState({party:null,items:[]}),[invoiceCodingModalOpen,setInvoiceCodingModalOpen]=React.useState(false),[cash,setCash]=React.useState({movementType:'customer_receipt',date:today(),amount:'',description:'',reference:'',documentNumber:'',linkedInvoiceId:'',partyType:'customer',partyId:'',partyName:'',employeeUid:'',employeeName:'',cashAccountCode:'1110',bankAccountCode:'1120',offsetAccountCode:'6100',taxAccountCode:'2110',projectCode:'',cashDirection:'out',currency:'EGP'});
- const [cashHistorySearch,setCashHistorySearch]=React.useState(''),[cashFiles,setCashFiles]=React.useState([]),[cashStatementOpen,setCashStatementOpen]=React.useState(false),[cashStatementFilters,setCashStatementFilters]=React.useState({search:'',movementType:'all',status:'all',direction:'all',from:'',to:''}),[masterViewKind,setMasterViewKind]=React.useState('chartOfAccounts');
+ const [cashHistorySearch,setCashHistorySearch]=React.useState(''),[cashFiles,setCashFiles]=React.useState([]),[cashStatementOpen,setCashStatementOpen]=React.useState(false),[cashStatementRemoteRows,setCashStatementRemoteRows]=React.useState([]),[cashStatementRemoteLoaded,setCashStatementRemoteLoaded]=React.useState(false),[cashStatementRemoteLoading,setCashStatementRemoteLoading]=React.useState(false),[cashStatementRemoteError,setCashStatementRemoteError]=React.useState(''),[cashStatementFilters,setCashStatementFilters]=React.useState({search:'',movementType:'all',status:'all',direction:'all',from:'',to:''}),[masterViewKind,setMasterViewKind]=React.useState('chartOfAccounts');
  const [bankFile,setBankFile]=React.useState(null),[bankFiles,setBankFiles]=React.useState([]),[bankRows,setBankRows]=React.useState([]),[bankAccount,setBankAccount]=React.useState('1120'),[bankAccountNumber,setBankAccountNumber]=React.useState('');
  const [bankImports,setBankImports]=React.useState({}),[bankImportLines,setBankImportLines]=React.useState([]);
  const [search,setSearch]=React.useState(''),[masterPartySearch,setMasterPartySearch]=React.useState(''),[journalAccountSearch,setJournalAccountSearch]=React.useState(''),[screenTableSearch,setScreenTableSearch]=React.useState('');
@@ -4504,7 +4504,8 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
    const key=linkedJournalId||String(doc.id);
    if(!cashStatementRowMap.has(key))cashStatementRowMap.set(key,{doc,journal,journalId:linkedJournalId,debit,credit,pending,direction:debit>=credit?"in":"out"});
   });
-  const cashStatementAllRows=Array.from(cashStatementRowMap.values()).sort((a,b)=>String(a.doc.date||"").localeCompare(String(b.doc.date||""))||n(a.doc.createdAt)-n(b.doc.createdAt)||String(a.doc.id).localeCompare(String(b.doc.id)));
+  const cashStatementLocalRows=Array.from(cashStatementRowMap.values()).sort((a,b)=>String(a.doc.date||"").localeCompare(String(b.doc.date||""))||n(a.doc.createdAt)-n(b.doc.createdAt)||String(a.doc.id).localeCompare(String(b.doc.id)));
+  const cashStatementAllRows=cashStatementRemoteLoaded?cashStatementRemoteRows:cashStatementLocalRows;
   const cashStatementPostedNet=cashStatementAllRows.filter(row=>row.doc.status==="posted").reduce((sum,row)=>sum+row.debit-row.credit,0);
   let cashStatementRunning=balanceForAccount(cash.cashAccountCode)-cashStatementPostedNet;
   const cashStatementLedgerRows=cashStatementAllRows.map(row=>{if(row.doc.status==="posted")cashStatementRunning+=row.debit-row.credit;return Object.assign({},row,{balanceAfter:row.doc.status==="posted"?cashStatementRunning:null});});
@@ -4519,6 +4520,15 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
    return true;
   }).slice().reverse();
   const cashStatementDebit=cashStatementVisibleRows.reduce((sum,row)=>sum+row.debit,0),cashStatementCredit=cashStatementVisibleRows.reduce((sum,row)=>sum+row.credit,0);
+  const openCashStatement=async()=>{
+   setCashStatementFilters({search:"",movementType:"all",status:"all",direction:"all",from:"",to:""});
+   setCashStatementRemoteRows([]);setCashStatementRemoteLoaded(false);setCashStatementRemoteLoading(true);setCashStatementRemoteError("");setCashStatementOpen(true);
+   try{
+    const result=await api("?resource=cashStatement&accountCode="+encodeURIComponent(cash.cashAccountCode||"1110"));
+    setCashStatementRemoteRows(rows(result.items));setCashStatementRemoteLoaded(true);
+   }catch(error){setCashStatementRemoteError(error.message||String(error));setCashStatementRemoteLoaded(true);}
+   finally{setCashStatementRemoteLoading(false);}
+  };
   const cashStatementModal=cashStatementOpen?h("div",{className:"fixed inset-0 z-[138] flex items-center justify-center bg-slate-950/70 p-2 sm:p-4",onClick:()=>setCashStatementOpen(false)},
    h("section",{className:"flex max-h-[96vh] w-full max-w-[1500px] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl",onClick:event=>event.stopPropagation()},
     h("header",{className:"flex flex-wrap items-center justify-between gap-2 bg-blue-950 px-4 py-3 text-white"},
@@ -4526,6 +4536,8 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
      button("إغلاق",()=>setCashStatementOpen(false),"muted")
     ),
     h("div",{className:"space-y-3 overflow-auto p-3 sm:p-4"},
+     cashStatementRemoteLoading?h("p",{className:"rounded-lg bg-blue-50 p-3 text-sm text-blue-800"},"جارٍ تحميل حركات حساب الخزينة من دفتر الأستاذ..."):null,
+     cashStatementRemoteError?h("p",{className:"rounded-lg bg-rose-50 p-3 text-sm text-rose-700"},cashStatementRemoteError):null,
      h("div",{className:"grid grid-cols-2 md:grid-cols-4 gap-2"},
       metric("الرصيد المرحّل",fmt(balanceForAccount(cash.cashAccountCode))),metric("مدين النتائج",fmt(cashStatementDebit)),metric("دائن النتائج",fmt(cashStatementCredit)),metric("عدد الحركات",cashStatementVisibleRows.length)
      ),
@@ -4552,7 +4564,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
         h("td",{className:"px-2 py-2 text-end tabular-nums"},row.credit?fmt(row.credit):"—"),
         h("td",{className:"px-2 py-2 text-end font-bold tabular-nums"},row.balanceAfter===null?"—":fmt(row.balanceAfter)),
         h("td",{className:"px-2 py-2"},status(doc.status)),
-        h("td",{className:"px-2 py-2"},h("div",{className:"flex flex-wrap gap-1"},journal&&row.journalId?button("عرض القيد",()=>{void openStatementJournal(row.journalId);},"primary"):null,row.pending?button("فتح للمراجعة",()=>{setSelected(doc);setTab("review");setCashStatementOpen(false);},"muted"):null,button("طباعة",()=>printCashVoucher(doc),"muted")))
+        h("td",{className:"px-2 py-2"},h("div",{className:"flex flex-wrap gap-1"},row.journalId?button("عرض القيد",()=>{void openStatementJournal(row.journalId);},"primary"):null,row.pending?button("فتح للمراجعة",()=>{setSelected(doc);setTab("review");setCashStatementOpen(false);},"muted"):null,button("طباعة",()=>printCashVoucher(doc),"muted")))
        );
       }):h("tr",null,h("td",{colSpan:10,className:"p-6 text-center text-slate-400"},"لا توجد حركات مطابقة للفلاتر المحددة.")))
      )),
@@ -4586,7 +4598,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
     h("div",{className:"rounded-lg border border-slate-200 bg-white p-3"},h("div",{className:"text-xs text-slate-500"},"الرصيد بعد الاعتماد"),h("div",{className:"text-xl font-extrabold text-slate-900"},fmt(approvedBalance)+" جنيه"),h("div",{className:"text-[11px] text-slate-500"},"من دفتر الأستاذ المرحّل فقط")),
     h("div",{className:"rounded-lg border border-slate-200 bg-white p-3"},h("div",{className:"text-xs text-slate-500"},"صافي الحركات المعلقة"),h("div",{className:"text-xl font-extrabold"},fmt(pendingEffect)+" جنيه"),h("div",{className:"text-[11px] text-slate-500"},pendingCashDocs.length+" حركة لم تعتمد بعد"))
    ),
-   h("div",{className:"flex justify-end"},button("كشف حساب الخزينة",()=>{setCashStatementFilters({search:"",movementType:"all",status:"all",direction:"all",from:"",to:""});setCashStatementOpen(true);},"primary")),
+   h("div",{className:"flex justify-end"},button("كشف حساب الخزينة",openCashStatement,"primary",cashStatementRemoteLoading)),
    panel("تسجيل سند قبض أو صرف","الموظف يسجل الحركة فقط. النظام يقترح القيد ويراجع توازنه، ثم يرسله للمراجعة والاعتماد قبل ترحيل الأستاذ.",h("div",{className:"space-y-3"},
     h("div",{className:"grid md:grid-cols-3 gap-2"},
      select("نوع الحركة",movement,v=>changeCash({movementType:v,partyId:"",partyName:"",employeeUid:"",employeeName:"",linkedInvoiceId:"",cashDirection:v==="other"?"out":cash.cashDirection}),Object.entries(movementLabels).map(([value,label])=>({value,label}))),
