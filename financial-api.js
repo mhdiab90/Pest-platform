@@ -3649,8 +3649,12 @@ if(action==="submitCash"){
    const cashDelta=lines.filter(line=>String(line.accountCode)===String(previous.cashAccountCode||"1110")).reduce((sum,line)=>sum+Number(line.debit||0)-Number(line.credit||0),0);
    if(Math.abs(cashDelta-(incoming?num(previous.amount):-num(previous.amount)))>0.01)throw new Error("قيمة حساب الخزينة في القيد لا تطابق مبلغ السند أو اتجاهه.");
    if(previous.movementType==="employee_advance_expense"){
-    const employeeExpenseAmount=lines.filter(line=>String(line.accountCode)===String(previous.employeeExpenseAccountCode||previous.offsetAccountCode||"")&&String(line.partyType||"")==="employeeAdvance"&&String(line.partyId||"")===String(previous.employeeUid||"")).reduce((sum,line)=>sum+Number(line.debit||0)-Number(line.credit||0),0);
-    if(Math.abs(employeeExpenseAmount-num(previous.amount))>0.01)throw new Error("يجب أن يظل كامل مبلغ السلفة كمصروف مربوطًا بالطرف التحليلي للموظف المحدد.");
+    const employeeExpenseLines=lines.filter(line=>String(line.partyType||"")==="employeeAdvance"&&String(line.partyId||"")===String(previous.employeeUid||"")&&Number(line.debit||0)-Number(line.credit||0)>0.009);
+    const employeeExpenseAmount=employeeExpenseLines.reduce((sum,line)=>sum+Number(line.debit||0)-Number(line.credit||0),0);
+    const selectedExpense=employeeExpenseLines.length===1?chart[String(employeeExpenseLines[0].accountCode||"")]:null;
+    if(!selectedExpense||selectedExpense.type!=="expense"||Math.abs(employeeExpenseAmount-num(previous.amount))>0.01)throw new Error("يجب أن يظل كامل مبلغ السلفة على حساب مصروف صحيح ومربوطًا بالطرف التحليلي للموظف المحدد.");
+    previous.employeeExpenseAccountCode=String(employeeExpenseLines[0].accountCode);
+    previous.offsetAccountCode=previous.employeeExpenseAccountCode;
    }
    if(previous.linkedInvoiceId){
     const controlCode=previous.movementType==="customer_receipt"?"1210":"281";
