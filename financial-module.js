@@ -3580,7 +3580,7 @@ const renderJournal = function() {
   });
   const updateInvoiceManualLine=(index,fieldName,value)=>setInvoice(old=>Object.assign({},old,{manualJournalLines:(old.manualJournalLines||[]).map((line,i)=>i===index?Object.assign({},line,{[fieldName]:value}):line)}));
   const invoiceAnalyticPartyControl=(accountCode,key,forcedType,basePartyId)=>{
-   const account=posting.find(item=>String(item.code)===String(accountCode||'')),type=forcedType||analyticTypeForAccount(account,{});
+   const account=posting.find(item=>String(item.code)===String(accountCode||'')),type=forcedType||analyticTypeForAccount(account,{})||(String(accountCode)==="2120"?invoiceAnalyticPartyType:"");
    if(!type)return h('span',{className:'text-xs text-slate-400'},'—');
    const fallbackPartyId=basePartyId!==undefined?basePartyId:(type===invoiceAnalyticPartyType?invoice.partyId:'');
    const partyId=String(invoiceJournalOverride(key,'partyId',fallbackPartyId||'')||''),options=analyticPartyOptions(type,accountCode,partyId);
@@ -3599,7 +3599,10 @@ const renderJournal = function() {
    if(invoiceJournalOverride(key,'deleted',false)===true)return;
    const debit=invoiceJournalOverride(key,'debit',base.debit||0),credit=invoiceJournalOverride(key,'credit',base.credit||0);
    const accountOptions=options.partyType?posting.filter(account=>account.subledgerType===options.partyType).map(account=>({value:account.code,label:account.code+' — '+account.name})):invoiceAccountChoices;
-   const accountControl=selectWithAdd(options.partyType?'حساب الطرف':'الحساب المحاسبي',accountCode,value=>(options.onAccountChange||((next)=>updateInvoiceJournalOverride(key,'accountCode',next)))(value),accountOptions,'chartOfAccounts',options.partyType?{subledgerType:options.partyType}:undefined);
+   const accountControl=selectWithAdd(options.partyType?'حساب الطرف':'الحساب المحاسبي',accountCode,value=>{
+    if(options.onAccountChange)options.onAccountChange(value);else updateInvoiceJournalOverride(key,'accountCode',value);
+    if(!options.partyType){const nextAccount=posting.find(item=>String(item.code)===String(value)),nextType=analyticTypeForAccount(nextAccount,{})||(String(value)==="2120"?invoiceAnalyticPartyType:"");updateInvoiceJournalOverride(key,'partyType',nextType);updateInvoiceJournalOverride(key,'partyId','');}
+   },accountOptions,'chartOfAccounts',options.partyType?{subledgerType:options.partyType}:undefined);
    const descriptionControl=field('البيان',description,value=>(options.onDescriptionChange||((next)=>updateInvoiceJournalOverride(key,'description',next)))(value));
    const centerControl=selectWithAdd('مركز التكلفة',centerCode,value=>updateInvoiceJournalOverride(key,'costCenterId',value),previewCenterOptions,'costCenters');
    const analyticControl=invoiceAnalyticPartyControl(accountCode,key,options.partyType,options.partyId);
@@ -3621,14 +3624,14 @@ const renderJournal = function() {
    const fixed=extra.amount!==''&&extra.amount!==null&&extra.amount!==undefined,amount=fixed?n(extra.amount):net*n(extra.rate)/100;
    if(!amount&&!extra.description&&!extra.accountCode)return;
    const key='otherTax:'+index;
-   pushInvoicePreviewRow(key,{accountCode:extra.accountCode||'',description:extra.description||('ضريبة / رسم إضافي '+(index+1)),debit:invoice.type==='purchase'?amount:0,credit:invoice.type==='sales'?amount:0,costCenterId:''},{onAccountChange:value=>updateInvoiceOtherTax(index,'accountCode',value),onDescriptionChange:value=>updateInvoiceOtherTax(index,'description',value)});
+   pushInvoicePreviewRow(key,{accountCode:extra.accountCode||'',description:extra.description||('ضريبة / رسم إضافي '+(index+1)),debit:invoice.type==='purchase'?amount:0,credit:invoice.type==='sales'?amount:0,costCenterId:''},{onAccountChange:value=>{updateInvoiceOtherTax(index,'accountCode',value);const nextAccount=posting.find(item=>String(item.code)===String(value)),nextType=analyticTypeForAccount(nextAccount,{})||(String(value)==="2120"?invoiceAnalyticPartyType:"");updateInvoiceJournalOverride(key,'partyType',nextType);updateInvoiceJournalOverride(key,'partyId','');},onDescriptionChange:value=>updateInvoiceOtherTax(index,'description',value)});
   });
   const partyKey='party',partyType=invoiceAnalyticPartyType,partyBaseAccount=invoice.type==='purchase'?'281':'1210';
   pushInvoicePreviewRow(partyKey,{accountCode:partyBaseAccount,description:invoice.type==='purchase'?'فاتورة مشتريات':'فاتورة مبيعات',debit:invoice.type==='sales'?total:0,credit:invoice.type==='purchase'?total:0,costCenterId:''},{partyType,partyId:invoice.partyId});
   invoiceManualJournalLines.forEach((line,index)=>{
-   const key='manual:'+index,accountCode=line.accountCode||'',account=posting.find(item=>String(item.code)===String(accountCode)),type=analyticTypeForAccount(account,line),partyId=String(line.partyId||'');
+   const key='manual:'+index,accountCode=line.accountCode||'',account=posting.find(item=>String(item.code)===String(accountCode)),type=analyticTypeForAccount(account,line)||(String(accountCode)==="2120"?invoiceAnalyticPartyType:""),partyId=String(line.partyId||'');
    const update=(fieldName,value)=>updateInvoiceManualLine(index,fieldName,value);
-   const accountControl=selectWithAdd('الحساب المحاسبي',accountCode,value=>update('accountCode',value),invoiceAccountChoices,'chartOfAccounts');
+   const accountControl=selectWithAdd('الحساب المحاسبي',accountCode,value=>{const nextAccount=posting.find(item=>String(item.code)===String(value)),nextType=analyticTypeForAccount(nextAccount,{})||(String(value)==="2120"?invoiceAnalyticPartyType:"");update('accountCode',value);update('partyType',nextType);update('partyId','');},invoiceAccountChoices,'chartOfAccounts');
    const descriptionControl=field('البيان',line.description||'',value=>update('description',value));
    const centerControl=selectWithAdd('مركز التكلفة',line.costCenterId||'',value=>update('costCenterId',value),previewCenterOptions,'costCenters');
    const analyticControl=type?analyticPickerWithAdd('الطرف التحليلي',type,partyId,value=>{update('partyType',type);update('partyId',value);},analyticPartyOptions(type,accountCode,partyId),'invoice-manual-analytic-'+index,line.description||invoice.number||''):h('span',{className:'text-xs text-slate-400'},'—');
