@@ -992,15 +992,20 @@ export async function handleFinancialRequest(ctx){
     itemsByJournal.set(journalId,current);
    }));
    const cashIncoming=["customer_receipt","supplier_refund","other_receipt","vat_refund","bank_to_cash","employee_custody_return","employee_advance_recovery"];
+   const cashPendingStatuses=["pending_review","duplicate_review","needs_correction","draft","assigned"];
    Object.entries(documentMap).forEach(([documentId,doc])=>{
-    if(!doc||doc.type!=="cash"||String(doc.cashAccountCode||"1110")!==accountCode||!["pending_review","duplicate_review","needs_correction","draft","assigned"].includes(String(doc.status||"")))return;
-    const journalId=String(doc.journalId||""),key=journalId||String(documentId);
-    if(itemsByJournal.has(key))return;
-    const incoming=cashIncoming.includes(doc.movementType)||(doc.movementType==="other"&&doc.cashDirection==="in"),amount=Number(doc.amount||0),lines=Array.isArray(doc.journalLines)?doc.journalLines:[];
+    if(!doc||doc.type!=="cash"||String(doc.cashAccountCode||"1110")!==accountCode)return;
+    const status=String(doc.status||""),pending=cashPendingStatuses.includes(status);
+    if(!pending&&status!=="posted")return;
+    const linkedJournal=doc.journalId&&journalMap[String(doc.journalId)]||Object.values(journalMap).find(journal=>journal&&journal.sourceType==="cash"&&String(journal.sourceId||"")===String(documentId))||null;
+    const journalId=String(doc.journalId||linkedJournal&&linkedJournal.id||""),key=journalId||String(documentId);
+    const existing=itemsByJournal.get(key);
+    if(existing){existing.doc=doc;existing.journal=linkedJournal||existing.journal;existing.journalId=journalId;existing.pending=false;return;}
+    const incoming=cashIncoming.includes(doc.movementType)||(doc.movementType==="other"&&doc.cashDirection==="in"),amount=Number(doc.amount||0),lines=Array.isArray(linkedJournal&&linkedJournal.lines)?linkedJournal.lines:Array.isArray(doc.journalLines)?doc.journalLines:[];
     let debit=lines.filter(line=>String(line.accountCode||"")===accountCode).reduce((sum,line)=>sum+Number(line.debit||0),0);
     let credit=lines.filter(line=>String(line.accountCode||"")===accountCode).reduce((sum,line)=>sum+Number(line.credit||0),0);
     if(!debit&&!credit){if(incoming)debit=amount;else credit=amount;}
-    itemsByJournal.set(key,{doc,journalId,journal:journalId?journalMap[journalId]||null:null,debit,credit,pending:true,direction:incoming?"in":"out"});
+    itemsByJournal.set(key,{doc,journalId,journal:linkedJournal,debit,credit,pending,direction:debit>=credit?"in":"out"});
    });
    const items=Array.from(itemsByJournal.values()).sort((left,right)=>String(left.doc.date||"").localeCompare(String(right.doc.date||""))||Number(left.doc.createdAt||0)-Number(right.doc.createdAt||0)||String(left.journalId||left.doc.id).localeCompare(String(right.journalId||right.doc.id)));
    return {accountCode,accountName:account.name,items};
