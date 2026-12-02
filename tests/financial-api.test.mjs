@@ -3236,3 +3236,28 @@ test("treasury vouchers use unique document numbers, support reviewer journal ed
   assert.equal(settledInvoice.paymentStatus,"paid");
   assert.equal(read("documents/"+receipt.id).linkedInvoiceAppliedAmount,invoiceTotal);
 });
+
+
+test("supplier and customer refunds cannot exceed their available advance balances", async () => {
+  await invoke("GET","?resource=bootstrap");
+  const vendor="REFUND-VENDOR-TEST";
+  const customer="REFUND-CUSTOMER-TEST";
+  write("vendors/"+vendor,{code:vendor,name:"Refund Vendor",status:"active"});
+  write("parties/"+vendor,{code:vendor,name:"Refund Vendor",partyType:"vendor",active:true});
+  write("clients/"+customer,{code:customer,name:"Refund Customer",status:"active"});
+  write("parties/"+customer,{code:customer,name:"Refund Customer",partyType:"customer",active:true});
+  write("partyLedger/vendor/"+vendor+"/2026-11/OPEN-ADV",{accountCode:"1240",partyType:"vendor",partyId:vendor,debit:50,credit:0});
+  write("partyLedger/customer/"+customer+"/2026-11/OPEN-ADV",{accountCode:"2130",partyType:"customer",partyId:customer,debit:0,credit:35});
+  const supplierRefund=await invoke("POST","",{action:"submitCash",movementType:"supplier_refund",date:"2026-11-20",amount:20,currency:"EGP",partyId:vendor,cashAccountCode:"1110",description:"Vendor returns part of an advance"});
+  const supplierPosted=await invoke("POST","",{action:"review",id:supplierRefund.id,decision:"approve",reason:"supplier refund"});
+  assert.equal(supplierPosted.status,"posted");
+  assert.ok(read("journals/"+supplierPosted.journalId).lines.some(line=>line.accountCode==="1240"&&line.credit===20&&line.partyId===vendor));
+  const excessiveSupplierRefund=await invoke("POST","",{action:"submitCash",movementType:"supplier_refund",date:"2026-11-20",amount:40,currency:"EGP",partyId:vendor,cashAccountCode:"1110",description:"Excess vendor refund"});
+  await assert.rejects(invoke("POST","",{action:"review",id:excessiveSupplierRefund.id,decision:"approve",reason:"must not exceed supplier advance"}),/أكبر من رصيد الدفعات المقدمة/);
+  const customerRefund=await invoke("POST","",{action:"submitCash",movementType:"customer_refund",date:"2026-11-20",amount:15,currency:"EGP",partyId:customer,cashAccountCode:"1110",description:"Return part of customer advance"});
+  const customerPosted=await invoke("POST","",{action:"review",id:customerRefund.id,decision:"approve",reason:"customer refund"});
+  assert.equal(customerPosted.status,"posted");
+  assert.ok(read("journals/"+customerPosted.journalId).lines.some(line=>line.accountCode==="2130"&&line.debit===15&&line.partyId===customer));
+  const excessiveCustomerRefund=await invoke("POST","",{action:"submitCash",movementType:"customer_refund",date:"2026-11-20",amount:25,currency:"EGP",partyId:customer,cashAccountCode:"1110",description:"Excess customer refund"});
+  await assert.rejects(invoke("POST","",{action:"review",id:excessiveCustomerRefund.id,decision:"approve",reason:"must not exceed customer advance"}),/أكبر من رصيد الدفعات المقدمة/);
+});
