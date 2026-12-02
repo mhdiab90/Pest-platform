@@ -1338,3 +1338,14 @@ test("personal custody workspace displays approved recoverable and expensed empl
   assert.match(indexHtml, /employeeAdvanceExpenseTotal|cashCustodyAdvanceExpenseTotal/);
   assert.match(indexHtml, /20261202-treasury-analytics-v2/);
 });
+
+
+test("cashier statement loads from the cash-permission API, shows loading errors, and drills to journal", () => {
+  assert.match(source, /api\("\?resource=cashStatement&accountCode="\+encodeURIComponent/);
+  assert.match(source, /cashStatementRemoteLoaded\?cashStatementRemoteRows:cashStatementLocalRows/);
+  assert.match(source, /cashStatementRemoteLoading/);
+  assert.match(source, /cashStatementRemoteError/);
+  assert.match(source, /openStatementJournal\(row\.journalId\)/);
+  assert.match(apiSource, /if\(res==="cashStatement"\)/);
+  assert.match(apiSource, /requireFinanceArea\("cash","view"\)/);
+});
