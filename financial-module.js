@@ -2862,7 +2862,7 @@ const submitJournal=async()=>{
     })}));
     return;
    }
-   const key=line.key,match=/^invoiceLine:(\\d+)$/.exec(key);
+   const key=line.key,match=/^invoiceLine:(\d+)$/.exec(key);
    setSelected(old=>{
     const overrides=Object.assign({},old.journalLineOverrides||{}),current=Object.assign({},overrides[key]||{});
     const oldAccount=posting.find(item=>String(item.code)===String(current.accountCode||line.accountCode||""));
@@ -3610,7 +3610,7 @@ const renderJournal = function() {
     const keepParty=Boolean(nextType&&currentType===nextType&&current.partyId);
     const partyId=nextType?(keepParty?String(current.partyId):(nextType===invoiceAnalyticPartyType?String(old.partyId||""):"")):"";
     overrides[key]=Object.assign({},current,{accountCode:String(value),partyType:nextType,partyId});
-    const match=/^invoiceLine:(\\d+)$/.exec(key);
+    const match=/^invoiceLine:(\d+)$/.exec(key);
     const lines=(old.lines||[]).map((line,index)=>{
      if(!match||Number(match[1])!==index||old.type!=="purchase"||line.kind!=="stock"||!selectedAccount||selectedAccount.type!=="expense")return line;
      return Object.assign({},line,{kind:"service",accountCode:String(value)});
