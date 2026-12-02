@@ -936,13 +936,13 @@ function FinanceModule(props){
     let debit=0,credit=0;
     const sourceInvoice=sourceMap.get(String(journal.sourceId||""));
     const invoicePrimaryVatOverride=sourceInvoice&&sourceInvoice.journalLineOverrides&&sourceInvoice.journalLineOverrides.primaryVat;
-    const invoiceTaxAccountAllowed=(taxCodeValue)=>{
+    const invoiceTaxAccountAllowed=(taxCodeValue,lineAccountCode)=>{
      if(!sourceInvoice||sourceInvoice.type!=="invoice"||!taxCodeValue)return false;
-     const primaryAllowed=String(sourceInvoice.taxCode||"")===String(taxCodeValue)&&invoicePrimaryVatOverride&&String(invoicePrimaryVatOverride.accountCode||"")===String(code||"");
+     const primaryAllowed=String(sourceInvoice.taxCode||"")===String(taxCodeValue)&&invoicePrimaryVatOverride&&String(invoicePrimaryVatOverride.accountCode||"")===String(lineAccountCode||"");
      const extraAllowed=(Array.isArray(sourceInvoice.otherTaxes)?sourceInvoice.otherTaxes:[]).some((tax,taxIndex)=>{
       const override=sourceInvoice.journalLineOverrides&&sourceInvoice.journalLineOverrides["otherTax:"+taxIndex];
       const selectedCode=String(override&&override.accountCode||tax.accountCode||"");
-      return String(tax.taxCode||"")===String(taxCodeValue)&&selectedCode===String(code||"");
+      return String(tax.taxCode||"")===String(taxCodeValue)&&selectedCode===String(lineAccountCode||"");
      });
      return Boolean(primaryAllowed||extraAllowed);
     };
@@ -981,7 +981,7 @@ function FinanceModule(props){
       if(!taxCode)pushFinding("warning","كود الضريبة","السطر مرتبط بكود ضريبي غير موجود: "+line.taxCode+".",{...base,taxCode:String(line.taxCode)});
       else{
        const expectedAccount=taxCode.taxType==="vat_input"?"1410":taxCode.taxType==="vat_output"?"2110":["withholding","addition"].includes(taxCode.taxType)?"2120":"";
-       if(expectedAccount&&code!==expectedAccount&&!invoiceTaxAccountAllowed(line.taxCode))pushFinding("error","توجيه الضريبة","الكود الضريبي "+taxCode.code+" نوعه "+taxCode.taxType+" ويجب أن يوجّه إلى الحساب "+expectedAccount+" أو الحساب المعتمد صراحةً على مستند الفاتورة ("+code+").",{...base,taxCode:taxCode.code,expectedAccountCode:expectedAccount});
+       if(expectedAccount&&code!==expectedAccount&&!invoiceTaxAccountAllowed(line.taxCode,code))pushFinding("error","توجيه الضريبة","الكود الضريبي "+taxCode.code+" نوعه "+taxCode.taxType+" ويجب أن يوجّه إلى الحساب "+expectedAccount+" أو الحساب المعتمد صراحةً على مستند الفاتورة ("+code+").",{...base,taxCode:taxCode.code,expectedAccountCode:expectedAccount});
        const configured=String(taxCode.accountCode||taxCode.glAccountCode||taxCode.accountingAccountCode||"");
        if(configured&&expectedAccount&&configured!==expectedAccount&&!invoiceTaxAccountAllowed(line.taxCode))pushFinding("error","إعدادات الأكواد الضريبية","الكود "+taxCode.code+" مربوط في الإعدادات بالحساب "+configured+" بينما الحساب المعتمد لهذا النوع هو "+expectedAccount+".",{...base,taxCode:taxCode.code,expectedAccountCode:expectedAccount,actualAccountCode:configured});
       }
@@ -4904,7 +4904,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
   finally{setBusy(false);}
  };
  const toggleMasterSelection=(code,checked)=>{
-  const key=String(code||"");
+  const key=String(lineAccountCode||"");
   setSelectedMasterCodes(old=>checked?(old.includes(key)?old:old.concat([key])):old.filter(value=>value!==key));
  };
  const bulkDeleteMasterRecords=async(kind,records,partyType)=>{
