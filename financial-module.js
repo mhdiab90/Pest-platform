@@ -2782,8 +2782,8 @@ const submitJournal=async()=>{
   if(!selected||selected.type!=="invoice"||!canFinance("review","edit")){setError("ليس لديك صلاحية تعديل بيانات الفاتورة أثناء المراجعة.");return;}
   setBusy(true);setError('');
   try{
-   const payload={invoiceType:selected.invoiceType,date:selected.date,number:selected.number,partyId:selected.partyId,partyName:selected.partyName,partyTaxNumber:selected.partyTaxNumber,currency:selected.currency,taxCode:defaultVatCodeForInvoice(selected.invoiceType),taxType:vatTypeForInvoice(selected.invoiceType),taxRate:14,taxAmount:selected.taxAmount,otherTaxes:selected.otherTaxes||[],discount:selected.discount,projectCode:selected.projectCode};
-   const result=await api('', 'POST',{action:'updateReviewInvoice',id:selected.id,invoice:payload,lines:selected.lines||[]});
+   const payload={invoiceType:selected.invoiceType,date:selected.date,number:selected.number,partyId:selected.partyId,partyName:selected.partyName,partyTaxNumber:selected.partyTaxNumber,currency:selected.currency,taxCode:defaultVatCodeForInvoice(selected.invoiceType),taxType:vatTypeForInvoice(selected.invoiceType),taxRate:14,taxAmount:selected.taxAmount,otherTaxes:selected.otherTaxes||[],discount:selected.discount,projectCode:selected.projectCode,journalLineOverrides:selected.journalLineOverrides||{}};
+   const result=await api('', 'POST',{action:'updateReviewInvoice',id:selected.id,invoice:payload,lines:selected.lines||[],manualJournalLines:selected.manualJournalLines||[]});
    setNotice((result.errors||[]).length?'تم حفظ تصحيحات الفاتورة. ما زالت هناك نواقص ظاهرة للمراجعة قبل الاعتماد.':'تم حفظ التصحيحات وأصبحت الفاتورة جاهزة للاعتماد.');
    await refreshReviewQueue(true);
    await openReviewItem({id:selected.id});
