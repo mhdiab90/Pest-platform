@@ -1389,6 +1389,10 @@ test("treasury party picker can clear a selected customer or supplier and the in
   assert.match(source, /الفاتورة غير المسددة/);
   assert.match(source, /updateJ\(index,'linkedInvoiceId',v\)/);
   assert.match(source, /الطرف التحليلي: /);
+  assert.match(source, /const lineRows=previewLines\.map/);
+  assert.match(source, /line\.partyId===cash\.partyId&&cash\.partyName\?cash\.partyName/);
+  assert.match(source, /const invoiceControlAccount=/);
+  assert.match(source, /الفاتورة غير المسددة/);
   assert.match(apiSource, /resolveOpenInvoiceLink/);
   assert.match(apiSource, /linkedInvoiceId:l.linkedInvoiceId/);
 });
