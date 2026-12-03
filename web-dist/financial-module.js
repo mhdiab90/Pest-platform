@@ -4480,7 +4480,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
    renderReviewJournalEditor()
   ));
  const renderCash=()=>{
-  const movementLabels={customer_receipt:"تحصيل من عميل",supplier_payment:"سداد إلى مورد",supplier_refund:"استلام رد من مورد",customer_refund:"رد مبلغ إلى عميل",other:"أخرى",other_receipt:"استلام نقدية / إيراد آخر",other_payment:"مصروف / مدفوعات أخرى",tax_payment:"سداد ضريبة (قيمة مضافة / خصم وإضافة)",vat_refund:"استرداد قيمة مضافة",cash_to_bank:"إيداع نقدية بالبنك",bank_to_cash:"سحب نقدية من البنك",employee_custody:"تسليم عهدة لموظف",employee_custody_return:"استرداد عهدة من موظف",employee_advance:"صرف سلفة لموظف",employee_advance_recovery:"تحصيل سلفة من موظف",employee_advance_expense:"سلفة كمصروف لموظف"};
+  const movementLabels={customer_receipt:"تحصيل من عميل",supplier_payment:"سداد إلى مورد",employee_custody:"العهد — تسليم عهدة لموظف",employee_advance:"السلف — صرف سلفة لموظف",employee_custody_return:"استرداد عهدة من موظف",employee_advance_recovery:"تحصيل سلفة من موظف",supplier_refund:"استلام رد من مورد",customer_refund:"رد مبلغ إلى عميل",other_receipt:"استلام نقدية / إيراد آخر",other_payment:"مصروف / مدفوعات أخرى",tax_payment:"سداد ضريبة (قيمة مضافة / خصم وإضافة)",vat_refund:"استرداد قيمة مضافة",cash_to_bank:"إيداع نقدية بالبنك",bank_to_cash:"سحب نقدية من البنك",other:"أخرى",employee_advance_expense:"سلفة كمصروف لموظف"};
   const movement=cash.movementType||"customer_receipt";
   const incomingTypes=["customer_receipt","supplier_refund","other_receipt","vat_refund","bank_to_cash","employee_custody_return","employee_advance_recovery"];
   const outgoingTypes=["supplier_payment","customer_refund","other","other_payment","tax_payment","cash_to_bank","employee_custody","employee_advance","employee_advance_expense"];
@@ -4505,8 +4505,9 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
   const selectedParty=selectedPartyList.find(item=>String(item.code||item.id)===String(cash.partyId||""))||null;
   const counterparty=isParty?partyPicker(isCustomer?"العميل":"المورد",selectedPartyList,cash.partyId,p=>{if(!p){changeCash({partyId:"",partyName:"",linkedInvoiceId:"",linkedInvoiceSourceType:""});return;}changeCash({partyId:p.code||p.id,partyName:partyName(p),linkedInvoiceId:"",linkedInvoiceSourceType:""});},cashPartySearch,setCashPartySearch,isCustomer?"customer":"vendor",true,true):null;
   const employeeAnalyticType=isCustody?"employeeCustody":"employeeAdvance";
-  const employeeAnalyticOptions=analyticPartyOptions(employeeAnalyticType,isCustody?"1220":"1230",cash.employeeUid).filter(option=>activeEmployees.some(user=>String(user.uid)===String(option.value)));
-  const employeeSelect=isEmployee?searchablePicker("الطرف التحليلي — الموظف",cash.employeeUid,next=>{
+  const employeeAnalyticOptions=activeEmployees.map(user=>({value:String(user.uid),label:(user.fullName||user.username||user.email||user.uid)+" ("+String(user.uid)+") — "+(isCustody?"صاحب العهدة":"صاحب السلفة")}));
+  const employeeAnalyticName=uid=>{const user=activeEmployees.find(item=>String(item.uid)===String(uid));return user&&(user.fullName||user.username||user.email||user.uid)||"";};
+  const employeeSelect=isEmployee?searchablePicker("الطرف التحليلي — اسم الموظف / المستلم",cash.employeeUid,next=>{
    if(next==="__quick_add__"){
     const kind=isCustody?"employeeCustodies":"employeeAdvances";
     openQuickAdd(kind,(code,record)=>{const linkedUid=String(record&&record.employeeUid||""),user=activeEmployees.find(item=>String(item.uid)===linkedUid);if(!user){setError("يجب ربط كود الموظف بمستخدم داخلي نشط قبل تسجيل حركة الخزينة.");return;}changeCash({employeeUid:linkedUid,employeeName:user.fullName||user.username||user.email||linkedUid});},{});
@@ -4714,7 +4715,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
    h("div",{className:"md:col-span-2 pest-resizable-number"},field("مدين",line.debit==null?"":String(line.debit),v=>updateCashLine(index,"debit",v),"number")),
    h("div",{className:"md:col-span-2 pest-resizable-number"},field("دائن",line.credit==null?"":String(line.credit),v=>updateCashLine(index,"credit",v),"number")),
    h("div",{className:"md:col-span-1"},select("مركز التكلفة",line.costCenterId||"",v=>updateCashLine(index,"costCenterId",v),[{value:"",label:"بدون"},...activeCenters.map(x=>({value:x.code,label:x.code+" — "+x.name}))])),
-   h("div",{className:"md:col-span-2"},h("div",{className:"text-[11px] text-slate-500"},"الطرف التحليلي"),h("div",{className:"min-h-[38px] rounded-lg border border-slate-200 bg-slate-50 px-2 py-2 text-xs font-semibold text-slate-700"},line.partyId?(line.partyId===cash.partyId&&cash.partyName?cash.partyName:(analyticPartyOptions(line.partyType,line.accountCode,line.partyId).find(option=>String(option.value)===String(line.partyId))||{}).label||line.partyId):"—")),
+   h("div",{className:"md:col-span-2"},h("div",{className:"text-[11px] text-slate-500"},"الطرف التحليلي"),h("div",{className:"min-h-[38px] rounded-lg border border-slate-200 bg-slate-50 px-2 py-2 text-xs font-semibold text-slate-700"},line.partyId?((line.partyType==="employeeCustody"||line.partyType==="employeeAdvance")?(employeeAnalyticName(line.partyId)||((analyticPartyOptions(line.partyType,line.accountCode,line.partyId).find(option=>String(option.value)===String(line.partyId))||{}).label)||line.partyId):(line.partyId===cash.partyId&&cash.partyName?cash.partyName:(analyticPartyOptions(line.partyType,line.accountCode,line.partyId).find(option=>String(option.value)===String(line.partyId))||{}).label||line.partyId)):"—")),
    h("div",{className:"md:col-span-1"},button("حذف",()=>setCash(old=>Object.assign({},old,{journalLines:(Array.isArray(old.journalLines)&&old.journalLines.length?old.journalLines:suggestedLines).filter((x,i)=>i!==index)})),"danger"))
   ));
   const debitTotal=previewLines.reduce((sum,line)=>sum+n(line.debit),0),creditTotal=previewLines.reduce((sum,line)=>sum+n(line.credit),0),difference=debitTotal-creditTotal;
