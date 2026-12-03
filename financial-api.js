@@ -4016,7 +4016,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     if(!doc.partyId)throw new Error("اختر العميل قبل اعتماد التحصيل.");
     const ledger=await readAnalyticPartyLedger("customer",doc.partyId);
     const receivable=Object.values(ledger).reduce((sum,periodRows)=>sum+Object.values(periodRows||{}).reduce((part,row)=>part+(row.accountCode==="1210"?Number(row.debit||0)-Number(row.credit||0):0),0),0);
-    const settled=rnd(Math.min(amount,Math.max(0,linkedInvoice?linkedInvoiceRemaining:receivable))),advance=rnd(amount-settled);
+    const settled=rnd(Math.min(amount,Math.max(0,doc.linkedInvoiceId?linkedInvoiceRemaining:receivable))),advance=rnd(amount-settled);
     doc.linkedInvoiceAppliedAmount=doc.linkedInvoiceId?settled:0;
     lines=[{accountCode:cash,debit:amount,credit:0,description:doc.description}];
     if(settled)lines.push({accountCode:"1210",debit:0,credit:settled,description:"تحصيل مقابل مديونية العميل — "+doc.description,partyType:"customer",partyId:doc.partyId,...(doc.linkedInvoiceId?{linkedInvoiceId:doc.linkedInvoiceId,linkedInvoiceNumber:doc.linkedInvoiceNumber,linkedInvoiceSourceType:doc.linkedInvoiceSourceType||""}:{})});
@@ -4025,7 +4025,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     if(!doc.partyId)throw new Error("اختر المورد قبل اعتماد السداد.");
     const ledger=await readAnalyticPartyLedger("vendor",doc.partyId);
     const payable=Object.values(ledger).reduce((sum,periodRows)=>sum+Object.values(periodRows||{}).reduce((part,row)=>part+(row.accountCode==="281"?Number(row.credit||0)-Number(row.debit||0):0),0),0);
-    const settled=rnd(Math.min(amount,Math.max(0,linkedInvoice?linkedInvoiceRemaining:payable))),advance=rnd(amount-settled);
+    const settled=rnd(Math.min(amount,Math.max(0,doc.linkedInvoiceId?linkedInvoiceRemaining:payable))),advance=rnd(amount-settled);
     doc.linkedInvoiceAppliedAmount=linkedInvoice?settled:0;
     lines=[];
     if(settled)lines.push({accountCode:"281",debit:settled,credit:0,description:"سداد مديونية المورد — "+doc.description,partyType:"vendor",partyId:doc.partyId,...(doc.linkedInvoiceId?{linkedInvoiceId:doc.linkedInvoiceId,linkedInvoiceNumber:doc.linkedInvoiceNumber,linkedInvoiceSourceType:doc.linkedInvoiceSourceType||""}:{})});
