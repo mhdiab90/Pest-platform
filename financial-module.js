@@ -1939,7 +1939,7 @@ const posting=accounts.filter(a=>!a.isGroup&&a.active!==false);
   }else openQuickAdd('parties',onCreated,defaults);
  };
  const selectWithAdd=(label,value,onChange,options,kind,defaults,searchKey)=>select(label,value,function(next){if(next==='__quick_add__'){openQuickAdd(kind,onChange,defaults);}else onChange(next);},(options||[]).concat([{value:'__quick_add__',label:'＋ إضافة كود جديد'}]),searchKey);
- const partyPicker=(label,list,value,onChange,query,setQuery,partyType,showResults=true)=>{
+ const partyPicker=(label,list,value,onChange,query,setQuery,partyType,showResults=true,allowClear=false)=>{
   const term=normalizeMatch(query),selected=(list||[]).find(p=>String(p.code||p.id)===String(value||''));
   const findExactParty=raw=>{
    const needle=normalizeMatch(raw);
@@ -1959,7 +1959,7 @@ const posting=accounts.filter(a=>!a.isGroup&&a.active!==false);
    },onKeyDown:e=>{
     if(e.key==='Enter'&&!showResults){e.preventDefault();const exact=findExactParty(e.currentTarget.value);if(exact){onChange(exact);setQuery(partyName(exact));}}
    },placeholder:'ابحث بالاسم أو الكود أو رقم التسجيل الضريبي',className:'mt-1 w-full rounded-lg border border-slate-300 p-2 font-normal bg-white'}),
-   showResults&&selected?h('div',{className:'mt-1 text-xs text-emerald-700'},'المحدد: '+partyName(selected)+' ('+(selected.code||selected.id)+')'):null,
+   showResults&&selected?h('div',{className:'mt-1 flex items-center justify-between gap-2 text-xs text-emerald-700'},h('span',null,'المحدد: '+partyName(selected)+' ('+(selected.code||selected.id)+')'),allowClear?h('button',{type:'button',onClick:()=>{onChange(null);setQuery('');},className:'rounded border border-rose-200 bg-rose-50 px-2 py-1 font-bold text-rose-700'},'إزالة الطرف'):null):null,
    showResults&&term?h('div',{className:'mt-1 max-h-36 overflow-auto rounded-lg border bg-white'},(list||[]).filter(p=>normalizeMatch([p.code,partyName(p),p.phone,p.mobile,partyTaxNumber(p)].join(' ')).includes(term)).slice(0,8).map(p=>h('button',{key:String(p.code||p.id),type:'button',onClick:()=>{onChange(p);setQuery(partyName(p));},className:'block w-full text-start px-3 py-2 text-sm hover:bg-blue-50 border-b last:border-0'},h('b',null,p.code||p.id),' — ',partyName(p),partyTaxNumber(p)?h('small',{className:'block text-slate-500'},'رقم ضريبي: '+partyTaxNumber(p)):null))):null,
    showResults?h('button',{type:'button',onClick:()=>{
     const defaults={code:nextCode(partyType==='vendor'?'VND':'CUS',list),name:String(query||'').replace(/\s*\([^)]*\)\s*$/,''),partyType};
@@ -4509,7 +4509,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
   const changeCash=patch=>setCash(old=>Object.assign({},old,patch,{journalLines:null}));
   const selectedPartyList=isCustomer?activeClients:activeVendors;
   const selectedParty=selectedPartyList.find(item=>String(item.code||item.id)===String(cash.partyId||""))||null;
-  const counterparty=isParty?partyPicker(isCustomer?"العميل":"المورد",selectedPartyList,cash.partyId,p=>changeCash({partyId:p.code||p.id,partyName:partyName(p),linkedInvoiceId:""}),cashPartySearch,setCashPartySearch,isCustomer?"customer":"vendor"):null;
+  const counterparty=isParty?partyPicker(isCustomer?"العميل":"المورد",selectedPartyList,cash.partyId,p=>{if(!p){changeCash({partyId:"",partyName:"",linkedInvoiceId:"",linkedInvoiceSourceType:""});return;}changeCash({partyId:p.code||p.id,partyName:partyName(p),linkedInvoiceId:"",linkedInvoiceSourceType:""});},cashPartySearch,setCashPartySearch,isCustomer?"customer":"vendor",true,true):null;
   const employeeAnalyticType=isCustody?"employeeCustody":"employeeAdvance";
   const employeeAnalyticOptions=analyticPartyOptions(employeeAnalyticType,isCustody?"1220":"1230",cash.employeeUid).filter(option=>activeEmployees.some(user=>String(user.uid)===String(option.value)));
   const employeeSelect=isEmployee?searchablePicker("الطرف التحليلي — الموظف",cash.employeeUid,next=>{
@@ -4529,7 +4529,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
   const taxAccountSelect=isTaxPayment?select("حساب الضريبة المطلوب سداده",cash.taxAccountCode||"2110",v=>changeCash({taxAccountCode:v}),[{value:"2110",label:"2110 — ضريبة القيمة المضافة - مخرجات"},{value:"2120",label:"2120 — ضرائب الخصم والإضافة المستحقة"}]):null;
   const bankSelect=isTransfer?selectWithAdd("حساب البنك",cash.bankAccountCode,v=>changeCash({bankAccountCode:v}),bankOptions,"bankAccounts",{code:"BANK-NEW",name:"حساب بنك جديد",accountCode:"1120"}):null;
   const cashAccountSelect=selectWithAdd("حساب الخزينة",cash.cashAccountCode,v=>changeCash({cashAccountCode:v}),cashAccountOptions,"chartOfAccounts",{type:"asset",nature:"debit",parentCode:"11"});
-  const linkedInvoices=isCustomer||isSupplier?documents.filter(x=>x.type==="invoice"&&x.status==="posted"&&x.invoiceType===(isCustomer?"sales":"purchase")&&String(x.partyId||"")===String(cash.partyId||"")).map(x=>{const total=n(x.total||x.totals&&x.totals.total||0),paid=n(x.paidAmount||0),remaining=Math.max(0,total-paid);return Object.assign({},x,{_remaining:remaining});}).filter(x=>x._remaining>0.009).sort((a,b)=>String(a.date||"").localeCompare(String(b.date||""))):[];
+  const linkedInvoices=isCustomer||isSupplier?partyInvoiceOptions(isCustomer?"customer":"vendor",cash.partyId):[];
   const linkedInvoice=linkedInvoices.find(x=>String(x.id)===String(cash.linkedInvoiceId||""))||null;
   const invoiceOutstanding=linkedInvoice?linkedInvoice._remaining:0;
   const partyLedgerBalance=isCustomer?balanceFlat.filter(line=>line.accountCode==="1210"&&line.partyType==="customer"&&String(line.partyId||"")===String(cash.partyId||"")).reduce((sum,line)=>sum+n(line.debit)-n(line.credit),0):isSupplier?balanceFlat.filter(line=>line.accountCode==="281"&&line.partyType==="vendor"&&String(line.partyId||"")===String(cash.partyId||"")).reduce((sum,line)=>sum+n(line.credit)-n(line.debit),0):0;
@@ -4690,7 +4690,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
         h("td",{className:"px-2 py-2 whitespace-nowrap"},doc.date||"—"),
         h("td",{className:"px-2 py-2 whitespace-nowrap font-bold"},doc.documentNumber||doc.reference||doc.id),
         h("td",{className:"px-2 py-2"},movementLabels[doc.movementType]||(doc.type==="invoice"?"فاتورة مرتبطة":"قيد يومية")||doc.movementType||"—"),
-        h("td",{className:"px-2 py-2 min-w-[230px]"},doc.partyName||doc.employeeName||doc.description||"—"),
+        h("td",{className:"px-2 py-2 min-w-[230px]"},h("div",null,doc.partyName||doc.employeeName||doc.description||"—"),doc.analyticPartyName?h("small",{className:"mt-1 block text-blue-700"},"الطرف التحليلي: "+doc.analyticPartyName+(doc.analyticPartyType?" ("+doc.analyticPartyType+")":"")):null),
         h("td",{className:"px-2 py-2 whitespace-nowrap"},doc.linkedInvoiceNumber||"—"),
         h("td",{className:"px-2 py-2 text-end tabular-nums"},row.debit?fmt(row.debit):"—"),
         h("td",{className:"px-2 py-2 text-end tabular-nums"},row.credit?fmt(row.credit):"—"),
