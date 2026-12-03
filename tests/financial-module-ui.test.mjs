@@ -1328,7 +1328,9 @@ test("treasury review editors display customer, supplier and employee analytic p
 });
 
 test("treasury vouchers offer party-specific searchable invoice selection with Enter and mouse choice", () => {
-  assert.match(source, /const linkedInvoices=isCustomer\|\|isSupplier\?documents\.filter/);
+  assert.match(source, /const linkedInvoices=isCustomer\|\|isSupplier\?partyInvoiceOptions/);
+  assert.match(source, /partyInvoiceOptions\(isCustomer\?"customer":"vendor",cash\.partyId\)/);
+  assert.match(source, /LEGACY-JOURNAL-/);
   assert.match(source, /searchablePicker\("الفواتير المفتوحة للطرف المحدد"/);
   assert.match(source, /onKeyDown:e=>\{if\(e\.key==='Escape'\).*else if\(e\.key==='Enter'&&matches\.length/);
   assert.match(source, /cash-linked-invoice-/);
