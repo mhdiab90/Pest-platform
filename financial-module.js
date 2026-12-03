@@ -4718,11 +4718,12 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
   };
   const partyInvoiceControl=isParty?searchablePicker("الفواتير المفتوحة للطرف المحدد",cash.linkedInvoiceId||"",v=>changeCash({linkedInvoiceId:v}),[{value:"",label:cash.partyId?"حركة بدون ربط بفاتورة":"اختر العميل أو المورد أولًا"},...linkedInvoices.map(x=>({value:x.id,label:(x.number||x.id)+" — "+(x.date||"")+" — متبقي "+fmt(x._remaining)+" جنيه"}))],"cash-linked-invoice-"+movement):null;
   const lineRows=previewLines.map((line,index)=>h("div",{key:index,className:"grid grid-cols-1 md:grid-cols-12 gap-2 items-end rounded-lg border border-slate-200 bg-white p-2"},
-   h("div",{className:"md:col-span-3"},selectWithAdd("الحساب",line.accountCode,v=>updateCashLine(index,"accountCode",v),accountOptions,"chartOfAccounts",undefined,"cash-line-account-"+index)),
-   h("div",{className:"md:col-span-3"},field("البيان",line.description||"",v=>updateCashLine(index,"description",v))),
+   h("div",{className:"md:col-span-2"},selectWithAdd("الحساب",line.accountCode,v=>updateCashLine(index,"accountCode",v),accountOptions,"chartOfAccounts",undefined,"cash-line-account-"+index)),
+   h("div",{className:"md:col-span-2"},field("البيان",line.description||"",v=>updateCashLine(index,"description",v))),
    h("div",{className:"md:col-span-2 pest-resizable-number"},field("مدين",line.debit==null?"":String(line.debit),v=>updateCashLine(index,"debit",v),"number")),
    h("div",{className:"md:col-span-2 pest-resizable-number"},field("دائن",line.credit==null?"":String(line.credit),v=>updateCashLine(index,"credit",v),"number")),
    h("div",{className:"md:col-span-1"},select("مركز التكلفة",line.costCenterId||"",v=>updateCashLine(index,"costCenterId",v),[{value:"",label:"بدون"},...activeCenters.map(x=>({value:x.code,label:x.code+" — "+x.name}))])),
+   h("div",{className:"md:col-span-2"},h("div",{className:"text-[11px] text-slate-500"},"الطرف التحليلي"),h("div",{className:"min-h-[38px] rounded-lg border border-slate-200 bg-slate-50 px-2 py-2 text-xs font-semibold text-slate-700"},line.partyId?(line.partyId===cash.partyId&&cash.partyName?cash.partyName:(analyticPartyOptions(line.partyType,line.accountCode,line.partyId).find(option=>String(option.value)===String(line.partyId))||{}).label||line.partyId):"—")),
    h("div",{className:"md:col-span-1"},button("حذف",()=>setCash(old=>Object.assign({},old,{journalLines:(Array.isArray(old.journalLines)&&old.journalLines.length?old.journalLines:suggestedLines).filter((x,i)=>i!==index)})),"danger"))
   ));
   const debitTotal=previewLines.reduce((sum,line)=>sum+n(line.debit),0),creditTotal=previewLines.reduce((sum,line)=>sum+n(line.credit),0),difference=debitTotal-creditTotal;
