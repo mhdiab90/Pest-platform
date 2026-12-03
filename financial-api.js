@@ -3921,6 +3921,20 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
    const chart=(await adminRead("chartOfAccounts"))||{},centers=(await adminRead("costCenters"))||{},v=validateJournal(doc,chart,centers);
    v.errors.push(...await financingPartyRegistryErrors(doc.lines,adminRead));
    v.errors.push(...await securityDepositPartyRegistryErrors(doc.lines,chart,adminRead));
+   const linkedInvoiceDocumentUpdates=[];
+   if(doc.sourceType!=="journalRevision"){
+    for(const line of Array.isArray(doc.lines)?doc.lines:[]){
+     if(!line||!line.linkedInvoiceId)continue;
+     const accountCode=String(line.accountCode||""),partyType=String(line.partyType||""),partyId=String(line.partyId||"");
+     const customerSettlement=accountCode==="1210"&&partyType==="customer"&&Number(line.credit||0)>0&&Number(line.debit||0)===0;
+     const supplierSettlement=accountCode==="281"&&partyType==="vendor"&&Number(line.debit||0)>0&&Number(line.credit||0)===0;
+     if(!customerSettlement&&!supplierSettlement)throw new Error("ربط الفاتورة مسموح فقط على سطر حساب العميل 1210 دائنًا أو المورد 281 مدينًا مع الطرف التحليلي المطابق.");
+     const allocation=customerSettlement?Number(line.credit||0):Number(line.debit||0),linked=await resolveOpenInvoiceLink(line.linkedInvoiceId,partyType,partyId);
+     if(linked.outstanding<=0.009||allocation>linked.outstanding+0.01)throw new Error("قيمة القيد تتجاوز المتبقي على الفاتورة "+linked.number+"؛ المتبقي "+linked.outstanding.toFixed(2));
+     line.linkedInvoiceNumber=linked.number;line.linkedInvoiceSourceType=linked.sourceType;
+     if(linked.documentId)linkedInvoiceDocumentUpdates.push({id:linked.documentId,amount:allocation});
+    }
+   }
    if(v.errors.length)throw new Error(v.errors.join("؛ "));
    if(doc.sourceType==="journalRevision"&&doc.revisionOf){
     const originalId=id(doc.revisionOf),original=await adminRead("journals/"+originalId);
@@ -3945,6 +3959,15 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     updates["audit/"+uid("AUD")]={action:"approve_posted_journal_revision",documentId:docId,originalJournalId:originalId,revisionNotes:j.revisionNotes,uid:claims.sub,createdAt:now};
    }else{
     j={...doc,status:"posted",approvedAt:now,approvedBy:claims.sub,postedAt:now};Object.assign(updates,journalUpdates(j));
+    for(const link of linkedInvoiceDocumentUpdates){
+     const source=await adminRead("documents/"+id(link.id));
+     if(!source||source.type!=="invoice"||source.status!=="posted")throw new Error("الفاتورة المرتبطة تغيرت قبل اعتماد القيد.");
+     const total=rnd(Number(source.total||source.totals&&source.totals.total||invoiceTotals(source).total||0)),paid=rnd(Number(source.paidAmount||0)+Number(link.amount||0));
+     if(paid>total+0.01)throw new Error("إجمالي التسويات يتجاوز قيمة الفاتورة "+String(source.number||source.id)+".");
+     updates["documents/"+link.id+"/paidAmount"]=paid;
+     updates["documents/"+link.id+"/paymentStatus"]=paid+0.01>=total?"paid":"partially_paid";
+     updates["documents/"+link.id+"/lastJournalAllocationId"]=docId;
+    }
     if(doc.inventoryMovementChange){
      const change=doc.inventoryMovementChange,warehouseCode=id(change.warehouseCode),itemCode=id(change.itemCode),movementId=id(change.movementId);
      const [allMovements,balances,allJournals]=await Promise.all([adminRead("inventory/movements"),adminRead("inventory/balances"),adminRead("journals")]);
