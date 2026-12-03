@@ -3404,7 +3404,10 @@ test("treasury cash and manual bank journals link legacy unpaid invoices by cust
   write("journals/"+customerJournalId,customerLegacyInvoice);
   write("periods/2026-11/entries/"+customerJournalId,customerLegacyInvoice);
   const legacyCashLink="LEGACY-JOURNAL-"+customerJournalId;
-  const receipt=await invoke("POST","",{action:"submitCash",movementType:"customer_receipt",date:"2026-12-03",amount:250,currency:"EGP",partyId:customerId,partyName:"Legacy Link Customer",cashAccountCode:"1110",linkedInvoiceId:legacyCashLink,description:"Receipt against archived invoice"});
+  const receipt=await invoke("POST","",{action:"submitCash",movementType:"customer_receipt",date:"2026-12-03",amount:250,currency:"EGP",partyId:customerId,partyName:"Legacy Link Customer",cashAccountCode:"1110",linkedInvoiceId:legacyCashLink,description:"Receipt against archived invoice",journalLines:[
+   {accountCode:"1110",debit:250,credit:0,description:"Receipt against archived invoice"},
+   {accountCode:"1210",debit:0,credit:250,description:"Legacy invoice allocation",partyType:"customer",partyId:customerId}
+  ]});
   assert.equal(receipt.status,"pending_review");
   assert.equal(read("documents/"+receipt.id).linkedInvoiceSourceType,"legacyJournal");
   assert.equal(read("documents/"+receipt.id).linkedInvoiceNumber,"OLD-AR-077");
