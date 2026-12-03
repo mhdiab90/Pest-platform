@@ -3448,6 +3448,21 @@ test("treasury cash and manual bank journals link legacy unpaid invoices by cust
    /أكبر من المتبقي/
   );
 
+  const dailyInvoiceId="MANUAL-DAILY-AR-20261203";
+  const dailyInvoice={id:dailyInvoiceId,number:"DAILY-AR-011",type:"journal",sourceType:"manual",date:"2026-11-17",status:"posted",reference:"DAILY-AR-011",lines:[
+   {accountCode:"1210",debit:180,credit:0,partyType:"customer",partyId:customerId,sourceInvoiceNumber:"DAILY-AR-011"},
+   {accountCode:"4100",debit:0,credit:180,description:"Manual daily journal customer invoice"}
+  ]};
+  write("journals/"+dailyInvoiceId,dailyInvoice);
+  write("periods/2026-11/entries/"+dailyInvoiceId,dailyInvoice);
+  const dailyReceipt=await invoke("POST","",{action:"submitCash",movementType:"customer_receipt",date:"2026-12-03",amount:100,currency:"EGP",partyId:customerId,partyName:"Legacy Link Customer",cashAccountCode:"1110",linkedInvoiceId:"LEGACY-JOURNAL-"+dailyInvoiceId,description:"Receipt against daily journal invoice"});
+  const dailyReceiptPosted=await invoke("POST","",{action:"review",id:dailyReceipt.id,decision:"approve",reason:"approve synthetic daily journal invoice receipt"});
+  assert.equal(dailyReceiptPosted.status,"posted");
+  const dailyAllocation=read("journals/"+dailyReceiptPosted.journalId).lines.find(line=>line.accountCode==="1210");
+  assert.equal(dailyAllocation.credit,100);
+  assert.equal(dailyAllocation.linkedInvoiceId,"LEGACY-JOURNAL-"+dailyInvoiceId);
+  assert.equal(dailyAllocation.linkedInvoiceNumber,"DAILY-AR-011");
+
   const vendorId="LEGACY-LINK-VENDOR-20261203",vendorJournalId="LEGACY-AP-JOURNAL-20261203";
   write("parties/"+vendorId,{code:vendorId,name:"Legacy Link Vendor",partyType:"vendor",active:true});
   write("vendors/"+vendorId,{code:vendorId,name:"Legacy Link Vendor",status:"active"});
