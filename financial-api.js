@@ -3923,16 +3923,22 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
    v.errors.push(...await securityDepositPartyRegistryErrors(doc.lines,chart,adminRead));
    const linkedInvoiceDocumentUpdates=[];
    if(doc.sourceType!=="journalRevision"){
+    const invoiceAllocationGroups=new Map();
     for(const line of Array.isArray(doc.lines)?doc.lines:[]){
      if(!line||!line.linkedInvoiceId)continue;
      const accountCode=String(line.accountCode||""),partyType=String(line.partyType||""),partyId=String(line.partyId||"");
      const customerSettlement=accountCode==="1210"&&partyType==="customer"&&Number(line.credit||0)>0&&Number(line.debit||0)===0;
      const supplierSettlement=accountCode==="281"&&partyType==="vendor"&&Number(line.debit||0)>0&&Number(line.credit||0)===0;
      if(!customerSettlement&&!supplierSettlement)throw new Error("ربط الفاتورة مسموح فقط على سطر حساب العميل 1210 دائنًا أو المورد 281 مدينًا مع الطرف التحليلي المطابق.");
-     const allocation=customerSettlement?Number(line.credit||0):Number(line.debit||0),linked=await resolveOpenInvoiceLink(line.linkedInvoiceId,partyType,partyId);
-     if(linked.outstanding<=0.009||allocation>linked.outstanding+0.01)throw new Error("قيمة القيد تتجاوز المتبقي على الفاتورة "+linked.number+"؛ المتبقي "+linked.outstanding.toFixed(2));
-     line.linkedInvoiceNumber=linked.number;line.linkedInvoiceSourceType=linked.sourceType;
-     if(linked.documentId)linkedInvoiceDocumentUpdates.push({id:linked.documentId,amount:allocation});
+     const key=String(line.linkedInvoiceId)+"|"+partyType+"|"+partyId,group=invoiceAllocationGroups.get(key)||{id:String(line.linkedInvoiceId),partyType,partyId,amount:0,lines:[]};
+     group.amount=rnd(group.amount+(customerSettlement?Number(line.credit||0):Number(line.debit||0)));
+     group.lines.push(line);invoiceAllocationGroups.set(key,group);
+    }
+    for(const group of invoiceAllocationGroups.values()){
+     const linked=await resolveOpenInvoiceLink(group.id,group.partyType,group.partyId);
+     if(linked.outstanding<=0.009||group.amount>linked.outstanding+0.01)throw new Error("إجمالي القيد يتجاوز المتبقي على الفاتورة "+linked.number+"؛ المتبقي "+linked.outstanding.toFixed(2));
+     group.lines.forEach(line=>{line.linkedInvoiceNumber=linked.number;line.linkedInvoiceSourceType=linked.sourceType;});
+     if(linked.documentId)linkedInvoiceDocumentUpdates.push({id:linked.documentId,amount:group.amount});
     }
    }
    if(v.errors.length)throw new Error(v.errors.join("؛ "));
