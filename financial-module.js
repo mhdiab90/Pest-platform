@@ -1693,6 +1693,38 @@ const posting=accounts.filter(a=>!a.isGroup&&a.active!==false);
  const tax=primaryVat+otherTaxTotal,total=net+tax;
  const flattenJournals=list=>list.flatMap(j=>(j.lines||[]).map((l,index)=>Object.assign({},l,{date:j.date,journalId:j.id,journalNumber:j.number||j.journalNumber||j.id,lineNo:index+1,sourceType:j.sourceType||'manual',sourceId:j.sourceId||'',transferTreatment:j.transferTreatment||'',journalDescription:j.description||'',description:l.description||j.description||'',reference:j.reference||''})));
  const flat=flattenJournals(periodJournals),balanceFlat=flattenJournals(balanceJournals);
+ const postedJournalMapForInvoices=new Map();
+ [...journalRecords,...balanceJournals,...periodJournals].forEach(record=>{if(record&&record.id&&record.status==="posted")postedJournalMapForInvoices.set(String(record.id),record);});
+ const partyInvoiceOptions=(partyType,partyId)=>{
+  const normalizedPartyId=String(partyId||""),controlCode=partyType==="customer"?"1210":partyType==="vendor"?"281":"";
+  if(!normalizedPartyId||!controlCode)return [];
+  const expectedType=partyType==="customer"?"sales":"purchase";
+  const invoiceDocs=documents.filter(doc=>doc&&doc.type==="invoice"&&doc.status==="posted"&&doc.invoiceType===expectedType&&String(doc.partyId||"")===normalizedPartyId).map(doc=>{
+   const total=n(doc.total||doc.totals&&doc.totals.total||0),paid=n(doc.paidAmount||0);
+   return Object.assign({},doc,{_remaining:Math.max(0,total-paid),_sourceType:"invoiceDocument"});
+  }).filter(doc=>doc._remaining>0.009);
+  const invoiceSourceIds=new Set(invoiceDocs.map(doc=>String(doc.id||"")));
+  const legacyInvoices=[];
+  postedJournalMapForInvoices.forEach(journal=>{
+   if(!journal||journal.reversedByJournalId||journal.revisedByJournalId||journal.sourceType==="journalRevision")return;
+   if(journal.sourceType==="invoice"&&invoiceSourceIds.has(String(journal.sourceId||"")))return;
+   const lines=Array.isArray(journal.lines)?journal.lines:[];
+   const controlLines=lines.filter(line=>String(line.accountCode||"")===controlCode&&String(line.partyId||"")===normalizedPartyId&&(!line.partyType||String(line.partyType)===partyType)&&!line.linkedInvoiceId);
+   const total=controlLines.reduce((sum,line)=>sum+(partyType==="customer"?n(line.debit)-n(line.credit):n(line.credit)-n(line.debit)),0);
+   if(total<=0.009)return;
+   const legacyId="LEGACY-JOURNAL-"+String(journal.id);
+   const applied=Array.from(postedJournalMapForInvoices.values()).reduce((sum,entry)=>sum+(Array.isArray(entry.lines)?entry.lines:[]).reduce((part,line)=>{
+    if(String(line.linkedInvoiceId||"")!==legacyId||String(line.accountCode||"")!==controlCode||String(line.partyId||"")!==normalizedPartyId)return part;
+    return part+(partyType==="customer"?n(line.credit)-n(line.debit):n(line.debit)-n(line.credit));
+   },0),0);
+   const representative=controlLines.find(line=>line.sourceInvoiceNumber||line.invoiceNumber||line.documentNumber)||controlLines[0]||{};
+   const number=representative.sourceInvoiceNumber||representative.invoiceNumber||representative.documentNumber||journal.invoiceNumber||journal.documentNumber||journal.sourceJournalNumber||journal.reference||journal.number||journal.id;
+   const remaining=Math.max(0,total-applied);
+   if(remaining>0.009)legacyInvoices.push({id:legacyId,number:String(number),date:journal.date||"",total,paidAmount:Math.max(0,applied),_remaining:remaining,_sourceType:"legacyJournal",sourceJournalId:String(journal.id)});
+  });
+  return invoiceDocs.concat(legacyInvoices).sort((a,b)=>String(a.date||"").localeCompare(String(b.date||"")));
+ };
+
  const balances=flat.reduce((o,l)=>{const a=o[l.accountCode]||(o[l.accountCode]={debit:0,credit:0});a.debit+=n(l.debit);a.credit+=n(l.credit);return o;},{});
  const balanceBalances=balanceFlat.reduce((o,l)=>{const a=o[l.accountCode]||(o[l.accountCode]={debit:0,credit:0});a.debit+=n(l.debit);a.credit+=n(l.credit);return o;},{});
  const trial=accounts.map(a=>({account:a,amount:balances[a.code]||{debit:0,credit:0}})).filter(x=>x.amount.debit||x.amount.credit);
