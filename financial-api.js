@@ -4032,7 +4032,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     const ledger=await readAnalyticPartyLedger("vendor",doc.partyId);
     const payable=Object.values(ledger).reduce((sum,periodRows)=>sum+Object.values(periodRows||{}).reduce((part,row)=>part+(row.accountCode==="281"?Number(row.credit||0)-Number(row.debit||0):0),0),0);
     const settled=rnd(Math.min(amount,Math.max(0,doc.linkedInvoiceId?linkedInvoiceRemaining:payable))),advance=rnd(amount-settled);
-    doc.linkedInvoiceAppliedAmount=linkedInvoice?settled:0;
+    doc.linkedInvoiceAppliedAmount=doc.linkedInvoiceId?settled:0;
     lines=[];
     if(settled)lines.push({accountCode:"281",debit:settled,credit:0,description:"سداد مديونية المورد — "+doc.description,partyType:"vendor",partyId:doc.partyId,...(doc.linkedInvoiceId?{linkedInvoiceId:doc.linkedInvoiceId,linkedInvoiceNumber:doc.linkedInvoiceNumber,linkedInvoiceSourceType:doc.linkedInvoiceSourceType||""}:{})});
     if(advance)lines.push({accountCode:"1240",debit:advance,credit:0,description:"دفعة مقدمة للمورد — "+doc.description,partyType:"vendor",partyId:doc.partyId});
@@ -4112,9 +4112,14 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     if(editedCheck.errors.length)throw new Error("القيد المعدل غير صالح: "+editedCheck.errors.join("؛ "));
     const incoming=["customer_receipt","supplier_refund","other_receipt","vat_refund","bank_to_cash","employee_custody_return","employee_advance_recovery"].includes(movement)||(movement==="other"&&doc.cashDirection==="in"),cashDelta=editedLines.filter(line=>String(line.accountCode)===cash).reduce((sum,line)=>sum+Number(line.debit||0)-Number(line.credit||0),0);
     if(Math.abs(cashDelta-(incoming?amount:-amount))>0.01)throw new Error("القيد المعدل لا يطابق مبلغ السند واتجاه الخزينة.");
-    if(linkedInvoice){
-     const controlCode=movement==="customer_receipt"?"1210":"281",controlAmount=editedLines.filter(line=>String(line.accountCode)===controlCode).reduce((sum,line)=>sum+(controlCode==="1210"?Number(line.credit||0):Number(line.debit||0)),0);
-     if(Math.abs(controlAmount-num(doc.linkedInvoiceAppliedAmount||0))>0.01)throw new Error("قيمة تسوية الفاتورة في القيد المعدل يجب أن تساوي المبلغ الذي سيتم إضافته إلى المدفوعات.");
+    if(doc.linkedInvoiceId){
+     const partyType=movement==="customer_receipt"?"customer":"vendor",controlCode=movement==="customer_receipt"?"1210":"281";
+     const linkedInfo=await resolveOpenInvoiceLink(doc.linkedInvoiceId,partyType,doc.partyId);
+     const controlLines=editedLines.filter(line=>String(line.accountCode)===controlCode);
+     const controlAmount=controlLines.reduce((sum,line)=>sum+(controlCode==="1210"?Number(line.credit||0):Number(line.debit||0)),0);
+     if(Math.abs(controlAmount-num(doc.linkedInvoiceAppliedAmount||0))>0.01||controlAmount>linkedInfo.outstanding+0.01)throw new Error("قيمة تسوية الفاتورة في القيد المعدل لا تطابق المتبقي المفتوح أو المبلغ المحدد للسند.");
+     if(controlLines.some(line=>String(line.partyType||"")!==partyType||String(line.partyId||"")!==String(doc.partyId||"")))throw new Error("يجب الحفاظ على الطرف التحليلي المحدد للفاتورة في سطر حساب العميل أو المورد.");
+     controlLines.forEach(line=>{line.linkedInvoiceId=doc.linkedInvoiceId;line.linkedInvoiceNumber=doc.linkedInvoiceNumber||linkedInfo.number;line.linkedInvoiceSourceType=doc.linkedInvoiceSourceType||linkedInfo.sourceType;});
     }
     if(movement==="employee_advance_expense"){
      const employeeExpenseAmount=editedLines.filter(line=>String(line.accountCode)===String(doc.employeeExpenseAccountCode||doc.offsetAccountCode||"")&&String(line.partyType||"")==="employeeAdvance"&&String(line.partyId||"")===String(doc.employeeUid||"")).reduce((sum,line)=>sum+Number(line.debit||0)-Number(line.credit||0),0);
