@@ -1379,6 +1379,20 @@ test("cashier statement loads from the cash-permission API, shows loading errors
 });
 
 
+test("treasury party picker can switch parties with mouse or keyboard and global finance dropdowns support arrow navigation", () => {
+  assert.match(source, /onMouseDown:e=>e\.preventDefault\(\)/);
+  assert.match(source, /partyPickerActiveIndex/);
+  assert.match(source, /e\.key==='ArrowDown'\|\|e\.key==='ArrowUp'/);
+  assert.match(source, /chooseParty\(matches\[activeIndex\]\)/);
+  assert.match(source, /إزالة الطرف/);
+  assert.match(source, /journalPickerActiveIndex/);
+  assert.match(source, /choose\(matches\[Math\.max\(0,Math\.min\(matches\.length-1,journalPickerActiveIndex\[searchKey\]\|\|0\)\)\]\)/);
+  assert.match(source, /employee_advance:"صرف سلفة لموظف"/);
+  assert.match(source, /const isAdvance=movement==="employee_advance"/);
+  assert.match(source, /const employeeAnalyticType=isCustody\?"employeeCustody":"employeeAdvance"/);
+  assert.match(source, /employeeUid\);/);
+});
+
 test("treasury party picker can clear a selected customer or supplier and the invoice list includes legacy journal entries", () => {
   assert.match(source, /allowClear=false/);
   assert.match(source, /إزالة الطرف/);
