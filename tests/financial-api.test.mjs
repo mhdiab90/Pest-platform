@@ -727,7 +727,27 @@ test("cash statement endpoint returns posted account journals and pending vouche
   assert.equal(postedRow.credit,0);
   assert.equal(postedRow.doc.id,pending.id);
 
-  await assert.rejects(
+   const legacyParty="CASH-STATEMENT-LEGACY-CUSTOMER";
+   write("parties/"+legacyParty,{code:legacyParty,name:"Statement Legacy Customer",partyType:"customer",active:true});
+   write("clients/"+legacyParty,{code:legacyParty,name:"Statement Legacy Customer",status:"active"});
+   const periodOnlyId="PERIOD-ONLY-CASH-STATEMENT-3078";
+   write("periods/2026-12/entries/"+periodOnlyId,{
+    id:periodOnlyId,number:"OLD-CASH-3078",type:"journal",sourceType:"legacyImport",date:"2026-12-02",
+    description:"Archived cash journal without a ledger row",status:"posted",
+    lines:[
+     {accountCode:"1110",debit:3078,credit:0,description:"Treasury opening / receipt"},
+     {accountCode:"1210",debit:0,credit:3078,partyType:"customer",partyId:legacyParty,description:"Customer receivable"}
+    ]
+   });
+   const historicalStatement=await invoke("GET","?resource=cashStatement&accountCode=1110");
+   const historicalRow=historicalStatement.items.find(row=>row.journalId===periodOnlyId);
+   assert.ok(historicalRow,"posted period journal appears even when its ledger index and cash document are absent");
+   assert.equal(historicalRow.debit,3078);
+   assert.equal(historicalRow.credit,0);
+   assert.equal(historicalRow.doc.analyticPartyName,"Statement Legacy Customer");
+   assert.equal(historicalRow.doc.analyticPartyType,"customer");
+
+   await assert.rejects(
     invoke("GET","?resource=cashStatement&accountCode=6100",undefined,{hasPermission:()=>false,requirePermission:()=>{throw new Error("Permission denied");}}),
     /Permission denied/
   );
@@ -3368,6 +3388,75 @@ test("treasury vouchers use unique document numbers, support reviewer journal ed
   assert.equal(settledInvoice.paidAmount,invoiceTotal,"the linked invoice is updated only after the cash voucher is approved");
   assert.equal(settledInvoice.paymentStatus,"paid");
   assert.equal(read("documents/"+receipt.id).linkedInvoiceAppliedAmount,invoiceTotal);
+});
+
+
+test("treasury cash and manual bank journals link legacy unpaid invoices by customer or supplier and reduce remaining once posted", async () => {
+  await invoke("GET","?resource=bootstrap");
+  const customerId="LEGACY-LINK-CUSTOMER-20261203";
+  const customerJournalId="LEGACY-AR-JOURNAL-20261203";
+  write("parties/"+customerId,{code:customerId,name:"Legacy Link Customer",partyType:"customer",active:true});
+  write("clients/"+customerId,{code:customerId,name:"Legacy Link Customer",status:"active"});
+  const customerLegacyInvoice={id:customerJournalId,number:"OLD-AR-077",type:"journal",sourceType:"legacyImport",date:"2026-11-15",status:"posted",reference:"OLD-AR-077",lines:[
+   {accountCode:"1210",debit:700,credit:0,partyType:"customer",partyId:customerId,sourceInvoiceNumber:"OLD-AR-077"},
+   {accountCode:"4100",debit:0,credit:700,description:"Old sales invoice"}
+  ]};
+  write("journals/"+customerJournalId,customerLegacyInvoice);
+  write("periods/2026-11/entries/"+customerJournalId,customerLegacyInvoice);
+  const legacyCashLink="LEGACY-JOURNAL-"+customerJournalId;
+  const receipt=await invoke("POST","",{action:"submitCash",movementType:"customer_receipt",date:"2026-12-03",amount:250,currency:"EGP",partyId:customerId,partyName:"Legacy Link Customer",cashAccountCode:"1110",linkedInvoiceId:legacyCashLink,description:"Receipt against archived invoice"});
+  assert.equal(receipt.status,"pending_review");
+  assert.equal(read("documents/"+receipt.id).linkedInvoiceSourceType,"legacyJournal");
+  assert.equal(read("documents/"+receipt.id).linkedInvoiceNumber,"OLD-AR-077");
+  assert.equal(read("documents/"+receipt.id).linkedInvoiceAppliedAmount,undefined,"a pending voucher does not settle the legacy invoice");
+  const receiptPosted=await invoke("POST","",{action:"review",id:receipt.id,decision:"approve",reason:"approve synthetic legacy invoice receipt"});
+  assert.equal(receiptPosted.status,"posted");
+  const cashJournal=read("journals/"+receiptPosted.journalId);
+  const cashAllocation=cashJournal.lines.find(line=>line.accountCode==="1210");
+  assert.equal(cashAllocation.credit,250);
+  assert.equal(cashAllocation.linkedInvoiceId,legacyCashLink);
+  assert.equal(cashAllocation.linkedInvoiceNumber,"OLD-AR-077");
+  assert.equal(read("documents/"+receipt.id).linkedInvoiceAppliedAmount,250);
+
+  const bankJournal=await invoke("POST","",{action:"submitJournal",date:"2026-12-03",description:"Manual bank collection against archived invoice",reference:"BANK-OLD-077",currency:"EGP",lines:[
+   {accountCode:"1120",description:"Bank receipt",debit:100,credit:0},
+   {accountCode:"1210",description:"Settle legacy invoice",debit:0,credit:100,partyType:"customer",partyId:customerId,linkedInvoiceId:legacyCashLink}
+  ]});
+  assert.equal(bankJournal.status,"pending_review");
+  const bankPosted=await invoke("POST","",{action:"review",id:bankJournal.id,decision:"approve",reason:"approve synthetic linked bank journal"});
+  assert.equal(bankPosted.status,"posted");
+  const postedBankJournal=read("journals/"+bankPosted.journalId);
+  const bankAllocation=postedBankJournal.lines.find(line=>line.accountCode==="1210");
+  assert.equal(bankAllocation.linkedInvoiceId,legacyCashLink);
+  assert.equal(bankAllocation.linkedInvoiceNumber,"OLD-AR-077");
+  assert.equal(read("ledger/1210/2026-12/"+bankPosted.journalId+"_2").linkedInvoiceId,legacyCashLink);
+
+  await assert.rejects(
+   invoke("POST","",{action:"submitCash",movementType:"customer_receipt",date:"2026-12-03",amount:351,currency:"EGP",partyId:customerId,partyName:"Legacy Link Customer",cashAccountCode:"1110",linkedInvoiceId:legacyCashLink,description:"Exceeds remaining legacy invoice balance"}),
+   /أكبر من المتبقي/
+  );
+
+  const vendorId="LEGACY-LINK-VENDOR-20261203",vendorJournalId="LEGACY-AP-JOURNAL-20261203";
+  write("parties/"+vendorId,{code:vendorId,name:"Legacy Link Vendor",partyType:"vendor",active:true});
+  write("vendors/"+vendorId,{code:vendorId,name:"Legacy Link Vendor",status:"active"});
+  const vendorLegacyInvoice={id:vendorJournalId,number:"OLD-AP-099",type:"journal",sourceType:"legacyImport",date:"2026-11-16",status:"posted",reference:"OLD-AP-099",lines:[
+   {accountCode:"281",debit:0,credit:800,partyType:"vendor",partyId:vendorId,sourceInvoiceNumber:"OLD-AP-099"},
+   {accountCode:"6100",debit:800,credit:0,description:"Old supplier expense"}
+  ]};
+  write("journals/"+vendorJournalId,vendorLegacyInvoice);
+  write("periods/2026-11/entries/"+vendorJournalId,vendorLegacyInvoice);
+  const legacyVendorLink="LEGACY-JOURNAL-"+vendorJournalId;
+  const payment=await invoke("POST","",{action:"submitCash",movementType:"supplier_payment",date:"2026-12-03",amount:300,currency:"EGP",partyId:vendorId,partyName:"Legacy Link Vendor",cashAccountCode:"1110",linkedInvoiceId:legacyVendorLink,description:"Payment against archived supplier invoice"});
+  const paymentPosted=await invoke("POST","",{action:"review",id:payment.id,decision:"approve",reason:"approve synthetic supplier settlement"});
+  assert.equal(paymentPosted.status,"posted");
+  const supplierJournal=read("journals/"+paymentPosted.journalId);
+  const supplierAllocation=supplierJournal.lines.find(line=>line.accountCode==="281");
+  assert.equal(supplierAllocation.debit,300);
+  assert.equal(supplierAllocation.linkedInvoiceId,legacyVendorLink);
+  await assert.rejects(
+   invoke("POST","",{action:"submitCash",movementType:"supplier_payment",date:"2026-12-03",amount:501,currency:"EGP",partyId:vendorId,partyName:"Legacy Link Vendor",cashAccountCode:"1110",linkedInvoiceId:legacyVendorLink,description:"Exceeds remaining supplier invoice"}),
+   /أكبر من المتبقي/
+  );
 });
 
 
