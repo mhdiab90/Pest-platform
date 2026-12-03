@@ -990,8 +990,15 @@ export async function handleFinancialRequest(ctx){
    requireFinanceArea("cash","view");
    const accountCode=id(url.searchParams.get("accountCode")||"1110"),chart=(await adminRead("chartOfAccounts"))||{},account=chart[accountCode];
    if(!account||account.active===false||account.isGroup||account.type!=="asset"||!(account.isCash===true||accountCode==="1110"||/خزين|نقدية|cash/i.test(String(account.name||""))))throw new Error("اختر حساب خزينة نشطًا لعرض كشف حركاته.");
-   const [accountLedger,journals,documents]=await Promise.all([adminRead("ledger/"+accountCode),adminRead("journals"),adminRead("documents")]);
-   const journalMap=journals||{},documentMap=documents||{},itemsByJournal=new Map();
+   const [accountLedger,journals,documents,periods,partyDirectory,clientDirectory,vendorDirectory]=await Promise.all([
+    adminRead("ledger/"+accountCode),adminRead("journals"),adminRead("documents"),adminRead("periods"),
+    adminRead("parties"),adminReadRoot?adminReadRoot("clients"):null,adminReadRoot?adminReadRoot("vendors"):null
+   ]);
+   const journalMap=journals||{},documentMap=documents||{},itemsByJournal=new Map(),postedJournalMap=new Map();
+   Object.entries(journalMap).forEach(([key,journal])=>{if(journal&&journal.status==="posted"){const journalId=String(journal.id||key);postedJournalMap.set(journalId,{...journal,id:journalId});}});
+   Object.entries(periods||{}).forEach(([periodKey,periodRecord])=>Object.entries(periodRecord&&periodRecord.entries||{}).forEach(([key,journal])=>{
+    if(!journal||journal.status!=="posted")return;const journalId=String(journal.id||key);if(!postedJournalMap.has(journalId))postedJournalMap.set(journalId,{...journal,id:journalId});
+   }));
    Object.entries(accountLedger||{}).forEach(([monthKey,periodRows])=>Object.entries(periodRows||{}).forEach(([lineKey,line])=>{
     if(!line||!line.journalId)return;
     const journalId=String(line.journalId),journal=journalMap[journalId]||null;
@@ -1005,6 +1012,28 @@ export async function handleFinancialRequest(ctx){
     current.direction=current.debit>=current.credit?"in":"out";
     itemsByJournal.set(journalId,current);
    }));
+   const partyLabel=(type,partyId,line)=>{
+    if(line&&(line.partyName||line.analyticPartyName))return String(line.partyName||line.analyticPartyName);
+    const directory=(partyDirectory||{})[partyId]||(type==="customer"?(clientDirectory||{})[partyId]:(vendorDirectory||{})[partyId])||{};
+    return String(directory.name||directory.customerName||directory.supplierName||directory.vendorName||directory.companyName||partyId||"");
+   };
+   postedJournalMap.forEach((journal,journalId)=>{
+    const lines=Array.isArray(journal.lines)?journal.lines:[],cashLines=lines.filter(line=>String(line.accountCode||"")===accountCode);
+    if(!cashLines.length)return;
+    const sourceId=String(journal.sourceId||""),sourceDoc=sourceId&&documentMap[sourceId]||documentMap[journalId]||null;
+    const analyticLines=lines.filter(line=>String(line.accountCode||"")!==accountCode&&line.partyId&&line.partyType);
+    const analyticByKey=new Map();
+    analyticLines.forEach(line=>{const key=String(line.partyType)+"|"+String(line.partyId);if(!analyticByKey.has(key))analyticByKey.set(key,{type:String(line.partyType),id:String(line.partyId),name:partyLabel(String(line.partyType),String(line.partyId),line)});});
+    const analyticParties=Array.from(analyticByKey.values());
+    const analyticPartyName=analyticParties.map(item=>item.name).filter(Boolean).join("، ");
+    const analyticPartyType=analyticParties.map(item=>item.type).filter(Boolean).join("، ");
+    const analyticPartyId=analyticParties.map(item=>item.id).filter(Boolean).join("، ");
+    const doc=sourceDoc?{...sourceDoc,analyticPartyName:sourceDoc.analyticPartyName||analyticPartyName,analyticPartyType:sourceDoc.analyticPartyType||analyticPartyType,analyticPartyId:sourceDoc.analyticPartyId||analyticPartyId}:{id:journalId,type:"journal",date:journal.date||"",documentNumber:journal.number||journal.journalNumber||journalId,reference:journal.reference||"",description:journal.description||"قيد يومية",movementType:"journal",status:"posted",partyName:"",employeeName:"",linkedInvoiceNumber:"",analyticPartyName,analyticPartyType,analyticPartyId};
+    const debit=rnd(cashLines.reduce((sum,line)=>sum+Number(line.debit||0),0)),credit=rnd(cashLines.reduce((sum,line)=>sum+Number(line.credit||0),0));
+    const existing=itemsByJournal.get(journalId);
+    if(existing){existing.doc=doc;existing.journal=journal;existing.debit=debit;existing.credit=credit;existing.pending=false;existing.direction=debit>=credit?"in":"out";}
+    else itemsByJournal.set(journalId,{doc,journalId,journal,debit,credit,pending:false,direction:debit>=credit?"in":"out"});
+   });
    const cashIncoming=["customer_receipt","supplier_refund","other_receipt","vat_refund","bank_to_cash","employee_custody_return","employee_advance_recovery"];
    const cashPendingStatuses=["pending_review","duplicate_review","needs_correction","draft","assigned"];
    Object.entries(documentMap).forEach(([documentId,doc])=>{
