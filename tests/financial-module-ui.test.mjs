@@ -1375,3 +1375,19 @@ test("cashier statement loads from the cash-permission API, shows loading errors
   assert.match(apiSource, /if\(res==="cashStatement"\)/);
   assert.match(apiSource, /requireFinanceArea\("cash","view"\)/);
 });
+
+
+test("treasury party picker can clear a selected customer or supplier and the invoice list includes legacy journal entries", () => {
+  assert.match(source, /allowClear=false/);
+  assert.match(source, /إزالة الطرف/);
+  assert.match(source, /onChange\(null\);setQuery\(''\)/);
+  assert.match(source, /linkedInvoiceSourceType:""/);
+  assert.match(source, /const linkedInvoices=isCustomer\|\|isSupplier\?partyInvoiceOptions/);
+  assert.match(source, /LEGACY-JOURNAL-/);
+  assert.match(source, /الفاتورة غير المسددة/);
+  assert.match(source, /updateJ\(index,'linkedInvoiceId',v\)/);
+  assert.match(source, /الطرف التحليلي: /);
+  assert.match(apiSource, /resolveOpenInvoiceLink/);
+  assert.match(apiSource, /linkedInvoiceId:l.linkedInvoiceId/);
+});
+
