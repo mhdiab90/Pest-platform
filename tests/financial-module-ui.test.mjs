@@ -1352,10 +1352,21 @@ test("treasury account statement includes account journal movements and exposes 
 test("employee treasury movements require an active linked user and expose other and expense advances", () => {
   assert.match(source, /movementLabels=\{[^}]*other:"أخرى"/);
   assert.match(source, /employee_advance_expense:"سلفة كمصروف لموظف"/);
-  assert.match(source, /employeeAnalyticOptions=analyticPartyOptions/);
-  assert.match(source, /activeEmployees\.some\(user=>String\(user\.uid\)===String\(option\.value\)\)/);
+  assert.match(source, /employeeAnalyticOptions=activeEmployees\.map\(user=>\(\{value:String\(user\.uid\),label:/);
+  assert.match(source, /employeeAnalyticName=uid=>\{const user=activeEmployees\.find\(item=>String\(item\.uid\)===String\(uid\)\)/);
   assert.match(source, /يجب ربط كود الموظف بمستخدم داخلي نشط/);
   assert.match(apiSource, /employee_advance_expense/);
+});
+
+
+test("treasury custody and advance choices are visible in the first dropdown results and show the employee analytic name", () => {
+  const cashStart = source.indexOf("const renderCash=()=>{");
+  const cashEnd = source.indexOf("const renderBank=()=>{", cashStart);
+  const cashScreen = source.slice(cashStart, cashEnd);
+  assert.match(cashScreen, /employee_custody:"العهد — تسليم عهدة لموظف",employee_advance:"السلف — صرف سلفة لموظف",employee_custody_return:/);
+  assert.match(cashScreen, /searchablePicker\("الطرف التحليلي — اسم الموظف \/ المستلم",cash\.employeeUid/);
+  assert.match(cashScreen, /employeeAnalyticOptions=activeEmployees\.map\(user=>/);
+  assert.match(cashScreen, /employeeAnalyticName\(line\.partyId\)/);
 });
 
 test("personal custody workspace displays approved recoverable and expensed employee advances separately", () => {
@@ -1387,7 +1398,7 @@ test("treasury party picker can switch parties with mouse or keyboard and global
   assert.match(source, /إزالة الطرف/);
   assert.match(source, /journalPickerActiveIndex/);
   assert.match(source, /choose\(matches\[Math\.max\(0,Math\.min\(matches\.length-1,journalPickerActiveIndex\[searchKey\]\|\|0\)\)\]\)/);
-  assert.match(source, /employee_advance:"صرف سلفة لموظف"/);
+  assert.match(source, /employee_advance:"السلف — صرف سلفة لموظف"/);
   assert.match(source, /const isAdvance=movement==="employee_advance"/);
   assert.match(source, /const employeeAnalyticType=isCustody\?"employeeCustody":"employeeAdvance"/);
   assert.match(source, /employeeUid\);/);
