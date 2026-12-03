@@ -3431,6 +3431,15 @@ test("treasury cash and manual bank journals link legacy unpaid invoices by cust
   assert.equal(bankAllocation.linkedInvoiceNumber,"OLD-AR-077");
   assert.equal(read("ledger/1210/2026-12/"+bankPosted.journalId+"_2").linkedInvoiceId,legacyCashLink);
 
+  const overallocatedJournal=await invoke("POST","",{action:"submitJournal",date:"2026-12-03",description:"Multiple lines allocated to one old invoice",currency:"EGP",lines:[
+   {accountCode:"1120",debit:351,credit:0},
+   {accountCode:"1210",debit:0,credit:200,partyType:"customer",partyId:customerId,linkedInvoiceId:legacyCashLink},
+   {accountCode:"1210",debit:0,credit:151,partyType:"customer",partyId:customerId,linkedInvoiceId:legacyCashLink}
+  ]});
+  assert.equal(overallocatedJournal.status,"pending_review");
+  await assert.rejects(invoke("POST","",{action:"review",id:overallocatedJournal.id,decision:"approve",reason:"combined amount exceeds remaining invoice balance"}),/إجمالي القيد يتجاوز المتبقي/);
+  assert.equal(read("documents/"+overallocatedJournal.id).status,"pending_review","rejected approval attempt must not post any ledger effect");
+
   await assert.rejects(
    invoke("POST","",{action:"submitCash",movementType:"customer_receipt",date:"2026-12-03",amount:351,currency:"EGP",partyId:customerId,partyName:"Legacy Link Customer",cashAccountCode:"1110",linkedInvoiceId:legacyCashLink,description:"Exceeds remaining legacy invoice balance"}),
    /أكبر من المتبقي/
