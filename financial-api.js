@@ -672,6 +672,41 @@ export async function handleFinancialRequest(ctx){
   return result;
  };
 
+ const LEGACY_JOURNAL_INVOICE_PREFIX="LEGACY-JOURNAL-";
+ const readPostedJournalMap=async()=>{
+  const [rootJournals,periods]=await Promise.all([adminRead("journals"),adminRead("periods")]);
+  const map=new Map();
+  Object.entries(rootJournals||{}).forEach(([key,journal])=>{if(journal&&typeof journal==="object"&&journal.status==="posted"){const journalId=String(journal.id||key);map.set(journalId,{...journal,id:journalId});}});
+  Object.entries(periods||{}).forEach(([periodKey,periodRecord])=>Object.entries(periodRecord&&periodRecord.entries||{}).forEach(([key,journal])=>{
+   if(!journal||typeof journal!=="object"||journal.status!=="posted")return;const journalId=String(journal.id||key);if(!map.has(journalId))map.set(journalId,{...journal,id:journalId});
+  }));
+  return map;
+ };
+ const resolveOpenInvoiceLink=async(linkedInvoiceId,partyType,partyId)=>{
+  const linkId=id(linkedInvoiceId),normalizedPartyId=id(partyId),expectedInvoiceType=partyType==="customer"?"sales":partyType==="vendor"?"purchase":"";
+  if(!expectedInvoiceType)throw new Error("نوع الطرف غير صالح لربط الفاتورة.");
+  if(linkId.startsWith(LEGACY_JOURNAL_INVOICE_PREFIX)){
+   const sourceJournalId=id(linkId.slice(LEGACY_JOURNAL_INVOICE_PREFIX.length)),journals=await readPostedJournalMap(),source=journals.get(sourceJournalId);
+   if(!source||source.status!=="posted"||source.reversedByJournalId||source.revisedByJournalId)throw new Error("القيد الأصلي للفاتورة القديمة غير مرحّل أو تم عكسه/تعديله.");
+   const controlCode=partyType==="customer"?"1210":"281",sourceLines=(Array.isArray(source.lines)?source.lines:[]).filter(line=>String(line&&line.accountCode||"")===controlCode&&String(line&&line.partyId||"")===normalizedPartyId);
+   const invoiceTotal=rnd(sourceLines.reduce((sum,line)=>sum+(partyType==="customer"?Number(line.debit||0)-Number(line.credit||0):Number(line.credit||0)-Number(line.debit||0)),0));
+   if(invoiceTotal<=0.009)throw new Error("القيد المحدد لا يحتوي على رصيد فاتورة مفتوح للطرف والحساب التحليلي المختارين.");
+   let alreadyApplied=0;
+   journals.forEach(journal=>{if(String(journal.id||"")===sourceJournalId)return;(Array.isArray(journal.lines)?journal.lines:[]).forEach(line=>{
+    if(String(line.linkedInvoiceId||"")!==linkId||String(line.accountCode||"")!==controlCode||String(line.partyId||"")!==normalizedPartyId)return;
+    alreadyApplied+=partyType==="customer"?Number(line.credit||0)-Number(line.debit||0):Number(line.debit||0)-Number(line.credit||0);
+   });});
+   const invoiceLine=sourceLines.find(line=>line.sourceInvoiceNumber||line.invoiceNumber||line.documentNumber)||sourceLines[0]||{};
+   const sourceInvoiceNumber=String(invoiceLine.sourceInvoiceNumber||invoiceLine.invoiceNumber||invoiceLine.documentNumber||source.invoiceNumber||source.documentNumber||source.sourceJournalNumber||source.reference||source.number||sourceJournalId),outstanding=rnd(Math.max(0,invoiceTotal-alreadyApplied));
+   return {id:linkId,sourceType:"legacyJournal",sourceJournalId,partyType,partyId:normalizedPartyId,invoiceType:expectedInvoiceType,number:sourceInvoiceNumber,date:source.date||"",total:invoiceTotal,paidAmount:rnd(Math.min(invoiceTotal,alreadyApplied)),outstanding,sourceJournal:source};
+  }
+  const linked=await adminRead("documents/"+linkId);
+  if(!linked||linked.type!=="invoice"||linked.status!=="posted")throw new Error("اختر فاتورة معتمدة ومرحّلة غير ملغاة.");
+  if(linked.invoiceType!==expectedInvoiceType||String(linked.partyId||"")!==normalizedPartyId)throw new Error("الفاتورة المحددة لا تخص الطرف ونوع الحركة المختارين.");
+  const invoiceTotal=num(linked.total||linked.totals&&linked.totals.total||invoiceTotals(linked).total||0),paid=num(linked.paidAmount||0),outstanding=rnd(Math.max(0,invoiceTotal-paid));
+  return {id:linkId,sourceType:"invoiceDocument",documentId:linkId,partyType,partyId:normalizedPartyId,invoiceType:expectedInvoiceType,number:String(linked.number||linked.id),date:linked.date||"",total:invoiceTotal,paidAmount:paid,outstanding,document:linked};
+ };
+
  const financeAreaForMaster=kind=>({
   parties:"masters",financingParties:"masters",securityDepositParties:"masters",employeeAdvances:"masters",employeeCustodies:"masters",chartOfAccounts:"accounts",costCenters:"centers",
   items:"inventory",itemGroups:"inventory",warehouses:"inventory",
@@ -3471,15 +3506,11 @@ if(action==="submitCash"){
   }
   if(["customer_receipt","supplier_payment","supplier_refund","customer_refund"].includes(movementType)&&!doc.partyId)throw new Error("اختر العميل أو المورد.");
   if(["customer_receipt","supplier_payment"].includes(movementType)&&body.linkedInvoiceId){
-   const linked=await adminRead("documents/"+id(body.linkedInvoiceId));
-   if(!linked||linked.type!=="invoice"||linked.status!=="posted")throw new Error("اختر فاتورة معتمدة ومرحّلة وغير ملغاة.");
-   const expectedInvoiceType=movementType==="customer_receipt"?"sales":"purchase";
-   if(linked.invoiceType!==expectedInvoiceType||String(linked.partyId||"")!==String(doc.partyId||""))throw new Error("الفاتورة المحددة لا تخص الطرف ونوع الحركة المختارين.");
-   const invoiceTotal=num(linked.total||linked.totals&&linked.totals.total||invoiceTotals(linked).total||0),paid=num(linked.paidAmount||0),outstanding=rnd(Math.max(0,invoiceTotal-paid));
-   if(outstanding<=0.009)throw new Error("الفاتورة مسددة بالكامل.");
-   if(doc.amount>outstanding+0.01)throw new Error("المبلغ أكبر من المتبقي على الفاتورة. المتبقي: "+outstanding.toFixed(2));
-   doc.linkedInvoiceId=String(linked.id);doc.linkedInvoiceNumber=String(linked.number||linked.id);doc.linkedInvoiceOutstanding=outstanding;
-  }else{doc.linkedInvoiceId="";doc.linkedInvoiceNumber="";doc.linkedInvoiceOutstanding=0;}
+   const linked=await resolveOpenInvoiceLink(body.linkedInvoiceId,doc.partyType,doc.partyId);
+   if(linked.outstanding<=0.009)throw new Error("الفاتورة مسددة بالكامل.");
+   if(doc.amount>linked.outstanding+0.01)throw new Error("المبلغ أكبر من المتبقي على الفاتورة. المتبقي: "+linked.outstanding.toFixed(2));
+   doc.linkedInvoiceId=linked.id;doc.linkedInvoiceNumber=linked.number;doc.linkedInvoiceOutstanding=linked.outstanding;doc.linkedInvoiceSourceType=linked.sourceType;
+  }else{doc.linkedInvoiceId="";doc.linkedInvoiceNumber="";doc.linkedInvoiceOutstanding=0;doc.linkedInvoiceSourceType="";}
   if(Array.isArray(body.journalLines)&&body.journalLines.length){
    if(body.journalLines.length>100)throw new Error("عدد أسطر القيد المقترح يتجاوز الحد المسموح.");
    const centers=(await adminRead("costCenters"))||{};
@@ -4190,7 +4221,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
   if(j){if(!j.number)j.number=journalNumberFor(j.date,j.id);updates["documents/"+docId+"/journalNumber"]=j.number;if(String(j.id)===String(docId))updates["documents/"+docId+"/number"]=j.number;}
   updates["documents/"+docId+"/status"]="posted";updates["documents/"+docId+"/journalId"]=j.id;updates["documents/"+docId+"/approvedAt"]=now;updates["documents/"+docId+"/approvedBy"]=claims.sub;updates["documents/"+docId+"/postedAt"]=now;updates["reviewQueue/"+docId]=null;
   if(doc.type==="cash"&&doc.linkedInvoiceAppliedAmount!==undefined)updates["documents/"+docId+"/linkedInvoiceAppliedAmount"]=num(doc.linkedInvoiceAppliedAmount||0);
-  if(doc.type==="cash"&&doc.linkedInvoiceId&&Number(doc.linkedInvoiceAppliedAmount||0)>0){
+  if(doc.type==="cash"&&doc.linkedInvoiceId&&Number(doc.linkedInvoiceAppliedAmount||0)>0&&doc.linkedInvoiceSourceType!=="legacyJournal"){
    const invoiceToUpdate=await adminRead("documents/"+id(doc.linkedInvoiceId));
    if(!invoiceToUpdate||invoiceToUpdate.type!=="invoice"||invoiceToUpdate.status!=="posted")throw new Error("تعذر تحديث حالة الفاتورة بعد اعتماد حركة الخزينة.");
    const nextPaid=rnd(num(invoiceToUpdate.paidAmount||0)+num(doc.linkedInvoiceAppliedAmount));
