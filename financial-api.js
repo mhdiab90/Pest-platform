@@ -3970,14 +3970,15 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
   }
   else if(doc.type==="cash"){
    const amount=num(doc.amount),cash=txt(doc.cashAccountCode||"1110",32),movement=txt(doc.movementType||"",40),chart=(await adminRead("chartOfAccounts"))||{};
-   const linkedInvoice=doc.linkedInvoiceId?await adminRead("documents/"+id(doc.linkedInvoiceId)):null;
+   const linkedInvoice=doc.linkedInvoiceId&&doc.linkedInvoiceSourceType!=="legacyJournal"?await adminRead("documents/"+id(doc.linkedInvoiceId)):null;
    let linkedInvoiceRemaining=0;
    if(doc.linkedInvoiceId){
-    if(!linkedInvoice||linkedInvoice.type!=="invoice"||linkedInvoice.status!=="posted"||String(linkedInvoice.partyId||"")!==String(doc.partyId||""))throw new Error("الفاتورة المرتبطة بحركة الخزينة لم تعد معتمدة أو لا تخص الطرف المحدد.");
     const expectedType=movement==="customer_receipt"?"sales":movement==="supplier_payment"?"purchase":"";
-    if(!expectedType||linkedInvoice.invoiceType!==expectedType)throw new Error("نوع الفاتورة لا يتوافق مع حركة الخزينة.");
-    linkedInvoiceRemaining=rnd(Math.max(0,num(linkedInvoice.total||linkedInvoice.totals&&linkedInvoice.totals.total||invoiceTotals(linkedInvoice).total)-num(linkedInvoice.paidAmount||0)));
-    if(linkedInvoiceRemaining<=0.009)throw new Error("الفاتورة المرتبطة أصبحت مسددة بالكامل.");
+    if(!expectedType)throw new Error("نوع حركة الخزينة لا يسمح بربط فاتورة.");
+    const linkedInfo=await resolveOpenInvoiceLink(doc.linkedInvoiceId,movement==="customer_receipt"?"customer":"vendor",doc.partyId);
+    if(linkedInfo.invoiceType!==expectedType||linkedInfo.outstanding<=0.009)throw new Error("الفاتورة المرتبطة أصبحت مسددة أو لا تخص نوع الحركة والطرف المحددين.");
+    linkedInvoiceRemaining=linkedInfo.outstanding;
+    if(linkedInvoice&&linkedInvoice.status!=="posted")throw new Error("الفاتورة المرتبطة لم تعد معتمدة ومرحّلة.");
    }
    const cashProjectCode=txt(doc.projectCode||"",120);
    if(cashProjectCode){
@@ -3993,9 +3994,9 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     const ledger=await readAnalyticPartyLedger("customer",doc.partyId);
     const receivable=Object.values(ledger).reduce((sum,periodRows)=>sum+Object.values(periodRows||{}).reduce((part,row)=>part+(row.accountCode==="1210"?Number(row.debit||0)-Number(row.credit||0):0),0),0);
     const settled=rnd(Math.min(amount,Math.max(0,linkedInvoice?linkedInvoiceRemaining:receivable))),advance=rnd(amount-settled);
-    doc.linkedInvoiceAppliedAmount=linkedInvoice?settled:0;
+    doc.linkedInvoiceAppliedAmount=doc.linkedInvoiceId?settled:0;
     lines=[{accountCode:cash,debit:amount,credit:0,description:doc.description}];
-    if(settled)lines.push({accountCode:"1210",debit:0,credit:settled,description:"تحصيل مقابل مديونية العميل — "+doc.description,partyType:"customer",partyId:doc.partyId});
+    if(settled)lines.push({accountCode:"1210",debit:0,credit:settled,description:"تحصيل مقابل مديونية العميل — "+doc.description,partyType:"customer",partyId:doc.partyId,...(doc.linkedInvoiceId?{linkedInvoiceId:doc.linkedInvoiceId,linkedInvoiceNumber:doc.linkedInvoiceNumber,linkedInvoiceSourceType:doc.linkedInvoiceSourceType||""}:{})});
     if(advance)lines.push({accountCode:"2130",debit:0,credit:advance,description:"دفعة مقدمة من العميل — "+doc.description,partyType:"customer",partyId:doc.partyId});
    }else if(movement==="supplier_payment"){
     if(!doc.partyId)throw new Error("اختر المورد قبل اعتماد السداد.");
@@ -4004,7 +4005,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     const settled=rnd(Math.min(amount,Math.max(0,linkedInvoice?linkedInvoiceRemaining:payable))),advance=rnd(amount-settled);
     doc.linkedInvoiceAppliedAmount=linkedInvoice?settled:0;
     lines=[];
-    if(settled)lines.push({accountCode:"281",debit:settled,credit:0,description:"سداد مديونية المورد — "+doc.description,partyType:"vendor",partyId:doc.partyId});
+    if(settled)lines.push({accountCode:"281",debit:settled,credit:0,description:"سداد مديونية المورد — "+doc.description,partyType:"vendor",partyId:doc.partyId,...(doc.linkedInvoiceId?{linkedInvoiceId:doc.linkedInvoiceId,linkedInvoiceNumber:doc.linkedInvoiceNumber,linkedInvoiceSourceType:doc.linkedInvoiceSourceType||""}:{})});
     if(advance)lines.push({accountCode:"1240",debit:advance,credit:0,description:"دفعة مقدمة للمورد — "+doc.description,partyType:"vendor",partyId:doc.partyId});
     lines.push({accountCode:cash,debit:0,credit:amount,description:doc.description});
    }else if(movement==="supplier_refund"){
