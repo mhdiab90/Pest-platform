@@ -1328,7 +1328,9 @@ test("treasury review editors display customer, supplier and employee analytic p
 });
 
 test("treasury vouchers offer party-specific searchable invoice selection with Enter and mouse choice", () => {
-  assert.match(source, /const linkedInvoices=isCustomer\|\|isSupplier\?documents\.filter/);
+  assert.match(source, /const linkedInvoices=isCustomer\|\|isSupplier\?partyInvoiceOptions/);
+  assert.match(source, /partyInvoiceOptions\(isCustomer\?"customer":"vendor",cash\.partyId\)/);
+  assert.match(source, /LEGACY-JOURNAL-/);
   assert.match(source, /searchablePicker\("الفواتير المفتوحة للطرف المحدد"/);
   assert.match(source, /onKeyDown:e=>\{if\(e\.key==='Escape'\).*else if\(e\.key==='Enter'&&matches\.length/);
   assert.match(source, /cash-linked-invoice-/);
@@ -1375,3 +1377,23 @@ test("cashier statement loads from the cash-permission API, shows loading errors
   assert.match(apiSource, /if\(res==="cashStatement"\)/);
   assert.match(apiSource, /requireFinanceArea\("cash","view"\)/);
 });
+
+
+test("treasury party picker can clear a selected customer or supplier and the invoice list includes legacy journal entries", () => {
+  assert.match(source, /allowClear=false/);
+  assert.match(source, /إزالة الطرف/);
+  assert.match(source, /onChange\(null\);setQuery\(''\)/);
+  assert.match(source, /linkedInvoiceSourceType:""/);
+  assert.match(source, /const linkedInvoices=isCustomer\|\|isSupplier\?partyInvoiceOptions/);
+  assert.match(source, /LEGACY-JOURNAL-/);
+  assert.match(source, /الفاتورة غير المسددة/);
+  assert.match(source, /updateJ\(index,'linkedInvoiceId',v\)/);
+  assert.match(source, /الطرف التحليلي: /);
+  assert.match(source, /const lineRows=previewLines\.map/);
+  assert.match(source, /line\.partyId===cash\.partyId&&cash\.partyName\?cash\.partyName/);
+  assert.match(source, /const invoiceControlAccount=/);
+  assert.match(source, /الفاتورة غير المسددة/);
+  assert.match(apiSource, /resolveOpenInvoiceLink/);
+  assert.match(apiSource, /linkedInvoiceId:l.linkedInvoiceId/);
+});
+
