@@ -1424,62 +1424,57 @@ test("treasury party picker can clear a selected customer or supplier and the in
 
 
 
-test("tax reports use exact date filters and reconcile VAT only from linked posted invoice journal tax lines", () => {
+test("tax reports use exact date filters and include every posted journal tax line without requiring a linked invoice", () => {
   const taxStart = source.indexOf("const loadTaxReport=async()=>");
   const taxEnd = source.indexOf("const accountChildren=new Map();", taxStart);
   const tax = source.slice(taxStart, taxEnd);
   assert.ok(taxStart >= 0 && taxEnd > taxStart);
-  assert.match(tax, /taxPeriod\.from/);
-  assert.match(tax, /taxPeriod\.to/);
-  assert.match(tax, /doc\.status==='posted'/);
-  assert.match(tax, /linkedJournal\(doc,'invoice'\)/);
-  assert.match(tax, /taxTypeForLine\(line\)/);
-  assert.match(tax, /expectedType=document\.invoiceType==='purchase'\?'vat_input':'vat_output'/);
-  assert.match(tax, /missingVatJournalLines/);
-  assert.match(tax, /noVatInvoices/);
-  assert.match(tax, /vatPurchaseRows/);
-  assert.match(tax, /vatSalesRows/);
-  assert.ok(tax.includes("missingTaxCashJournals"));
-  assert.ok(tax.includes("setTaxReportLoaded(false)"));
-  assert.ok(tax.includes("سندات سداد / استرداد ضريبي بلا قيد مرتبط"));
+  assert.match(tax, /taxPeriod\\.from/);
+  assert.match(tax, /taxPeriod\\.to/);
+  assert.ok(tax.includes("const journalsInPeriod=journals.filter(journal=>inRange(journal.date))"));
+  assert.ok(tax.includes("const taxRows=journalsInPeriod.flatMap"));
+  assert.ok(tax.includes("const vatPurchaseRows=taxRows.filter(row=>row.type==='vat_input')"));
+  assert.ok(tax.includes("const vatSalesRows=taxRows.filter(row=>row.type==='vat_output')"));
+  assert.ok(tax.includes("if(!type||Math.abs(debit)+Math.abs(credit)<0.005)return null"));
+  assert.ok(tax.includes("openStatementJournal(row.journal.id)"));
+  assert.ok(!tax.includes("invoicePairs"));
+  assert.ok(!tax.includes("linkedJournal(doc,'invoice')"));
 });
 
-test("VAT period summary includes opening balance, tax authority payments, refunds and closing receivable/payable", () => {
+test("VAT period summary nets every posted VAT journal line, including output settlements and input refunds", () => {
   const taxStart = source.indexOf("const loadTaxReport=async()=>");
   const taxEnd = source.indexOf("const accountChildren=new Map();", taxStart);
   const tax = source.slice(taxStart, taxEnd);
-  assert.match(tax, /movementType==='tax_payment'/);
-  assert.match(tax, /taxAccountCode\|\|'2110'\)==='2110'/);
-  assert.match(tax, /movementType==='vat_refund'/);
-  assert.match(tax, /openingVat/);
-  assert.match(tax, /vatPayments/);
-  assert.match(tax, /closingVat/);
-  assert.match(tax, /رصيد آخر المدة بعد السداد والتسويات/);
+  assert.ok(tax.includes("const openingVat="));
+  assert.ok(tax.includes("const vatPayments=vatSalesRows.reduce"));
+  assert.ok(tax.includes("const vatRefunds=vatPurchaseRows.reduce"));
+  assert.ok(tax.includes("const periodVatMovement=taxRows.filter(row=>row.isVat).reduce"));
+  assert.ok(tax.includes("const closingVat=openingVat+periodVatMovement"));
+  assert.ok(tax.includes("رصيد آخر الفترة بعد جميع القيود"));
 });
 
-test("withholding and addition reports are split by receivable asset and payable liability account", () => {
+test("withholding and addition reports include purchases, sales, independent journals and receivable/payable sides", () => {
   const taxStart = source.indexOf("const loadTaxReport=async()=>");
   const taxEnd = source.indexOf("const accountChildren=new Map();", taxStart);
   const tax = source.slice(taxStart, taxEnd);
-  assert.ok(taxStart >= 0 && taxEnd > taxStart);
-  assert.ok(tax.includes("['withholding','addition'].includes(item.type)"));
-  assert.ok(tax.includes("type:item.type"));
-  assert.ok(tax.includes("side:account&&account.type==='asset'?'forUs':account&&account.type==='liability'?'againstUs':'unclassified'"));
-  assert.ok(tax.includes("withholdingForUs"));
-  assert.ok(tax.includes("withholdingAgainstUs"));
-  assert.ok(tax.includes("additionForUs"));
-  assert.ok(tax.includes("additionAgainstUs"));
+  assert.ok(tax.includes("const withholdingRows=taxRows.filter(row=>row.type==='withholding')"));
+  assert.ok(tax.includes("const additionRows=taxRows.filter(row=>row.type==='addition')"));
+  assert.ok(tax.includes("['purchase','sales','independent'].forEach(category=>"));
+  assert.ok(tax.includes("['forUs','againstUs'].forEach(side=>"));
+  assert.ok(tax.includes("account.type==='asset'?'forUs':account&&account.type==='liability'?'againstUs':'unclassified'"));
+  assert.ok(tax.includes("journalCategory=journal=>"));
+  assert.ok(tax.includes("ضرائب الخصم والإضافة — مشتريات ومبيعات وقيود يومية"));
 });
 
-test("tax Excel export writes VAT purchases, sales, payment summary and withholding/addition tables on one worksheet", () => {
+test("tax Excel export writes all journal VAT, settlement and purchase/sales withholding/addition sections on one worksheet", () => {
   const taxStart = source.indexOf("const loadTaxReport=async()=>");
   const taxEnd = source.indexOf("const accountChildren=new Map();", taxStart);
   const tax = source.slice(taxStart, taxEnd);
-  assert.match(tax, /const sheetRows=\[/);
-  assert.match(tax, /book_append_sheet\(workbook,sheet,'موقف الضرائب'\)/);
-  assert.match(tax, /ضريبة القيمة المضافة — المشتريات/);
-  assert.match(tax, /ضريبة القيمة المضافة — المبيعات/);
-  assert.match(tax, /سداد ضريبة القيمة المضافة لمصلحة الضرائب/);
-  assert.match(tax, /ضريبة الخصم — لصالح الشركة/);
-  assert.match(tax, /ضريبة الإضافة — مستحقة على الشركة/);
+  assert.match(tax, /const sheetRows=\\[/);
+  assert.match(tax, /book_append_sheet\\(workbook,sheet,'موقف الضرائب'\\)/);
+  assert.ok(tax.includes("ضريبة القيمة المضافة — المشتريات / مدخلات"));
+  assert.ok(tax.includes("ضريبة القيمة المضافة — المبيعات / مخرجات"));
+  assert.ok(tax.includes("تفاصيل سداد / تسوية ضريبة المخرجات"));
+  assert.ok(tax.includes("ضريبة الخصم والإضافة — كل القيود"));
+  assert.ok(tax.includes("sheetRows.push([], [name+' — '+transactionName(category)+' — '+sideName(side)]"));
 });
