@@ -1429,8 +1429,8 @@ test("tax reports use exact date filters and include every posted journal tax li
   const taxEnd = source.indexOf("const accountChildren=new Map();", taxStart);
   const tax = source.slice(taxStart, taxEnd);
   assert.ok(taxStart >= 0 && taxEnd > taxStart);
-  assert.match(tax, /taxPeriod\\.from/);
-  assert.match(tax, /taxPeriod\\.to/);
+  assert.ok(tax.includes('taxPeriod.from'));
+  assert.ok(tax.includes('taxPeriod.to'));
   assert.ok(tax.includes("const journalsInPeriod=journals.filter(journal=>inRange(journal.date))"));
   assert.ok(tax.includes("const taxRows=journalsInPeriod.flatMap"));
   assert.ok(tax.includes("const vatPurchaseRows=taxRows.filter(row=>row.type==='vat_input')"));
@@ -1470,11 +1470,23 @@ test("tax Excel export writes all journal VAT, settlement and purchase/sales wit
   const taxStart = source.indexOf("const loadTaxReport=async()=>");
   const taxEnd = source.indexOf("const accountChildren=new Map();", taxStart);
   const tax = source.slice(taxStart, taxEnd);
-  assert.match(tax, /const sheetRows=\\[/);
-  assert.match(tax, /book_append_sheet\\(workbook,sheet,'موقف الضرائب'\\)/);
+  assert.ok(tax.includes('const sheetRows=['));
+  assert.ok(tax.includes("book_append_sheet(workbook,sheet,'موقف الضرائب')"));
   assert.ok(tax.includes("ضريبة القيمة المضافة — المشتريات / مدخلات"));
   assert.ok(tax.includes("ضريبة القيمة المضافة — المبيعات / مخرجات"));
   assert.ok(tax.includes("تفاصيل سداد / تسوية ضريبة المخرجات"));
   assert.ok(tax.includes("ضريبة الخصم والإضافة — كل القيود"));
   assert.ok(tax.includes("sheetRows.push([], [name+' — '+transactionName(category)+' — '+sideName(side)]"));
+});
+
+
+test("dated finance tables show from/to date filters and apply them to the row date column", () => {
+  assert.match(source,/const \\[screenDateFrom,setScreenDateFrom\\]=React\\.useState\\(''\\),\\[screenDateTo,setScreenDateTo\\]=React\\.useState\\(''\\)/);
+  assert.match(source,/const dateColumnIndex=\\(headers\\|\\|\\[\\]\\)\\.findIndex/);
+  assert.ok(source.includes("field('من تاريخ',screenDateFrom,setScreenDateFrom,'date')"));
+  assert.ok(source.includes("field('إلى تاريخ',screenDateTo,setScreenDateTo,'date')"));
+  assert.ok(source.includes("tableDateForRow(row,dateColumnIndex)"));
+  assert.ok(source.includes("rowDate<screenDateFrom"));
+  assert.ok(source.includes("rowDate>screenDateTo"));
+  assert.ok(source.includes("مسح فترة التاريخ"));
 });
