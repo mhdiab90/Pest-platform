@@ -458,6 +458,7 @@ function FinanceModule(props){
  const [bankImports,setBankImports]=React.useState({}),[bankImportLines,setBankImportLines]=React.useState([]);
  const [search,setSearch]=React.useState(''),[masterPartySearch,setMasterPartySearch]=React.useState(''),[journalAccountSearch,setJournalAccountSearch]=React.useState(''),[screenTableSearch,setScreenTableSearch]=React.useState('');
  const [screenAccountFilter,setScreenAccountFilter]=React.useState(''),[screenCostCenterFilter,setScreenCostCenterFilter]=React.useState('');
+ const [screenDateFrom,setScreenDateFrom]=React.useState(''),[screenDateTo,setScreenDateTo]=React.useState('');
  const [masterImportKind,setMasterImportKind]=React.useState('customers'),[masterImportRows,setMasterImportRows]=React.useState([]),[masterImportName,setMasterImportName]=React.useState('');
  const [legacyImportPackage,setLegacyImportPackage]=React.useState(null),[legacyImportFileName,setLegacyImportFileName]=React.useState(""),[legacyImportProgress,setLegacyImportProgress]=React.useState(null);
  const [selectedMasterCodes,setSelectedMasterCodes]=React.useState([]);
@@ -2250,14 +2251,35 @@ const panelNode=tableNode&&tableNode.closest("section[data-pest-export-scope='pa
   if(!indices.size)return null;
   return Array.from(indices).map(index=>screenSearchText(cells[index])).join(' ');
  };
+ const tableDateValue=value=>{
+  const text=String(value||'').trim();
+  const iso=text.match(/(\\d{4}-\\d{2}-\\d{2})/);
+  if(iso)return iso[1];
+  const local=text.match(/^(\\d{1,2})[\\/.-](\\d{1,2})[\\/.-](\\d{4})$/);
+  if(local)return local[3]+'-'+String(local[2]).padStart(2,'0')+'-'+String(local[1]).padStart(2,'0');
+  const parsed=new Date(text);
+  if(Number.isNaN(parsed.getTime()))return '';
+  return String(parsed.getFullYear())+'-'+String(parsed.getMonth()+1).padStart(2,'0')+'-'+String(parsed.getDate()).padStart(2,'0');
+ };
+ const tableDateIndex=headers.findIndex(value=>/(تاريخ|التاريخ|date)/i.test(screenSearchText(value)||''));
+ const tableDateForRow=row=>{
+  if(tableDateIndex<0)return '';
+  const cells=Array.isArray(row&&row.props&&row.props.children)?row.props.children:[row&&row.props?row.props.children:null];
+  return tableDateValue(screenSearchText(cells[tableDateIndex]));
+ };
  const table=(headers,data,scrollStyle,options)=>{
   const showSearch=!(options&&options.hideSearch),query=showSearch?normalizeMatch(screenTableSearch||''):'';
   const accountOption=screenAccountFilterOptions.find(item=>String(item.value)===String(screenAccountFilter||''))||null;
   const centerOption=screenCostCenterFilterOptions.find(item=>String(item.value)===String(screenCostCenterFilter||''))||null;
+  const dateFilterVisible=tableDateIndex>=0;
   const source=Array.isArray(data)?data:[];
   const filtered=source.filter(row=>{
    const rowText=normalizeMatch(screenSearchText(row));
    if(query&&!rowText.includes(query))return false;
+   if(dateFilterVisible&&(screenDateFrom||screenDateTo)){
+    const rowDate=tableDateForRow(row);
+    if(!rowDate||(screenDateFrom&&rowDate<screenDateFrom)||(screenDateTo&&rowDate>screenDateTo))return false;
+   }
    if(accountOption&&accountOption.value){
     const rawAccountText=tableFieldText(row,headers,'account');
     if(rawAccountText!==null){
@@ -2285,6 +2307,11 @@ const panelNode=tableNode&&tableNode.closest("section[data-pest-export-scope='pa
   return h('div',{'data-pest-export-scope':'table','data-pest-export-title':exportTitle,className:'min-w-0 pest-finance-table-container'},
    showSearch?h('div',{className:'flex flex-wrap items-end justify-between gap-2 mb-2 no-print'},
     h('div',{className:'min-w-[220px] flex-1 max-w-xl'},field(t('بحث شامل','Comprehensive search'),screenTableSearch,setScreenTableSearch,'search')),
+    dateFilterVisible?h('div',{className:'flex flex-wrap items-end gap-2'},
+     field('من تاريخ',screenDateFrom,setScreenDateFrom,'date'),
+     field('إلى تاريخ',screenDateTo,setScreenDateTo,'date'),
+     (screenDateFrom||screenDateTo)?button('مسح فترة التاريخ',()=>{setScreenDateFrom('');setScreenDateTo('');},'muted'):null
+    ):null,
     screenTableSearch?button(t('مسح البحث','Clear search'),()=>setScreenTableSearch(''),'muted'):null
    ):null,
    canExportFinancialReport()?h('div',{className:'flex justify-end mb-2'},exportToolbar(null,exportTitle)):null,
