@@ -440,6 +440,7 @@ function FinanceModule(props){
  const [journalModal,setJournalModal]=React.useState(null),[journalModalDraft,setJournalModalDraft]=React.useState(null),[journalModalAutoBalance,setJournalModalAutoBalance]=React.useState(null);
  const [clients,setClients]=React.useState([]),[vendors,setVendors]=React.useState([]),[projects,setProjects]=React.useState([]);
  const [period,setPeriod]=React.useState({from:today().slice(0,7),to:today().slice(0,7)}),[report,setReport]=React.useState('trial');
+ const [taxPeriod,setTaxPeriod]=React.useState(()=>({from:today().slice(0,7)+'-01',to:today()})),[taxReportDocuments,setTaxReportDocuments]=React.useState([]),[taxReportJournals,setTaxReportJournals]=React.useState([]),[taxReportLoading,setTaxReportLoading]=React.useState(false),[taxReportLoaded,setTaxReportLoaded]=React.useState(false),[taxReportError,setTaxReportError]=React.useState('');
  const [assignmentItems,setAssignmentItems]=React.useState([]),[sentAssignmentItems,setSentAssignmentItems]=React.useState([]),[selectedAssignmentId,setSelectedAssignmentId]=React.useState(''),[assignmentLines,setAssignmentLines]=React.useState([]),[assignmentHeader,setAssignmentHeader]=React.useState({}),[assignmentBusy,setAssignmentBusy]=React.useState(false),[assignmentInstruction,setAssignmentInstruction]=React.useState('مراجعة تصنيف البنود وتحديد الأكواد المخزنية أو حسابات المصروفات'),[assignmentUserUid,setAssignmentUserUid]=React.useState(''),[forwardUserUid,setForwardUserUid]=React.useState(''),[forwardInstruction,setForwardInstruction]=React.useState('استكمال ومراجعة بيانات الفاتورة'),[selectedAssignmentSource,setSelectedAssignmentSource]=React.useState('received'),[assignmentEditInstruction,setAssignmentEditInstruction]=React.useState('');
  const [selected,setSelected]=React.useState(null),[offset,setOffset]=React.useState('6100');
  const [duplicateSourceDoc,setDuplicateSourceDoc]=React.useState(null),[duplicateSourceLoading,setDuplicateSourceLoading]=React.useState(false),[duplicateSourceError,setDuplicateSourceError]=React.useState('');
@@ -5258,50 +5259,252 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
    activeMasterViewKind==="costCenters"?renderCostCenterAnalysis():null
   );
  };
+ const loadTaxReport=async()=>{
+  const from=String(taxPeriod.from||''),to=String(taxPeriod.to||'');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(from)||!/^\d{4}-\d{2}-\d{2}$/.test(to)||from>to){
+   setTaxReportError('اختر تاريخ بداية ونهاية صحيحين، على ألا يسبق تاريخ البداية تاريخ النهاية.');
+   return false;
+  }
+  setTaxReportLoading(true);setTaxReportError('');
+  try{
+   const bootstrap=await api('?resource=bootstrap').catch(()=>null);
+   const configuredStart=String(bootstrap&&bootstrap.settings&&bootstrap.settings.accountingStartMonth||accountingStartMonth||from.slice(0,7));
+   const startMonth=/^\d{4}-\d{2}$/.test(configuredStart)?configuredStart:from.slice(0,7);
+   const endMonth=to.slice(0,7);
+   const [documentResult,journalResult,periodResult]=await Promise.all([
+    api('?resource=documents'),
+    api('?resource=journals').catch(()=>null),
+    api('?resource=periods&from='+encodeURIComponent(startMonth)+'&to='+encodeURIComponent(endMonth)).catch(()=>null)
+   ]);
+   if(!journalResult&&!periodResult)throw new Error('تعذر تحميل القيود المرحلة لمطابقة الفواتير والضرائب. لم يتم عرض أرقام غير متحققة.');
+   const monthBuckets=value=>Object.values(value||{}).flatMap(monthRows=>Object.values(monthRows||{}));
+   const allJournals=[...rows(journalResult&&journalResult.items),...monthBuckets(periodResult&&periodResult.entries),...monthBuckets(periodResult&&periodResult.balanceEntries)];
+   const uniqueJournals=new Map();
+   allJournals.forEach((journal,index)=>{
+    if(!journal||journal.status!=='posted')return;
+    const id=String(journal.id||journal.number||('posted-'+index));
+    uniqueJournals.set(id,Object.assign({},journal,{id:journal.id||id}));
+   });
+   setTaxReportDocuments(rows(documentResult&&documentResult.items));
+   setTaxReportJournals(Array.from(uniqueJournals.values()));
+   setTaxReportLoaded(true);
+   return true;
+  }catch(error){
+   setTaxReportError(error&&error.message||String(error));
+   setTaxReportLoaded(false);
+   return false;
+  }finally{setTaxReportLoading(false);}
+ };
+ React.useEffect(()=>{
+  if(tab==='tax'&&canFinance('tax','view')&&!taxReportLoaded&&!taxReportLoading)void loadTaxReport();
+ },[tab,currentUser&&currentUser.uid]);
  const renderTax=()=>{
-  const inPeriod=documents.filter(doc=>doc&&doc.type==='invoice'&&String(doc.date||'')>=period.from+'-01'&&String(doc.date||'')<=period.to+'-31');
-  const posted=inPeriod.filter(doc=>doc.status==='posted');
-  const purchaseInvoices=posted.filter(doc=>doc.invoiceType==='purchase').sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))||String(a.number||'').localeCompare(String(b.number||'')));
-  const salesInvoices=posted.filter(doc=>doc.invoiceType==='sales').sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))||String(a.number||'').localeCompare(String(b.number||'')));
-  const amounts=doc=>{
-   const tax=doc.totals&&doc.totals.tax!=null?Number(doc.totals.tax):doc.taxAmount!==undefined&&doc.taxAmount!==null&&String(doc.taxAmount).trim()!==''?n(doc.taxAmount):n(doc.totals&&doc.totals.net!=null?doc.totals.net:doc.total)*n(doc.taxRate)/100;
-   const net=doc.totals&&doc.totals.net!=null?Number(doc.totals.net):Math.max(0,n(doc.total)-tax);
-   const total=doc.totals&&doc.totals.total!=null?Number(doc.totals.total):n(doc.total||net+tax);
-   return {net,tax,total};
+  const inRange=value=>String(value||'')>=taxPeriod.from&&String(value||'')<=taxPeriod.to;
+  const codeMap=new Map(rows(master.taxCodes).map(item=>[String(item.code),item]));
+  const accountMap=new Map(accounts.map(item=>[String(item.code),item]));
+  const taxTypeForLine=line=>{
+   const stored=String(line&&line.taxType||'').toLowerCase(),code=String(line&&line.taxCode||''),configured=codeMap.get(code);
+   if(['vat_input','vat_output','withholding','addition'].includes(stored))return stored;
+   if(configured&&['vat_input','vat_output','withholding','addition'].includes(String(configured.taxType||'')))return String(configured.taxType);
+   const accountCode=String(line&&line.accountCode||'');
+   if(accountCode==='1410')return 'vat_input';
+   if(accountCode==='2110')return 'vat_output';
+   return '';
   };
-  const byCurrency={};
-  posted.forEach(doc=>{
-   const currency=String(doc.currency||'EGP').toUpperCase(),a=amounts(doc),g=byCurrency[currency]||(byCurrency[currency]={currency,purchasesBase:0,inputTax:0,salesBase:0,outputTax:0});
-   if(doc.invoiceType==='purchase'){g.purchasesBase+=a.net;g.inputTax+=a.tax;}
-   else if(doc.invoiceType==='sales'){g.salesBase+=a.net;g.outputTax+=a.tax;}
+  const journals=taxReportJournals.filter(item=>item&&item.status==='posted'&&/^\d{4}-\d{2}-\d{2}$/.test(String(item.date||'')));
+  const journalById=new Map(journals.map(item=>[String(item.id||''),item]));
+  const journalBySource=new Map();
+  journals.forEach(item=>{if(item.sourceType&&item.sourceId)journalBySource.set(String(item.sourceType)+'|'+String(item.sourceId),item);});
+  const linkedJournal=(document,sourceType)=>{
+   const byId=document&&document.journalId?journalById.get(String(document.journalId)):null;
+   if(byId)return byId;
+   return document?journalBySource.get(String(sourceType||document.type)+'|'+String(document.id||''))||null:null;
+  };
+  const inRangeInvoices=taxReportDocuments.filter(doc=>doc&&doc.type==='invoice'&&['purchase','sales'].includes(doc.invoiceType)&&inRange(doc.date));
+  const postedInvoices=inRangeInvoices.filter(doc=>doc.status==='posted');
+  const invoicePairs=postedInvoices.map(doc=>({document:doc,journal:linkedJournal(doc,'invoice')})).filter(pair=>pair.journal&&pair.journal.status==='posted');
+  const missingInvoiceJournals=postedInvoices.filter(doc=>!linkedJournal(doc,'invoice'));
+  const taxCodeLabel=code=>{const item=codeMap.get(String(code||''));return item?item.name:String(code||'—');};
+  const partyTax=doc=>doc.partyTaxNumber||partyTaxNumber((allVendors.concat(allClients)).find(item=>String(item.code||item.id)===String(doc.partyId||''))||{})||'—';
+  const invoiceAmounts=doc=>{
+   const net=doc.totals&&doc.totals.net!=null?n(doc.totals.net):doc.netTotal!=null?n(doc.netTotal):Math.max(0,n(doc.total)-n(doc.totals&&doc.totals.tax||0));
+   const total=doc.totals&&doc.totals.total!=null?n(doc.totals.total):n(doc.total||net);
+   const expectedVat=doc.totals&&doc.totals.vat!=null?n(doc.totals.vat):doc.taxAmount!==undefined&&doc.taxAmount!==null&&String(doc.taxAmount).trim()!==''?n(doc.taxAmount):net*n(doc.taxRate||0)/100;
+   return {net,total,expectedVat};
+  };
+  const vatPurchaseRows=[],vatSalesRows=[],noVatInvoices=[],missingVatJournalLines=[];
+  const withholdingRows=[],additionRows=[];
+  invoicePairs.forEach(({document,journal})=>{
+   const expectedType=document.invoiceType==='purchase'?'vat_input':'vat_output';
+   const lines=(journal.lines||[]).map((line,index)=>({line,index,type:taxTypeForLine(line)}));
+   const vatLines=lines.filter(item=>item.type===expectedType&&Math.abs(n(item.line.debit))+Math.abs(n(item.line.credit))>0.0001);
+   const vatAmount=vatLines.reduce((sum,item)=>sum+(document.invoiceType==='purchase'?n(item.line.debit)-n(item.line.credit):n(item.line.credit)-n(item.line.debit)),0);
+   const amount=invoiceAmounts(document);
+   if(vatLines.length&&Math.abs(vatAmount)>0.005){
+    const codes=Array.from(new Set(vatLines.map(item=>String(item.line.taxCode||document.taxCode||'')).filter(Boolean)));
+    const row={document,journal,net:amount.net,vat:vatAmount,total:amount.total,codes,rate:document.taxRate!=null?n(document.taxRate):(codes.length?n(codeMap.get(codes[0])&&codeMap.get(codes[0]).rate):0)};
+    (document.invoiceType==='purchase'?vatPurchaseRows:vatSalesRows).push(row);
+   }else if(Math.abs(amount.expectedVat)>0.005){
+    missingVatJournalLines.push({document,journal,expectedVat:amount.expectedVat});
+   }else{
+    noVatInvoices.push({document,journal});
+   }
+   lines.filter(item=>['withholding','addition'].includes(item.type)).forEach(item=>{
+    const line=item.line,account=accountMap.get(String(line.accountCode||'')),taxCode=String(line.taxCode||''),entry={
+     document,journal,line,index:item.index,type:item.type,taxCode,
+     accountCode:String(line.accountCode||''),accountName:account&&account.name||'حساب غير موجود',
+     debit:n(line.debit),credit:n(line.credit),amount:Math.abs(n(line.debit)-n(line.credit)),
+     side:account&&account.type==='asset'?'forUs':account&&account.type==='liability'?'againstUs':'unclassified'
+    };
+    (item.type==='withholding'?withholdingRows:additionRows).push(entry);
+   });
   });
-  const summaries=Object.values(byCurrency).sort((a,b)=>a.currency.localeCompare(b.currency));
-  const pendingCount=inPeriod.filter(doc=>doc.status!=='posted').length;
-  const codeName=code=>{const found=rows(master.taxCodes).find(x=>x.code===code);return found?found.name:code||'—';};
-  const partyTax=doc=>doc.partyTaxNumber||partyTaxNumber((allVendors.concat(allClients)).find(p=>String(p.code||p.id)===String(doc.partyId||''))||{})||'—';
-  const formatRows=list=>list.map(doc=>{
-   const a=amounts(doc);
-   return h('tr',{key:doc.id,className:'border-t'},h('td',{className:'p-2'},doc.number||doc.id),h('td',{className:'p-2'},doc.date||'—'),h('td',{className:'p-2'},doc.partyName||'—'),h('td',{className:'p-2'},partyTax(doc)),h('td',{className:'p-2'},doc.taxCode||'—'),h('td',{className:'p-2'},codeName(doc.taxCode)),h('td',{className:'p-2'},fmt(doc.taxRate||0)+'%'),h('td',{className:'p-2'},fmt(a.net)),h('td',{className:'p-2 font-bold'},fmt(a.tax)),h('td',{className:'p-2'},fmt(a.total)),h('td',{className:'p-2'},doc.currency||'EGP'));
-  });
-  const headers=['رقم الفاتورة','التاريخ','المورد / العميل','الرقم الضريبي','كود الضريبة','اسم الكود','النسبة','الوعاء الضريبي','قيمة الضريبة','الإجمالي','العملة'];
-  const csvCell=value=>'"'+String(value==null?'':value).replace(/"/g,'""')+'"';
-  const exportInvoices=(list,name)=>{const content='\uFEFF'+[headers,...list.map(doc=>{const a=amounts(doc);return [doc.number||doc.id,doc.date,doc.partyName,partyTax(doc),doc.taxCode,codeName(doc.taxCode),doc.taxRate||0,a.net,a.tax,a.total,doc.currency||'EGP'];})].map(row=>row.map(csvCell).join(',')).join('\r\n');dl(name,content);};
-  return panel('إقرار ومراجعة ضريبة القيمة المضافة','الكشف التفصيلي للفواتير المعتمدة والمرحّلة فقط. لا تدخل الفواتير المعلقة أو المسودات في صافي الضريبة المستحق.',h('div',{className:'space-y-4'},
-   h('div',{className:'grid md:grid-cols-3 gap-3 items-end'},field('من شهر',period.from,v=>setPeriod(o=>Object.assign({},o,{from:v})),'month'),field('إلى شهر',period.to,v=>setPeriod(o=>Object.assign({},o,{to:v})),'month'),button('تحديث البيانات',async()=>{await refresh();await loadPeriod();},'primary',busy)),
-   h('div',{className:'flex flex-wrap gap-2 text-xs'},h('b',null,'الفواتير المعتمدة: '+posted.length),h('b',null,'فواتير لم تدخل الحساب: '+pendingCount)),
-   summaries.length
-    ?h('div',{className:'space-y-2'},...summaries.map(g=>h('section',{key:g.currency,className:'grid grid-cols-2 md:grid-cols-5 gap-2 p-3 border rounded-xl bg-white'},
-      metric('العملة',g.currency),
-      metric('ضريبة مدخلات المشتريات',fmt(g.inputTax)),
-      metric('ضريبة مخرجات المبيعات',fmt(g.outputTax)),
-      metric('صافي الوعاء (مبيعات - مشتريات)',fmt(g.salesBase-g.purchasesBase)),
-      metric(g.outputTax>=g.inputTax?'ضريبة مستحقة مبدئيًا':'رصيد ضريبي دائن مبدئيًا',fmt(Math.abs(g.outputTax-g.inputTax))+' '+(g.outputTax>=g.inputTax?'مستحق':'رصيد'))
-     )))
-    :h('div',{className:'p-4 rounded-xl border text-center text-slate-500'},'لا توجد فواتير معتمدة في الفترة المحددة.'),
-   panel('فواتير المشتريات — ضريبة المدخلات','يتم عرض اسم المورد ورقمه الضريبي والوعاء والضريبة والإجمالي وكود الضريبة.',h('div',{className:'space-y-2'},button('تصدير فواتير المشتريات CSV',()=>exportInvoices(purchaseInvoices,'vat-purchases.csv'),'muted'),table(headers,formatRows(purchaseInvoices)))),
-   panel('فواتير المبيعات — ضريبة المخرجات','يتم عرض اسم العميل ورقمه الضريبي والوعاء والضريبة والإجمالي وكود الضريبة.',h('div',{className:'space-y-2'},button('تصدير فواتير المبيعات CSV',()=>exportInvoices(salesInvoices,'vat-sales.csv'),'muted'),table(headers,formatRows(salesInvoices)))),
-   panel('الأكواد الضريبية المستخدمة','افصل أكواد مدخلات المشتريات عن أكواد مخرجات المبيعات. النسبة الافتراضية العامة 14%، ويمكن إضافة أكواد أخرى للنسب والمعاملات الخاصة.',table(['الكود','اسم الضريبة','النوع','النسبة','بداية السريان'],rows(master.taxCodes).map(x=>h('tr',{key:x.code},h('td',{className:'p-2'},x.code),h('td',{className:'p-2'},x.name),h('td',{className:'p-2'},x.taxType),h('td',{className:'p-2'},x.rate+'%'),h('td',{className:'p-2'},x.effectiveFrom||'—'))))),
-   h('p',{className:'text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3'},'تنبيه محاسبي: صافي المخرجات ناقص المدخلات هو مؤشر ضريبة الفترة من الفواتير المرحلة فقط. لا يشمل أرصدة الفترات السابقة أو الخصم والتحصيل تحت حساب الضريبة أو التسويات أو المعاملات الخاصة؛ راجع الإقرار الرسمي والمستندات قبل السداد.')
+  const sortInvoices=(a,b)=>String(a.document.date||'').localeCompare(String(b.document.date||''))||String(a.document.number||'').localeCompare(String(b.document.number||''));
+  vatPurchaseRows.sort(sortInvoices);vatSalesRows.sort(sortInvoices);
+  const inRangeCash=taxReportDocuments.filter(doc=>doc&&doc.type==='cash'&&doc.status==='posted'&&inRange(doc.date));
+  const cashPairs=inRangeCash.map(document=>({document,journal:linkedJournal(document,'cash')})).filter(pair=>pair.journal&&pair.journal.status==='posted');
+  const missingTaxCashJournals=inRangeCash.filter(doc=>['tax_payment','vat_refund'].includes(String(doc.movementType||''))&&!linkedJournal(doc,'cash'));
+  const vatPaymentRows=cashPairs.filter(pair=>pair.document.movementType==='tax_payment'&&String(pair.document.taxAccountCode||'2110')==='2110').map(pair=>{
+   const amount=pair.journal.lines.filter(line=>String(line.accountCode)==='2110').reduce((sum,line)=>sum+n(line.debit)-n(line.credit),0);
+   return {document:pair.document,journal:pair.journal,amount:Math.max(0,amount)};
+  }).filter(row=>row.amount>0.005);
+  const vatRefundRows=cashPairs.filter(pair=>pair.document.movementType==='vat_refund').map(pair=>{
+   const amount=pair.journal.lines.filter(line=>String(line.accountCode)==='1410').reduce((sum,line)=>sum+n(line.credit)-n(line.debit),0);
+   return {document:pair.document,journal:pair.journal,amount:Math.max(0,amount)};
+  }).filter(row=>row.amount>0.005);
+  const invoiceJournalIds=new Set(invoicePairs.map(pair=>String(pair.journal.id)));
+  const settlementJournalIds=new Set(cashPairs.filter(pair=>['tax_payment','vat_refund'].includes(String(pair.document.movementType||''))).map(pair=>String(pair.journal.id)));
+  const vatLedgerMovement=journal=>(journal.lines||[]).reduce((sum,line)=>{
+   const type=taxTypeForLine(line);
+   return ['vat_input','vat_output'].includes(type)?sum+n(line.credit)-n(line.debit):sum;
+  },0);
+  const openingVat= journals.filter(journal=>String(journal.date)<taxPeriod.from).reduce((sum,journal)=>sum+vatLedgerMovement(journal),0);
+  const periodVatAdjustments=journals.filter(journal=>inRange(journal.date)&&!invoiceJournalIds.has(String(journal.id))&&!settlementJournalIds.has(String(journal.id))).reduce((sum,journal)=>sum+vatLedgerMovement(journal),0);
+  const purchaseVat=vatPurchaseRows.reduce((sum,row)=>sum+row.vat,0);
+  const salesVat=vatSalesRows.reduce((sum,row)=>sum+row.vat,0);
+  const vatNetPeriod=salesVat-purchaseVat;
+  const vatPayments=vatPaymentRows.reduce((sum,row)=>sum+row.amount,0);
+  const vatRefunds=vatRefundRows.reduce((sum,row)=>sum+row.amount,0);
+  const closingVat=openingVat+vatNetPeriod-vatPayments+vatRefunds+periodVatAdjustments;
+  const positionText=value=>Math.abs(value)<0.005?'لا يوجد رصيد':value>0?'مستحق علينا لمصلحة الضرائب':'رصيد لنا لدى مصلحة الضرائب';
+  const positionValue=value=>fmt(Math.abs(value))+' جنيه — '+positionText(value);
+  const invoiceHeaders=['رقم الفاتورة','التاريخ','المورد / العميل','الرقم الضريبي','كود ضريبة القيمة المضافة','اسم الكود','النسبة','الوعاء الضريبي','ضريبة القيمة المضافة','إجمالي الفاتورة','رقم قيد الترحيل'];
+  const invoiceTableRows=list=>list.map(row=>h('tr',{key:row.document.id,className:'border-t hover:bg-blue-50'},
+   h('td',{className:'p-2 whitespace-nowrap'},row.document.number||row.document.id),
+   h('td',{className:'p-2 whitespace-nowrap'},row.document.date||'—'),
+   h('td',{className:'p-2'},row.document.partyName||'—'),
+   h('td',{className:'p-2'},partyTax(row.document)),
+   h('td',{className:'p-2'},row.codes.join('، ')||'—'),
+   h('td',{className:'p-2'},row.codes.map(taxCodeLabel).join('، ')||'—'),
+   h('td',{className:'p-2 text-end'},fmt(row.rate)+'%'),
+   h('td',{className:'p-2 text-end'},fmt(row.net)),
+   h('td',{className:'p-2 text-end font-bold'},fmt(row.vat)),
+   h('td',{className:'p-2 text-end'},fmt(row.total)),
+   h('td',{className:'p-2'},h('button',{type:'button',className:'text-blue-700 underline font-bold',onClick:()=>void openStatementJournal(row.journal.id)},row.journal.number||row.journal.id))
+  ));
+  const emptyRows=label=>[h('tr',{key:'empty-'+label},h('td',{colSpan:invoiceHeaders.length,className:'p-4 text-center text-slate-400'},label))];
+  const taxLineHeaders=['التاريخ','رقم المستند','الطرف','الرقم الضريبي','كود الضريبة','الحساب الضريبي','مدين','دائن','القيمة','رقم القيد'];
+  const otherTaxTableRows=list=>list.map((row,index)=>h('tr',{key:String(row.journal.id)+'-'+row.index+'-'+index,className:'border-t'},
+   h('td',{className:'p-2 whitespace-nowrap'},row.document.date||'—'),
+   h('td',{className:'p-2'},row.document.number||row.document.id),
+   h('td',{className:'p-2'},row.document.partyName||'—'),
+   h('td',{className:'p-2'},partyTax(row.document)),
+   h('td',{className:'p-2'},row.taxCode||'—'),
+   h('td',{className:'p-2'},row.accountCode+' — '+row.accountName),
+   h('td',{className:'p-2 text-end'},fmt(row.debit)),
+   h('td',{className:'p-2 text-end'},fmt(row.credit)),
+   h('td',{className:'p-2 font-bold text-end'},fmt(row.amount)),
+   h('td',{className:'p-2'},h('button',{type:'button',className:'text-blue-700 underline',onClick:()=>void openStatementJournal(row.journal.id)},row.journal.number||row.journal.id))
+  ));
+  const paymentRows=vatPaymentRows.map(row=>h('tr',{key:row.document.id,className:'border-t'},
+   h('td',{className:'p-2'},row.document.date||'—'),
+   h('td',{className:'p-2'},row.document.documentNumber||row.document.reference||row.document.id),
+   h('td',{className:'p-2'},row.document.description||'سداد قيمة مضافة'),
+   h('td',{className:'p-2 text-end font-bold'},fmt(row.amount)),
+   h('td',{className:'p-2'},h('button',{type:'button',className:'text-blue-700 underline',onClick:()=>void openStatementJournal(row.journal.id)},row.journal.number||row.journal.id))
+  ));
+  const refundRows=vatRefundRows.map(row=>h('tr',{key:row.document.id,className:'border-t'},
+   h('td',{className:'p-2'},row.document.date||'—'),
+   h('td',{className:'p-2'},row.document.documentNumber||row.document.reference||row.document.id),
+   h('td',{className:'p-2'},row.document.description||'استرداد قيمة مضافة'),
+   h('td',{className:'p-2 text-end font-bold'},fmt(row.amount)),
+   h('td',{className:'p-2'},h('button',{type:'button',className:'text-blue-700 underline',onClick:()=>void openStatementJournal(row.journal.id)},row.journal.number||row.journal.id))
+  ));
+  const withholdingForUs=withholdingRows.filter(row=>row.side==='forUs'),withholdingAgainstUs=withholdingRows.filter(row=>row.side==='againstUs'),withholdingUnclassified=withholdingRows.filter(row=>row.side==='unclassified');
+  const additionForUs=additionRows.filter(row=>row.side==='forUs'),additionAgainstUs=additionRows.filter(row=>row.side==='againstUs'),additionUnclassified=additionRows.filter(row=>row.side==='unclassified');
+  const summaryRows=[
+   ['رصيد موقف القيمة المضافة أول المدة',fmt(Math.abs(openingVat)),positionText(openingVat)],
+   ['ضريبة القيمة المضافة للمبيعات — المخرجات',fmt(salesVat),'تزيد المبلغ المستحق'],
+   ['ضريبة القيمة المضافة للمشتريات — المدخلات',fmt(purchaseVat),'تخصم من المخرجات'],
+   ['صافي ضريبة فواتير الفترة',fmt(Math.abs(vatNetPeriod)),positionText(vatNetPeriod)],
+   ['سداد ضريبة القيمة المضافة لمصلحة الضرائب',fmt(vatPayments),'يخفض المبلغ المستحق'],
+   ['مبالغ مستردة من مصلحة الضرائب',fmt(vatRefunds),'تخفض الرصيد الدائن لنا'],
+   ['تسويات ضريبية أخرى في الأستاذ',fmt(Math.abs(periodVatAdjustments)),positionText(periodVatAdjustments)],
+   ['رصيد آخر المدة بعد السداد والتسويات',fmt(Math.abs(closingVat)),positionText(closingVat)]
+  ];
+  const summaryTableRows=summaryRows.map((row,index)=>h('tr',{key:'vat-summary-'+index,className:index===summaryRows.length-1?'border-t bg-slate-100 font-extrabold':'border-t'},
+   h('td',{className:'p-2'},row[0]),h('td',{className:'p-2 text-end'},row[1]),h('td',{className:'p-2'},row[2])));
+  const csvRows=list=>list.map(row=>[row.document.number||row.document.id,row.document.date,row.document.partyName||'',partyTax(row.document),row.codes.join('; '),row.codes.map(taxCodeLabel).join('; '),row.rate,row.net,row.vat,row.total,row.journal.number||row.journal.id]);
+  const otherCsvRows=list=>list.map(row=>[row.document.date,row.document.number||row.document.id,row.document.partyName||'',partyTax(row.document),row.taxCode,row.accountCode,row.accountName,row.debit,row.credit,row.amount,row.journal.number||row.journal.id]);
+  const exportTaxWorkbook=()=>{
+   const Excel=window.XLSX;
+   if(!Excel||!Excel.utils||!Excel.utils.book_new||!Excel.utils.aoa_to_sheet||!Excel.utils.book_append_sheet||!Excel.writeFile){setTaxReportError('مكتبة Excel غير متاحة. حدّث الصفحة ثم أعد المحاولة.');return;}
+   try{
+    const vatHeader=['رقم الفاتورة','التاريخ','المورد / العميل','الرقم الضريبي','كود الضريبة','اسم الكود','النسبة %','الوعاء الضريبي','قيمة VAT','الإجمالي','رقم القيد'];
+    const sheetRows=[
+     ['تقرير الضرائب للفترة من '+taxPeriod.from+' إلى '+taxPeriod.to],[],
+     ['ضريبة القيمة المضافة — المشتريات / المدخلات'],vatHeader,...csvRows(vatPurchaseRows),[],
+     ['ضريبة القيمة المضافة — المبيعات / المخرجات'],vatHeader,...csvRows(vatSalesRows),[],
+     ['ملخص موقف ضريبة القيمة المضافة'],['البيان','القيمة بالجنيه','التفسير'],...summaryRows,
+     [],['تفاصيل سداد ضريبة القيمة المضافة لمصلحة الضرائب'],['التاريخ','رقم السند','البيان','المبلغ','رقم القيد'],...vatPaymentRows.map(row=>[row.document.date,row.document.documentNumber||row.document.reference||row.document.id,row.document.description||'',row.amount,row.journal.number||row.journal.id]),
+     [],['مبالغ استرداد ضريبة القيمة المضافة'],['التاريخ','رقم المستند','البيان','المبلغ','رقم القيد'],...vatRefundRows.map(row=>[row.document.date,row.document.documentNumber||row.document.reference||row.document.id,row.document.description||'',row.amount,row.journal.number||row.journal.id]),
+     [],['ضريبة الخصم — لصالح الشركة / أرصدة مدينة'],taxLineHeaders,...otherCsvRows(withholdingForUs),
+     [],['ضريبة الخصم — مستحقة على الشركة / أرصدة دائنة'],taxLineHeaders,...otherCsvRows(withholdingAgainstUs),
+     [],['ضريبة الإضافة — لصالح الشركة / أرصدة مدينة'],taxLineHeaders,...otherCsvRows(additionForUs),
+     [],['ضريبة الإضافة — مستحقة على الشركة / أرصدة دائنة'],taxLineHeaders,...otherCsvRows(additionAgainstUs),
+     [],['بنود ضرائب الخصم والإضافة غير المصنفة — راجع نوع الحساب'],taxLineHeaders,...otherCsvRows(withholdingUnclassified.concat(additionUnclassified))
+    ];
+    const workbook=Excel.utils.book_new(),sheet=Excel.utils.aoa_to_sheet(sheetRows);
+    workbook.Props={Title:'تقرير الضرائب',Subject:'VAT and withholding/addition tax reconciliation',Author:currentUser&&(currentUser.fullName||currentUser.username||currentUser.email)||'Pest Platform',CreatedDate:new Date()};
+    sheet['!cols']=Array.from({length:11},(_,index)=>({wch:[18,14,26,18,20,34,12,18,18,18,24][index]}));
+    sheet['!views']=[{RTL:true,state:'frozen',ySplit:1,topLeftCell:'A2'}];
+    Excel.utils.book_append_sheet(workbook,sheet,'موقف الضرائب');
+    Excel.writeFile(workbook,'Tax_Report_'+taxPeriod.from+'_'+taxPeriod.to+'.xlsx');
+   }catch(error){setTaxReportError('تعذر تصدير ملف الضرائب: '+(error&&error.message||String(error)));}
+  };
+  const statusRows=[
+   h('span',{className:'font-bold'},'فواتير مرحّلة ومربوطة بقيد: '+invoicePairs.length),
+   h('span',{className:'font-bold'},'فواتير مرحّلة بلا ضريبة قيمة مضافة ومستبعدة: '+noVatInvoices.length),
+   h('span',{className:'font-bold'},'فواتير بها ضريبة متوقعة بلا سطر ضريبة في القيد: '+missingVatJournalLines.length),
+   h('span',{className:'font-bold'},'فواتير مرحّلة بلا قيد مرتبط: '+missingInvoiceJournals.length)
+  ];
+  const exceptionTable=(list,type)=>list.map((row,index)=>h('tr',{key:type+'-'+index,className:'border-t'},
+   h('td',{className:'p-2'},row.document.number||row.document.id),h('td',{className:'p-2'},row.document.date||'—'),
+   h('td',{className:'p-2'},row.document.partyName||'—'),
+   h('td',{className:'p-2 text-end'},fmt(type==='missing-vat'?row.expectedVat:invoiceAmounts(row.document).expectedVat)),
+   h('td',{className:'p-2'},row.journal?h('button',{type:'button',className:'text-blue-700 underline',onClick:()=>void openStatementJournal(row.journal.id)},row.journal.number||row.journal.id):'لا يوجد قيد مرحّل مرتبط')));
+  const exceptionHeaders=['رقم الفاتورة','التاريخ','المورد / العميل','ضريبة متوقعة','القيد المرتبط'];
+  const taxCodeTable=rows(master.taxCodes).filter(item=>['vat_input','vat_output','withholding','addition'].includes(String(item.taxType||''))).map(item=>h('tr',{key:item.code,className:'border-t'},
+   h('td',{className:'p-2'},item.code),h('td',{className:'p-2'},item.name),h('td',{className:'p-2'},item.taxType),h('td',{className:'p-2 text-end'},fmt(item.rate)+'%'),h('td',{className:'p-2'},item.effectiveFrom||'—')));
+  const withTaxPanels=[
+   panel('ضريبة الخصم — لصالح الشركة (أرصدة مدينة)','تظهر بنود الخصم التي وُجهت إلى حسابات أصول/مدينة، وفق الحساب الفعلي في القيد.',table(taxLineHeaders,withholdingForUs.length?otherTaxTableRows(withholdingForUs):emptyRows('لا توجد حركات خصم مدينة في الفترة المحددة.'))),
+   panel('ضريبة الخصم — مستحقة على الشركة (أرصدة دائنة)','تظهر بنود الخصم التي وُجهت إلى حسابات التزامات/دائنة، وفق الحساب الفعلي في القيد.',table(taxLineHeaders,withholdingAgainstUs.length?otherTaxTableRows(withholdingAgainstUs):emptyRows('لا توجد حركات خصم دائنة في الفترة المحددة.'))),
+   panel('ضريبة الإضافة — لصالح الشركة (أرصدة مدينة)','تظهر بنود الإضافة الموجهة إلى حسابات الأصول/المدينة.',table(taxLineHeaders,additionForUs.length?otherTaxTableRows(additionForUs):emptyRows('لا توجد حركات إضافة مدينة في الفترة المحددة.'))),
+   panel('ضريبة الإضافة — مستحقة على الشركة (أرصدة دائنة)','تظهر بنود الإضافة الموجهة إلى حسابات الالتزامات/الدائنة.',table(taxLineHeaders,additionAgainstUs.length?otherTaxTableRows(additionAgainstUs):emptyRows('لا توجد حركات إضافة دائنة في الفترة المحددة.')))
+  ];
+  return panel('تقارير الضرائب','فواتير VAT مرتبطة بقيود الترحيل الفعلية، وتقارير منفصلة للخصم والإضافة حسب طبيعة حساب الضريبة.',h('div',{className:'space-y-4'},
+   h('div',{className:'grid md:grid-cols-3 gap-3 items-end'},field('التاريخ من',taxPeriod.from,value=>setTaxPeriod(old=>Object.assign({},old,{from:value})),'date'),field('التاريخ إلى',taxPeriod.to,value=>setTaxPeriod(old=>Object.assign({},old,{to:value})),'date'),h('div',{className:'flex flex-wrap gap-2'},button(taxReportLoading?'جارٍ تحميل التقرير...':'عرض التقرير للفترة المحددة',loadTaxReport,'primary',taxReportLoading),button('تصدير تقرير الضرائب Excel',exportTaxWorkbook,'success',!taxReportLoaded||!canExportFinancialReport()))),
+   taxReportError?h('div',{className:'rounded-lg border border-rose-300 bg-rose-50 text-rose-800 p-3 text-sm'},taxReportError):null,
+   !taxReportLoaded?h('div',{className:'rounded-xl border p-4 text-center text-slate-500'},taxReportLoading?'جارٍ تحميل الفواتير والقيود المرحلة...':'اضغط عرض التقرير لتحميل بيانات الضرائب من المستندات والقيود المرحلة فقط.'):null,
+   taxReportLoaded?h('div',{className:'flex flex-wrap gap-3 text-xs rounded-xl border bg-slate-50 p-3'},...statusRows):null,
+   taxReportLoaded?panel('ملخص موقف ضريبة القيمة المضافة','صافي موقف الأستاذ بعد ضريبة المبيعات والمشتريات والسداد والرديات والتسويات، مع إظهار المستحق أو الرصيد لنا.',h('div',{className:'space-y-2'},h('div',{className:'grid grid-cols-2 md:grid-cols-4 gap-2'},metric('ضريبة مدخلات المشتريات',fmt(purchaseVat)),metric('ضريبة مخرجات المبيعات',fmt(salesVat)),metric('المسدّد للمصلحة',fmt(vatPayments)),metric(closingVat>=0?'المستحق علينا':'الرصيد لنا',positionValue(closingVat))),table(['البيان','القيمة بالجنيه','التفسير'],summaryTableRows))):null,
+   taxReportLoaded?panel('ضريبة القيمة المضافة — فواتير المشتريات / المدخلات','لا تُعرض الفاتورة إلا إذا كان لها قيد مرحّل مرتبط وسطر VAT فعلي. تُستبعد الفواتير التي لا تحتوي ضريبة قيمة مضافة.',table(invoiceHeaders,vatPurchaseRows.length?invoiceTableRows(vatPurchaseRows):emptyRows('لا توجد فواتير مشتريات بضريبة قيمة مضافة مرحّلة في الفترة.'))):null,
+   taxReportLoaded?panel('ضريبة القيمة المضافة — فواتير المبيعات / المخرجات','الفواتير من نفس الفترة وتُربط برقم قيد الترحيل الفعلي.',table(invoiceHeaders,vatSalesRows.length?invoiceTableRows(vatSalesRows):emptyRows('لا توجد فواتير مبيعات بضريبة قيمة مضافة مرحّلة في الفترة.'))):null,
+   taxReportLoaded?panel('سداد واسترداد ضريبة القيمة المضافة','تُحتسب السدادات والرديات من مستندات الخزينة المعتمدة والقيود المرحلة المرتبطة بها.',h('div',{className:'space-y-3'},panel('سداد ضريبة القيمة المضافة لمصلحة الضرائب','تُخصم السداد من الموقف الضريبي ولا تُعرض مستندات 2120 ضمن VAT.',table(['التاريخ','رقم السند','البيان','المبلغ','رقم القيد'],vatPaymentRows.length?paymentRows:emptyRows('لا توجد سدادات قيمة مضافة في الفترة المحددة.'))),panel('استرداد / رد ضريبة مدخلات','تُعرض المبالغ التي دخلت الخزينة مقابل تخفيض رصيد المدخلات.',table(['التاريخ','رقم المستند','البيان','المبلغ','رقم القيد'],vatRefundRows.length?refundRows:emptyRows('لا توجد مبالغ استرداد في الفترة المحددة.'))))):null,
+   taxReportLoaded?panel('ضرائب الخصم والإضافة','التصنيف إلى «لنا» أو «علينا» يعتمد على طبيعة حساب الأستاذ المختار في القيد: الأصول مدينة للشركة والالتزامات مستحقة عليها. الحسابات الأخرى تظهر في قائمة غير المصنف للمراجعة.',h('div',{className:'space-y-3'},...withTaxPanels,withholdingUnclassified.length||additionUnclassified.length?panel('بنود خصم وإضافة غير مصنفة','الحساب المستخدم ليس أصلًا أو التزامًا؛ راجع توجيه الضريبة قبل إعداد الإقرار.',table(taxLineHeaders,otherTaxTableRows(withholdingUnclassified.concat(additionUnclassified)))):null)):null,
+   taxReportLoaded?panel('مراجعة الفواتير المستبعدة والاستثناءات','تفصل الفواتير بدون VAT عن الفواتير التي بها ضريبة متوقعة لكن لم يظهر لها سطر ضريبة مرتبط بالقيد.',h('div',{className:'space-y-3'},panel('فواتير مرحّلة بدون ضريبة قيمة مضافة — مستبعدة من جدولي VAT','هذه الفواتير لا تدخل إجماليات المدخلات والمخرجات.',table(exceptionHeaders,noVatInvoices.length?exceptionTable(noVatInvoices,'no-vat'):[h('tr',{key:'none-no-vat'},h('td',{colSpan:5,className:'p-3 text-center text-slate-400'},'لا توجد فواتير مستبعدة لعدم وجود ضريبة.'))])),panel('فواتير بها ضريبة متوقعة دون سطر VAT مرحّل','راجع ربط الفاتورة بالقيد أو كود الضريبة؛ لا يتم افتراض قيمة ضريبة في التقرير.',table(exceptionHeaders,missingVatJournalLines.length?exceptionTable(missingVatJournalLines,'missing-vat'):[h('tr',{key:'none-missing-vat'},h('td',{colSpan:5,className:'p-3 text-center text-slate-400'},'لا توجد فروق ضريبية مكتشفة.'))])),panel('فواتير مرحّلة بلا قيد مرتبط', 'لم تدخل إجماليات التقرير حتى يتم استكمال ربط المستند بالقيد.',table(exceptionHeaders,missingInvoiceJournals.length?exceptionTable(missingInvoiceJournals,'missing-journal'):[h('tr',{key:'none-missing-journal'},h('td',{colSpan:5,className:'p-3 text-center text-slate-400'},'كل الفواتير المرحلة لها قيود مرتبطة.'))])))):null,
+   panel('دليل الأكواد الضريبية المستخدمة','يربط التقرير نوع كل بند ضريبي بكود الضريبة الفعلي، ولا يفترض أن كل ضريبة إضافية هي VAT.',table(['الكود','اسم الضريبة','النوع','النسبة','بداية السريان'],taxCodeTable.length?taxCodeTable:[h('tr',{key:'no-tax-codes'},h('td',{colSpan:5,className:'p-3 text-center text-slate-400'},'لا توجد أكواد ضريبية معرفة.'))])),
+   h('p',{className:'text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3'},'ملاحظة مراجعة: قيم VAT والخصم والإضافة مأخوذة من سطور القيود المرحلة المرتبطة بالفواتير. يجب مراجعة شهادات الخصم والإضافة والتسويات والفترات السابقة قبل تقديم الإقرار الرسمي.')
   ));
  };
  const accountChildren=new Map();
