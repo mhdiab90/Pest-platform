@@ -402,15 +402,15 @@ test("financial report summary totals appear directly below report filters and d
   assert.doesNotMatch(reportsSource,/trialIntegrityNote/);
 });
 
-test("VAT input and output plus posted settlements are netted into a single asset or liability line", () => {
-  assert.match(source,/const vatInputBalance=balanceTrial\.find\(row=>String\(row\.account\.code\)==="1410"\)/);
-  assert.match(source,/const vatOutputBalance=balanceTrial\.find\(row=>String\(row\.account\.code\)==="2110"\)/);
-  assert.match(source,/const vatNetPosition=/);
-  assert.match(source,/sumFrom\(balanceTrial\.filter\(row=>String\(row\.account\.code\)!=="1410"\),'asset'\)\+vatNetReceivable/);
-  assert.match(source,/String\(x\.account\.code\)!=="2110"/);
-  assert.match(source,/صافي ضريبة القيمة المضافة \(مدخلات ومخرجات وسدادات\)/);
-  assert.match(source,/const balanceAssetRows=statementRowsWithBalance\(account=>account\.type==='asset'&&!account\.isGroup&&String\(account\.code\)!=="1410"/);
-  assert.match(source,/const balanceLiabilityRows=statementRowsWithBalance\(account=>account\.type==='liability'&&!account\.isGroup&&String\(account\.code\)!=="2110"/);
+test("VAT input and output from all configured VAT accounts are netted into one balance-sheet asset or liability line", () => {
+  assert.match(source,/const financialTaxTypeForLine=line=>/);
+  assert.match(source,/financialTaxTypeForLine\\(line\\)/);
+  assert.match(source,/const vatNetPosition=balanceJournals\\.reduce/);
+  assert.match(source,/const vatAccountCodes=new Set\\(\\)/);
+  assert.match(source,/vatAccountCodes\\.has\\(String\\(row\\.account\\.code\\)\\)/);
+  assert.match(source,/صافي ضريبة القيمة المضافة \\(مدخلات ومخرجات وسدادات\\)/);
+  assert.match(source,/const balanceAssetRows=statementRowsWithBalance\\(account=>account\\.type==='asset'&&!account\\.isGroup&&!vatAccountCodes\\.has/);
+  assert.match(source,/const balanceLiabilityRows=statementRowsWithBalance\\(account=>account\\.type==='liability'&&!account\\.isGroup&&!vatAccountCodes\\.has/);
 });
 
 test("financing account 2150 uses an isolated financier registry rather than suppliers, partners or users", () => {
@@ -707,14 +707,15 @@ test("withholding invoice journal lines inherit the same supplier/customer analy
   assert.match(apiSource, /Object\.assign\(\{accountCode:tax\.accountCode,debit:0,credit:amount,[\s\S]*taxParty\)/);
 });
 
-test("income statement tax disclosure separates VAT inputs, outputs, settlement, refunds and withholding with drill-through", () => {
-  assert.match(source, /const incomeTaxMetric=\(label,value,accountCode\)=>h\("button"/);
-  assert.match(source, /incomeTaxMetric\("ضريبة مدخلات المشتريات — 1410"/);
-  assert.match(source, /incomeTaxMetric\("ضريبة مخرجات المبيعات — 2110"/);
-  assert.match(source, /incomeTaxMetric\("المسدد من القيمة المضافة — 2110"/);
-  assert.match(source, /incomeTaxMetric\("ضريبة الخصم والإضافة المستحقة — 2120"/);
-  assert.match(source, /incomeTaxMetric\("المسدّد من الخصم والإضافة — 2120"/);
-  assert.match(source, /onClick:\(\)=>openStatementAccount\(accountCode\)/);
+test("income statement tax disclosure uses configured tax types and links to the unified tax report", () => {
+  assert.match(source, /const incomeTaxMetric=\\(label,value,target\\)=>h\\("button"/);
+  assert.match(source, /incomeTaxLines=periodJournals\\.flatMap/);
+  assert.match(source, /financialTaxTypeForLine\\(line\\)/);
+  assert.match(source, /incomeTaxMetric\\("ضريبة مدخلات المشتريات — جميع الأكواد"/);
+  assert.match(source, /incomeTaxMetric\\("ضريبة مخرجات المبيعات — جميع الأكواد"/);
+  assert.match(source, /incomeTaxMetric\\("ضريبة الخصم — مدين لصالح الشركة"/);
+  assert.match(source, /incomeTaxMetric\\("ضريبة الإضافة — دائن مستحقة"/);
+  assert.match(source, /target==="tax"\\?setTab\\("tax"\\)/);
   assert.match(source, /اضغط رقم القيد في الجدول لعرض مستند السداد أو الفاتورة والقيد بالكامل/);
 });
 
