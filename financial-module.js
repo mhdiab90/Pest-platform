@@ -5367,7 +5367,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
     if(account&&account.type==='liability')return 'vat_output';
    }
    if(accountCode==='2120'||/خصم|استقطاع|withholding|deductedatsource/.test(accountName)||/خصم|استقطاع|withholding|deductedatsource/.test(description)){
-    if(/اضافه|addition/.test(accountName+' '+description))return 'addition';
+    if(/اضاف|addition/.test(accountName+' '+description))return 'addition';
     return 'withholding';
    }
    if(/اضافه|addition/.test(accountName+' '+description))return 'addition';
@@ -5501,7 +5501,6 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
      ['تفاصيل سداد / تسوية ضريبة المخرجات'],taxHeaders,...rowsForExcel(vatSalesRows.filter(row=>row.isPayment)),[],
      ['تفاصيل رد / تسوية ضريبة المدخلات'],taxHeaders,...rowsForExcel(vatPurchaseRows.filter(row=>row.isRefund)),[],
      ['ضريبة الخصم والإضافة — كل القيود'],taxHeaders,...rowsForExcel(withholdingRows.concat(additionRows)),[],
-     ...withTaxGroups.flatMap((group,index)=>[])
     ];
     ['ضريبة الخصم','ضريبة الإضافة'].forEach(name=>{
      const type=name==='ضريبة الخصم'?'withholding':'addition';
