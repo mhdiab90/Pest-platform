@@ -1481,8 +1481,8 @@ test("tax Excel export writes all journal VAT, settlement and purchase/sales wit
 
 
 test("dated finance tables show from/to date filters and apply them to the row date column", () => {
-  assert.match(source,/const \\[screenDateFrom,setScreenDateFrom\\]=React\\.useState\\(''\\),\\[screenDateTo,setScreenDateTo\\]=React\\.useState\\(''\\)/);
-  assert.match(source,/const dateColumnIndex=\\(headers\\|\\|\\[\\]\\)\\.findIndex/);
+  assert.ok(source.includes("const [screenDateFrom,setScreenDateFrom]=React.useState(''),[screenDateTo,setScreenDateTo]=React.useState('')"));
+  assert.ok(source.includes("const dateColumnIndex=(headers||[]).findIndex"));
   assert.ok(source.includes("field('من تاريخ',screenDateFrom,setScreenDateFrom,'date')"));
   assert.ok(source.includes("field('إلى تاريخ',screenDateTo,setScreenDateTo,'date')"));
   assert.ok(source.includes("tableDateForRow(row,dateColumnIndex)"));
