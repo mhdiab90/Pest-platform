@@ -5577,8 +5577,11 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
      ['صافي حركة ضريبة القيمة المضافة خلال الفترة',periodVatMovement],
      ['رصيد ضريبة القيمة المضافة آخر الفترة',closingVat]
     ];
+    const exportedAt=new Date();
     const sheetRows=[
-     ['تقرير الضرائب — كل القيود المرحلة من '+taxPeriod.from+' إلى '+taxPeriod.to],[],
+     ['تقرير الضرائب — ضريبة القيمة المضافة والخصم والإضافة'],
+     ['الفترة',taxPeriod.from+' إلى '+taxPeriod.to,'تاريخ التصدير',exportedAt.toLocaleString('ar-EG-u-nu-latn')],
+     [],
      ['ضريبة القيمة المضافة — المشتريات / مدخلات'],vatHeaders,...vatRowsForExcel(vatPurchaseRows),vatExcelTotalsRow(vatPurchaseRows),[],
      ['ضريبة القيمة المضافة — المبيعات / مخرجات'],vatHeaders,...vatRowsForExcel(vatSalesRows),vatExcelTotalsRow(vatSalesRows),[],
      ['ملخص تقرير ضريبة القيمة المضافة'],['البيان','القيمة بالجنيه'],...summaryExcelRows,[],
@@ -5598,16 +5601,69 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
     });
     if(combinedRows.length)sheetRows.push([],['خصم وإضافة مجتمعان — تحتاج إلى توزيع منفصل'],taxHeaders,...rowsForExcel(combinedRows));
     if(unclassifiedRows.length)sheetRows.push([],['ضرائب خصم وإضافة غير مصنفة — مراجعة الحسابات'],taxHeaders,...rowsForExcel(unclassifiedRows));
+
     const sheet=Excel.utils.aoa_to_sheet(sheetRows);
-    // Keep every calculated amount as a real Excel number (not a localized formatted string).
+    const columnCount=Math.max(1,...sheetRows.map(row=>row.length)),lastColumn=columnCount-1;
+    const cellAt=(row,column)=>Excel.utils.encode_cell({r:row,c:column});
+    const styleRow=(row,style)=>{for(let column=0;column<columnCount;column++){const address=cellAt(row,column);if(sheet[address])sheet[address].s=style;}};
+    const bottomBorder={style:'thin',color:{rgb:'D7E0EA'}};
+    const sectionTitleRows=new Set(),headerRows=new Set(),sectionMerges=[];
+    sheetRows.forEach((row,rowIndex)=>{
+     if(rowIndex>2&&row.length===1&&String(row[0]||'').trim()){sectionTitleRows.add(rowIndex);sectionMerges.push({s:{r:rowIndex,c:0},e:{r:rowIndex,c:lastColumn}});}
+     if(row.length===vatHeaders.length&&row.every((value,index)=>value===vatHeaders[index]))headerRows.add(rowIndex);
+     if(row.length===taxHeaders.length&&row.every((value,index)=>value===taxHeaders[index]))headerRows.add(rowIndex);
+     if(row.length===2&&row[0]==='البيان'&&row[1]==='القيمة بالجنيه')headerRows.add(rowIndex);
+    });
+    // Standard financial-report title, metadata, section headings and table header styling.
+    styleRow(0,{fill:{patternType:'solid',fgColor:{rgb:'17365D'}},font:{name:'Arial',sz:16,bold:true,color:{rgb:'FFFFFF'}},alignment:{horizontal:'center',vertical:'center'}});
+    styleRow(1,{fill:{patternType:'solid',fgColor:{rgb:'EAF0F6'}},font:{name:'Arial',sz:10,bold:true,color:{rgb:'475569'}},alignment:{horizontal:'right',vertical:'center',wrapText:true},border:{bottom:bottomBorder}});
+    sectionTitleRows.forEach(rowIndex=>styleRow(rowIndex,{fill:{patternType:'solid',fgColor:{rgb:'EAF0F6'}},font:{name:'Arial',sz:11,bold:true,color:{rgb:'17365D'}},alignment:{horizontal:'right',vertical:'center'},border:{bottom:{style:'thin',color:{rgb:'A9BFD4'}}}}));
+    let inTable=false,bodyStripe=0;
+    for(let rowIndex=0;rowIndex<sheetRows.length;rowIndex++){
+     const row=sheetRows[rowIndex]||[];
+     if(rowIndex===0||rowIndex===1)continue;
+     if(!row.length){inTable=false;bodyStripe=0;continue;}
+     if(sectionTitleRows.has(rowIndex)){inTable=false;bodyStripe=0;continue;}
+     if(headerRows.has(rowIndex)){
+      styleRow(rowIndex,{fill:{patternType:'solid',fgColor:{rgb:'1F4E78'}},font:{name:'Arial',sz:10,bold:true,color:{rgb:'FFFFFF'}},alignment:{horizontal:'center',vertical:'center',wrapText:true},border:{bottom:{style:'medium',color:{rgb:'17365D'}}}});
+      inTable=true;bodyStripe=0;continue;
+     }
+     if(String(row[0]||'').trim()==='الإجمالي'){
+      styleRow(rowIndex,{fill:{patternType:'solid',fgColor:{rgb:'DCE6F1'}},font:{name:'Arial',sz:10,bold:true,color:{rgb:'17365D'}},alignment:{horizontal:'right',vertical:'center'},border:{top:{style:'medium',color:{rgb:'1F4E78'}},bottom:bottomBorder}});
+      inTable=false;continue;
+     }
+     if(inTable){styleRow(rowIndex,{font:{name:'Arial',sz:10,color:{rgb:'1F2937'}},fill:{patternType:'solid',fgColor:{rgb:bodyStripe%2===0?'F3F6FA':'FFFFFF'}},alignment:{horizontal:'right',vertical:'center',wrapText:true},border:{bottom:bottomBorder}});bodyStripe++;}
+    }
+    // Monetary cells stay numeric so Excel SUM and arithmetic formulas work normally.
+    const amountFormat='#,##0.00;[Red]-#,##0.00;0.00';
     Object.keys(sheet).forEach(address=>{
      if(address.charAt(0)==='!')return;
      const cell=sheet[address];
-     if(cell&&typeof cell.v==='number')cell.z='#,##0.00;[Red]-#,##0.00;0.00';
+     if(cell&&typeof cell.v==='number'&&Number.isFinite(cell.v)){
+      cell.t='n';cell.v=Number(cell.v);cell.z=amountFormat;
+      const existingStyle=cell.s||{};
+      cell.s=Object.assign({},existingStyle,{numFmt:amountFormat,alignment:Object.assign({},existingStyle.alignment||{},{horizontal:'right',vertical:'center'})});
+     }
     });
-    workbook.Props={Title:'تقرير الضرائب',Subject:'VAT, withholding and addition tax journal report',Author:currentUser&&(currentUser.fullName||currentUser.username||currentUser.email)||'Pest Platform',CreatedDate:new Date()};
-    sheet['!cols']=[{wch:14},{wch:22},{wch:22},{wch:18},{wch:28},{wch:18},{wch:30},{wch:20},{wch:20},{wch:20},{wch:20}];
-    sheet['!views']=[{RTL:true,state:'frozen',ySplit:1,topLeftCell:'A2'}];
+    const columnWidths=[14,22,22,18,28,18,30,20,20,20,20];
+    sheet['!cols']=Array.from({length:columnCount},(_,column)=>({wch:columnWidths[column]||18}));
+    sheet['!rows']=[{hpt:34},{hpt:24},{hpt:8}];
+    sectionTitleRows.forEach(rowIndex=>{sheet['!rows'][rowIndex]={hpt:23};});
+    headerRows.forEach(rowIndex=>{sheet['!rows'][rowIndex]={hpt:30};});
+    sheet['!merges']=[{s:{r:0,c:0},e:{r:0,c:lastColumn}},...sectionMerges];
+    sheet['!views']=[{RTL:true,state:'frozen',ySplit:5,topLeftCell:'A6'}];
+    sheet['!pageSetup']={orientation:'landscape',fitToWidth:1,fitToHeight:0};
+    sheet['!margins']={left:0.25,right:0.25,top:0.5,bottom:0.5,header:0.2,footer:0.2};
+    const firstVatHeader=Array.from(headerRows).find(rowIndex=>rowIndex>2&&sheetRows[rowIndex].length===vatHeaders.length&&sheetRows[rowIndex].every((value,index)=>value===vatHeaders[index]));
+    if(firstVatHeader!==undefined){
+     let lastVatRow=firstVatHeader;
+     for(let rowIndex=firstVatHeader+1;rowIndex<sheetRows.length;rowIndex++){
+      if(!sheetRows[rowIndex].length||sectionTitleRows.has(rowIndex)||headerRows.has(rowIndex)||String(sheetRows[rowIndex][0]||'').trim()==='الإجمالي')break;
+      lastVatRow=rowIndex;
+     }
+     if(lastVatRow>firstVatHeader)sheet['!autofilter']={ref:'A'+(firstVatHeader+1)+':'+cellAt(lastVatRow,lastColumn)};
+    }
+    workbook.Props={Title:'تقرير الضرائب',Subject:'VAT, withholding and addition tax journal report',Author:currentUser&&(currentUser.fullName||currentUser.username||currentUser.email)||'Pest Platform',CreatedDate:exportedAt};
     Excel.utils.book_append_sheet(workbook,sheet,'موقف الضرائب');
     Excel.writeFile(workbook,'Tax_Report_'+taxPeriod.from+'_'+taxPeriod.to+'.xlsx');
    }catch(error){setTaxReportError('تعذر تصدير ملف الضرائب: '+(error&&error.message||String(error)));}
@@ -7377,5 +7433,5 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   h('p',{className:'text-xs text-slate-400'},'الأرصدة القديمة في متابعة المشروعات والعهد لا تُنقل تلقائيًا إلى الحسابات. يلزم إعداد واعتماد الأرصدة الافتتاحية.'))
 }
 window.PEST_FINANCE_MODULE=FinanceModule;
- window.PEST_FINANCE_MODULE_VERSION="20261205-vat-report-current-account-totals-v1";
+ window.PEST_FINANCE_MODULE_VERSION="20261205-vat-excel-standard-format-v2";
 })();
