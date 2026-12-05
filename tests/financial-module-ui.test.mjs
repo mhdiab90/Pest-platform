@@ -1447,8 +1447,8 @@ test("VAT period summary nets every posted VAT journal line, including output se
   const taxEnd = source.indexOf("const accountChildren=new Map();", taxStart);
   const tax = source.slice(taxStart, taxEnd);
   assert.ok(tax.includes("const openingVat="));
-  assert.ok(tax.includes("const vatPayments=vatSalesRows.reduce"));
-  assert.ok(tax.includes("const vatRefunds=vatPurchaseRows.reduce"));
+  assert.ok(tax.includes("const vatPayments=vatPaymentRows.reduce"));
+  assert.ok(tax.includes("const vatRefunds=vatRefundRows.reduce"));
   assert.ok(tax.includes("const periodVatMovement=taxRows.filter(row=>row.isVat).reduce"));
   assert.ok(tax.includes("const closingVat=openingVat+periodVatMovement"));
   assert.ok(tax.includes("رصيد آخر الفترة بعد جميع القيود"));
