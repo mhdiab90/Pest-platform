@@ -1433,8 +1433,9 @@ test("tax reports use exact date filters and include every posted journal tax li
   assert.ok(tax.includes('taxPeriod.to'));
   assert.ok(tax.includes("const journalsInPeriod=journals.filter(journal=>inRange(journal.date))"));
   assert.ok(tax.includes("const taxRows=journalsInPeriod.flatMap"));
-  assert.ok(tax.includes("const vatPurchaseRows=taxRows.filter(row=>row.type==='vat_input')"));
-  assert.ok(tax.includes("const vatSalesRows=taxRows.filter(row=>row.type==='vat_output')"));
+  assert.ok(tax.includes("const vatPurchaseRows=taxRows.filter(row=>row.type==='vat_input'&&!row.isRefund)"));
+  assert.ok(tax.includes("const vatSalesRows=taxRows.filter(row=>row.type==='vat_output'&&!row.isPayment)"));
+  assert.ok(tax.includes("const vatPaymentRows=taxRows.filter(row=>row.type==='vat_output'&&row.isPayment)"));
   assert.ok(tax.includes("if(!type||Math.abs(debit)+Math.abs(credit)<0.005)return null"));
   assert.ok(tax.includes("openStatementJournal(row.journal.id)"));
   assert.ok(!tax.includes("invoicePairs"));
@@ -1451,6 +1452,42 @@ test("VAT period summary nets every posted VAT journal line, including output se
   assert.ok(tax.includes("const periodVatMovement=taxRows.filter(row=>row.isVat).reduce"));
   assert.ok(tax.includes("const closingVat=openingVat+periodVatMovement"));
   assert.ok(tax.includes("رصيد آخر الفترة بعد جميع القيود"));
+});
+
+test("VAT classification follows the current posted-line account instead of stale invoice tax metadata", () => {
+  const taxStart = source.indexOf("const loadTaxReport=async()=>");
+  const taxEnd = source.indexOf("const accountChildren=new Map();", taxStart);
+  const tax = source.slice(taxStart, taxEnd);
+  assert.ok(tax.includes("const configuredAccountType=String(account&&account.taxType||accountTaxType||'').toLowerCase()"));
+  assert.ok(tax.includes("if(accountCode==='1410')return 'vat_input'"));
+  assert.ok(tax.includes("if(accountCode==='2110')return 'vat_output'"));
+  assert.ok(tax.includes("if(['vat_input','vat_output'].includes(configuredAccountType))return configuredAccountType"));
+  assert.ok(tax.includes("Old taxType/taxCode metadata on an invoice line is not sufficient after its account is changed"));
+});
+
+test("VAT report displays invoice base, VAT and gross totals and separates payment rows from output VAT sales", () => {
+  const taxStart = source.indexOf("const loadTaxReport=async()=>");
+  const taxEnd = source.indexOf("const accountChildren=new Map();", taxStart);
+  const tax = source.slice(taxStart, taxEnd);
+  assert.ok(tax.includes("const vatHeaders="));
+  assert.ok(tax.includes("الإجمالي قبل الضريبة"));
+  assert.ok(tax.includes("ضريبة القيمة المضافة"));
+  assert.ok(tax.includes("إجمالي الفاتورة"));
+  assert.ok(tax.includes("const vatTableRows=list=>"));
+  assert.ok(tax.includes("const vatPaymentRows=taxRows.filter(row=>row.type==='vat_output'&&row.isPayment)"));
+  assert.ok(tax.includes("const vatNetDifference=salesVat-purchaseVat"));
+  assert.ok(tax.includes("const paymentRows=taxTableRows(vatPaymentRows)"));
+});
+
+test("VAT Excel export keeps amounts numeric and includes input, output and net difference summary", () => {
+  const taxStart = source.indexOf("const loadTaxReport=async()=>");
+  const taxEnd = source.indexOf("const accountChildren=new Map();", taxStart);
+  const tax = source.slice(taxStart, taxEnd);
+  assert.ok(tax.includes("const vatRowsForExcel="));
+  assert.ok(tax.includes("const summaryExcelRows=["));
+  assert.ok(tax.includes("['الفرق بين المخرجات والمدخلات',vatNetDifference]"));
+  assert.ok(tax.includes("typeof cell.v==='number'"));
+  assert.ok(tax.includes("cell.z='#,##0.00;[Red]-#,##0.00;0.00'"));
 });
 
 test("withholding and addition reports include purchases, sales, independent journals and receivable/payable sides", () => {
