@@ -403,14 +403,13 @@ test("financial report summary totals appear directly below report filters and d
 });
 
 test("VAT input and output from all configured VAT accounts are netted into one balance-sheet asset or liability line", () => {
-  assert.match(source,/const financialTaxTypeForLine=line=>/);
-  assert.match(source,/financialTaxTypeForLine\\(line\\)/);
-  assert.match(source,/const vatNetPosition=balanceJournals\\.reduce/);
-  assert.match(source,/const vatAccountCodes=new Set\\(\\)/);
-  assert.match(source,/vatAccountCodes\\.has\\(String\\(row\\.account\\.code\\)\\)/);
-  assert.match(source,/صافي ضريبة القيمة المضافة \\(مدخلات ومخرجات وسدادات\\)/);
-  assert.match(source,/const balanceAssetRows=statementRowsWithBalance\\(account=>account\\.type==='asset'&&!account\\.isGroup&&!vatAccountCodes\\.has/);
-  assert.match(source,/const balanceLiabilityRows=statementRowsWithBalance\\(account=>account\\.type==='liability'&&!account\\.isGroup&&!vatAccountCodes\\.has/);
+  assert.ok(source.includes("const financialTaxTypeForLine=line=>"));
+  assert.ok(source.includes("const vatNetPosition=balanceJournals.reduce"));
+  assert.ok(source.includes("const vatAccountCodes=new Set()"));
+  assert.ok(source.includes("vatAccountCodes.has(String(row.account.code))"));
+  assert.ok(source.includes("صافي ضريبة القيمة المضافة (مدخلات ومخرجات وسدادات)"));
+  assert.ok(source.includes("const balanceAssetRows=statementRowsWithBalance(account=>account.type==='asset'&&!account.isGroup&&!vatAccountCodes.has"));
+  assert.ok(source.includes("const balanceLiabilityRows=statementRowsWithBalance(account=>account.type==='liability'&&!account.isGroup&&!vatAccountCodes.has"));
 });
 
 test("financing account 2150 uses an isolated financier registry rather than suppliers, partners or users", () => {
@@ -708,15 +707,15 @@ test("withholding invoice journal lines inherit the same supplier/customer analy
 });
 
 test("income statement tax disclosure uses configured tax types and links to the unified tax report", () => {
-  assert.match(source, /const incomeTaxMetric=\\(label,value,target\\)=>h\\("button"/);
-  assert.match(source, /incomeTaxLines=periodJournals\\.flatMap/);
-  assert.match(source, /financialTaxTypeForLine\\(line\\)/);
-  assert.match(source, /incomeTaxMetric\\("ضريبة مدخلات المشتريات — جميع الأكواد"/);
-  assert.match(source, /incomeTaxMetric\\("ضريبة مخرجات المبيعات — جميع الأكواد"/);
-  assert.match(source, /incomeTaxMetric\\("ضريبة الخصم — مدين لصالح الشركة"/);
-  assert.match(source, /incomeTaxMetric\\("ضريبة الإضافة — دائن مستحقة"/);
-  assert.match(source, /target==="tax"\\?setTab\\("tax"\\)/);
-  assert.match(source, /اضغط رقم القيد في الجدول لعرض مستند السداد أو الفاتورة والقيد بالكامل/);
+  assert.ok(source.includes('const incomeTaxMetric=(label,value,target)=>h("button"'));
+  assert.ok(source.includes("incomeTaxLines=periodJournals.flatMap"));
+  assert.ok(source.includes("financialTaxTypeForLine(line)"));
+  assert.ok(source.includes('incomeTaxMetric("ضريبة مدخلات المشتريات — جميع الأكواد"'));
+  assert.ok(source.includes('incomeTaxMetric("ضريبة مخرجات المبيعات — جميع الأكواد"'));
+  assert.ok(source.includes('incomeTaxMetric("ضريبة الخصم — مدين لصالح الشركة"'));
+  assert.ok(source.includes('incomeTaxMetric("ضريبة الإضافة — دائن مستحقة"'));
+  assert.ok(source.includes('target==="tax"?setTab("tax")'));
+  assert.ok(source.includes("اضغط رقم القيد في الجدول لعرض مستند السداد أو الفاتورة والقيد بالكامل"));
 });
 
 
