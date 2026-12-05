@@ -2271,7 +2271,7 @@ const panelNode=tableNode&&tableNode.closest("section[data-pest-export-scope='pa
   const accountOption=screenAccountFilterOptions.find(item=>String(item.value)===String(screenAccountFilter||''))||null;
   const centerOption=screenCostCenterFilterOptions.find(item=>String(item.value)===String(screenCostCenterFilter||''))||null;
   const dateColumnIndex=(headers||[]).findIndex(value=>/(تاريخ|التاريخ|date)/i.test(screenSearchText(value)||''));
-  const dateFilterVisible=dateColumnIndex>=0;
+  const dateFilterVisible=dateColumnIndex>=0&&!(options&&options.hideDateFilter);
   const source=Array.isArray(data)?data:[];
   const filtered=source.filter(row=>{
    const rowText=normalizeMatch(screenSearchText(row));
