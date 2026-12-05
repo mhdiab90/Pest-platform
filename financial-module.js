@@ -5492,7 +5492,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
    if(!Excel||!Excel.utils||!Excel.utils.book_new||!Excel.utils.aoa_to_sheet||!Excel.utils.book_append_sheet||!Excel.writeFile){setTaxReportError('مكتبة Excel غير متاحة. حدّث الصفحة ثم أعد المحاولة.');return;}
    try{
     const workbook=Excel.utils.book_new();
-    const rowsForExcel=list=>list.map(row=>[row.journal.date,row.journal.number||row.journal.id,row.documentNumber,row.categoryLabel,row.partyName,row.partyTax,row.accountCode,row.accountName,row.taxCode,row.debit,row.credit,row.isVat?row.vatAmount:row.amount]);
+    const rowsForExcel=list=>list.map(row=>[row.journal.date,row.journal.number||row.journal.id,row.documentNumber,row.categoryLabel,row.partyName,row.partyTax,row.accountCode+' — '+row.accountName,row.taxCode+(row.taxCodeName&&row.taxCodeName!=='—'?' — '+row.taxCodeName:''),row.debit,row.credit,row.isVat?row.vatAmount:row.amount]);
     const sheetRows=[
      ['تقرير الضرائب — كل القيود المرحلة من '+taxPeriod.from+' إلى '+taxPeriod.to],[],
      ['ضريبة القيمة المضافة — المشتريات / مدخلات'],taxHeaders,...rowsForExcel(vatPurchaseRows),[],
