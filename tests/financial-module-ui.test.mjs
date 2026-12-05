@@ -846,7 +846,7 @@ test("refundable third-party deposits have a separate analytic registry, picker,
   assert.match(source, /value:"securityDepositParty",label:"تأمينات مستردة لدى الغير"/);
   assert.match(source, /securityDepositParty:"كشف حساب تأمينات مستردة لدى الغير"/);
   assert.match(source, /securityDepositParties:\{\}/);
-  assert.match(indexHtml, /20261205-vat-report-current-account-totals-v1/);
+  assert.match(indexHtml, /20261205-vat-excel-standard-format-v2/);
 });
 
 test("refundable deposit quick coding works in journal entry, review editing, and legacy archive correction", () => {
@@ -961,7 +961,7 @@ test("journal register filters entries by account code or account name across al
   assert.ok(journal.includes("setJournalAccountSearch('')"));
   assert.ok(journal.includes("accountFilteredJournalRows.length"));
   assert.ok(journal.includes("accountFilteredJournalRows.map"));
-  assert.ok(indexHtml.includes("20261205-vat-report-current-account-totals-v1"));
+  assert.ok(indexHtml.includes("20261205-vat-excel-standard-format-v2"));
 });
 
 test("financial attachment manager uses the financial API to unlink invoice metadata", () => {
@@ -1035,7 +1035,7 @@ test("comprehensive journal search includes hidden line-level account, party and
   assert.match(source, /journalPartyByCode\.get\(partyId\)/);
   assert.match(source, /journalCenterByCode\.get\(centerCode\)/);
   assert.match(source, /'data-search':journalRecordSearchText\(x\)/);
-  assert.match(indexHtml, /20261205-vat-report-current-account-totals-v1/);
+  assert.match(indexHtml, /20261205-vat-excel-standard-format-v2/);
 });
 
 
@@ -1172,7 +1172,7 @@ test("daily and review journal amount inputs automatically fill the remaining op
   assert.ok(source.includes("if(editingManaged)return {lines:nextLines,autoCell:null}"));
   assert.ok(source.includes('const side=difference>0?"credit":"debit"'));
   assert.ok(source.includes("يمكنك تعديل القيمة يدويًا"));
-  assert.ok(source.includes("20261205-vat-report-current-account-totals-v1"));
+  assert.ok(source.includes("20261205-vat-excel-standard-format-v2"));
 });
 
 
@@ -1233,7 +1233,7 @@ test("invoice coding uses in-screen quick-add and closes only after the final un
   assert.ok(source.includes("if(!ocrSuggestions.party&&!remainingItems.length)setInvoiceCodingModalOpen(false)"));
   assert.ok(source.includes("partyId:code,partyName:partyName(saved),partyTaxNumber:partyTaxNumber(saved)"));
   assert.ok(source.includes("itemCode:code"));
-  assert.ok(source.includes('window.PEST_FINANCE_MODULE_VERSION="20261205-vat-report-current-account-totals-v1"'));
+  assert.ok(source.includes('window.PEST_FINANCE_MODULE_VERSION="20261205-vat-excel-standard-format-v2"'));
 });
 
 
@@ -1277,7 +1277,7 @@ test("customer and supplier invoice journal preview displays the analytic party 
   assert.match(source,/invoiceAnalyticPartyControl\(accountCode,key,options\.partyType,options\.partyId\)/);
   assert.match(source,/analyticPickerWithAdd\('الطرف التحليلي'/);
   assert.match(source,/table\(\['الحساب المحاسبي','البيان','مركز التكلفة','الطرف التحليلي','مدين','دائن','إجراء'\]/);
-  assert.match(source,/20261205-vat-report-current-account-totals-v1/);
+  assert.match(source,/20261205-vat-excel-standard-format-v2/);
 });
 
 test("invoice entry and reviewer correction expose warehouse selection and backend rejects unknown warehouse codes", () => {
@@ -1375,7 +1375,7 @@ test("personal custody workspace displays approved recoverable and expensed empl
   assert.match(indexHtml, /سجل السلف للموظف/);
   assert.match(indexHtml, /السلفة المستحقة قابلة للاسترداد/);
   assert.match(indexHtml, /employeeAdvanceExpenseTotal|cashCustodyAdvanceExpenseTotal/);
-  assert.match(indexHtml, /20261205-vat-report-current-account-totals-v1/);
+  assert.match(indexHtml, /20261205-vat-excel-standard-format-v2/);
 });
 
 
@@ -1481,16 +1481,25 @@ test("VAT report displays invoice base, VAT and gross totals and separates payme
   assert.ok(tax.includes("const paymentRows=taxTableRows(vatPaymentRows)"));
 });
 
-test("VAT Excel export keeps amounts numeric and includes input, output and net difference summary", () => {
+test("VAT Excel export matches standard financial report styling and preserves numeric amounts", () => {
   const taxStart = source.indexOf("const loadTaxReport=async()=>");
   const taxEnd = source.indexOf("const accountChildren=new Map();", taxStart);
   const tax = source.slice(taxStart, taxEnd);
   assert.ok(tax.includes("const vatRowsForExcel="));
   assert.ok(tax.includes("vatRowsForExcel=list=>groupVatRows(list)"));
   assert.ok(tax.includes("const summaryExcelRows=["));
-  assert.ok(tax.includes("['الفرق بين المخرجات والمدخلات',vatNetDifference]"));
   assert.ok(tax.includes("typeof cell.v==='number'"));
-  assert.ok(tax.includes("cell.z='#,##0.00;[Red]-#,##0.00;0.00'"));
+  assert.ok(tax.includes("cell.t='n'"));
+  assert.ok(tax.includes("cell.z=amountFormat"));
+  assert.ok(tax.includes("numFmt:amountFormat"));
+  assert.ok(tax.includes("fgColor:{rgb:'17365D'}"));
+  assert.ok(tax.includes("fgColor:{rgb:'1F4E78'}"));
+  assert.ok(tax.includes("fgColor:{rgb:'EAF0F6'}"));
+  assert.ok(tax.includes("bodyStripe%2===0?'F3F6FA':'FFFFFF'"));
+  assert.ok(tax.includes("sheet['!merges']=[{s:{r:0,c:0},e:{r:0,c:lastColumn}},...sectionMerges]"));
+  assert.ok(tax.includes("sheet['!pageSetup']={orientation:'landscape',fitToWidth:1,fitToHeight:0}"));
+  assert.ok(tax.includes("sheet['!autofilter']={ref:'A'+(firstVatHeader+1)+':'+cellAt(lastVatRow,lastColumn)}"));
+  assert.ok(tax.includes("sheet['!views']=[{RTL:true,state:'frozen',ySplit:5,topLeftCell:'A6'}]"));
 });
 
 test("withholding and addition reports include purchases, sales, independent journals and receivable/payable sides", () => {
