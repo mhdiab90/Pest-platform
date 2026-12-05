@@ -1480,13 +1480,14 @@ test("tax Excel export writes all journal VAT, settlement and purchase/sales wit
 });
 
 
-test("dated finance tables show from/to date filters and apply them to the row date column", () => {
-  assert.ok(source.includes("const [screenDateFrom,setScreenDateFrom]=React.useState(''),[screenDateTo,setScreenDateTo]=React.useState('')"));
+test("dated finance tables show independent from/to date filters on every screen and apply them to the row date column", () => {
+  assert.ok(source.includes("const [screenDateFilters,setScreenDateFilters]=React.useState({})"));
+  assert.ok(source.includes("const screenDateFilter=screenDateFilters[tab]||{from:'',to:''}"));
   assert.ok(source.includes("const dateColumnIndex=(headers||[]).findIndex"));
-  assert.ok(source.includes("field('من تاريخ',screenDateFrom,setScreenDateFrom,'date')"));
-  assert.ok(source.includes("field('إلى تاريخ',screenDateTo,setScreenDateTo,'date')"));
+  assert.ok(source.includes("field('من تاريخ',screenDateFilter.from"));
+  assert.ok(source.includes("field('إلى تاريخ',screenDateFilter.to"));
   assert.ok(source.includes("tableDateForRow(row,dateColumnIndex)"));
-  assert.ok(source.includes("rowDate<screenDateFrom"));
-  assert.ok(source.includes("rowDate>screenDateTo"));
+  assert.ok(source.includes("rowDate<screenDateFilter.from"));
+  assert.ok(source.includes("rowDate>screenDateFilter.to"));
   assert.ok(source.includes("مسح فترة التاريخ"));
 });
