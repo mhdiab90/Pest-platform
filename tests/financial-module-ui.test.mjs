@@ -402,15 +402,14 @@ test("financial report summary totals appear directly below report filters and d
   assert.doesNotMatch(reportsSource,/trialIntegrityNote/);
 });
 
-test("VAT input and output plus posted settlements are netted into a single asset or liability line", () => {
-  assert.match(source,/const vatInputBalance=balanceTrial\.find\(row=>String\(row\.account\.code\)==="1410"\)/);
-  assert.match(source,/const vatOutputBalance=balanceTrial\.find\(row=>String\(row\.account\.code\)==="2110"\)/);
-  assert.match(source,/const vatNetPosition=/);
-  assert.match(source,/sumFrom\(balanceTrial\.filter\(row=>String\(row\.account\.code\)!=="1410"\),'asset'\)\+vatNetReceivable/);
-  assert.match(source,/String\(x\.account\.code\)!=="2110"/);
-  assert.match(source,/صافي ضريبة القيمة المضافة \(مدخلات ومخرجات وسدادات\)/);
-  assert.match(source,/const balanceAssetRows=statementRowsWithBalance\(account=>account\.type==='asset'&&!account\.isGroup&&String\(account\.code\)!=="1410"/);
-  assert.match(source,/const balanceLiabilityRows=statementRowsWithBalance\(account=>account\.type==='liability'&&!account\.isGroup&&String\(account\.code\)!=="2110"/);
+test("VAT input and output from all configured VAT accounts are netted into one balance-sheet asset or liability line", () => {
+  assert.ok(source.includes("const financialTaxTypeForLine=line=>"));
+  assert.ok(source.includes("const vatNetPosition=balanceJournals.reduce"));
+  assert.ok(source.includes("const vatAccountCodes=new Set()"));
+  assert.ok(source.includes("vatAccountCodes.has(String(row.account.code))"));
+  assert.ok(source.includes("صافي ضريبة القيمة المضافة (مدخلات ومخرجات وسدادات)"));
+  assert.ok(source.includes("const balanceAssetRows=statementRowsWithBalance(account=>account.type==='asset'&&!account.isGroup&&!vatAccountCodes.has"));
+  assert.ok(source.includes("const balanceLiabilityRows=statementRowsWithBalance(account=>account.type==='liability'&&!account.isGroup&&!vatAccountCodes.has"));
 });
 
 test("financing account 2150 uses an isolated financier registry rather than suppliers, partners or users", () => {
@@ -707,15 +706,16 @@ test("withholding invoice journal lines inherit the same supplier/customer analy
   assert.match(apiSource, /Object\.assign\(\{accountCode:tax\.accountCode,debit:0,credit:amount,[\s\S]*taxParty\)/);
 });
 
-test("income statement tax disclosure separates VAT inputs, outputs, settlement, refunds and withholding with drill-through", () => {
-  assert.match(source, /const incomeTaxMetric=\(label,value,accountCode\)=>h\("button"/);
-  assert.match(source, /incomeTaxMetric\("ضريبة مدخلات المشتريات — 1410"/);
-  assert.match(source, /incomeTaxMetric\("ضريبة مخرجات المبيعات — 2110"/);
-  assert.match(source, /incomeTaxMetric\("المسدد من القيمة المضافة — 2110"/);
-  assert.match(source, /incomeTaxMetric\("ضريبة الخصم والإضافة المستحقة — 2120"/);
-  assert.match(source, /incomeTaxMetric\("المسدّد من الخصم والإضافة — 2120"/);
-  assert.match(source, /onClick:\(\)=>openStatementAccount\(accountCode\)/);
-  assert.match(source, /اضغط رقم القيد في الجدول لعرض مستند السداد أو الفاتورة والقيد بالكامل/);
+test("income statement tax disclosure uses configured tax types and links to the unified tax report", () => {
+  assert.ok(source.includes('const incomeTaxMetric=(label,value,target)=>h("button"'));
+  assert.ok(source.includes("incomeTaxLines=periodJournals.flatMap"));
+  assert.ok(source.includes("financialTaxTypeForLine(line)"));
+  assert.ok(source.includes('incomeTaxMetric("ضريبة مدخلات المشتريات — جميع الأكواد"'));
+  assert.ok(source.includes('incomeTaxMetric("ضريبة مخرجات المبيعات — جميع الأكواد"'));
+  assert.ok(source.includes('incomeTaxMetric("ضريبة الخصم — مدين لصالح الشركة"'));
+  assert.ok(source.includes('incomeTaxMetric("ضريبة الإضافة — دائن مستحقة"'));
+  assert.ok(source.includes('target==="tax"?setTab("tax")'));
+  assert.ok(source.includes("اضغط رقم القيد في الجدول لعرض مستند السداد أو الفاتورة والقيد بالكامل"));
 });
 
 
@@ -1422,3 +1422,72 @@ test("treasury party picker can clear a selected customer or supplier and the in
   assert.match(apiSource, /linkedInvoiceId:l.linkedInvoiceId/);
 });
 
+
+
+test("tax reports use exact date filters and include every posted journal tax line without requiring a linked invoice", () => {
+  const taxStart = source.indexOf("const loadTaxReport=async()=>");
+  const taxEnd = source.indexOf("const accountChildren=new Map();", taxStart);
+  const tax = source.slice(taxStart, taxEnd);
+  assert.ok(taxStart >= 0 && taxEnd > taxStart);
+  assert.ok(tax.includes('taxPeriod.from'));
+  assert.ok(tax.includes('taxPeriod.to'));
+  assert.ok(tax.includes("const journalsInPeriod=journals.filter(journal=>inRange(journal.date))"));
+  assert.ok(tax.includes("const taxRows=journalsInPeriod.flatMap"));
+  assert.ok(tax.includes("const vatPurchaseRows=taxRows.filter(row=>row.type==='vat_input')"));
+  assert.ok(tax.includes("const vatSalesRows=taxRows.filter(row=>row.type==='vat_output')"));
+  assert.ok(tax.includes("if(!type||Math.abs(debit)+Math.abs(credit)<0.005)return null"));
+  assert.ok(tax.includes("openStatementJournal(row.journal.id)"));
+  assert.ok(!tax.includes("invoicePairs"));
+  assert.ok(!tax.includes("linkedJournal(doc,'invoice')"));
+});
+
+test("VAT period summary nets every posted VAT journal line, including output settlements and input refunds", () => {
+  const taxStart = source.indexOf("const loadTaxReport=async()=>");
+  const taxEnd = source.indexOf("const accountChildren=new Map();", taxStart);
+  const tax = source.slice(taxStart, taxEnd);
+  assert.ok(tax.includes("const openingVat="));
+  assert.ok(tax.includes("const vatPayments=vatSalesRows.reduce"));
+  assert.ok(tax.includes("const vatRefunds=vatPurchaseRows.reduce"));
+  assert.ok(tax.includes("const periodVatMovement=taxRows.filter(row=>row.isVat).reduce"));
+  assert.ok(tax.includes("const closingVat=openingVat+periodVatMovement"));
+  assert.ok(tax.includes("رصيد آخر الفترة بعد جميع القيود"));
+});
+
+test("withholding and addition reports include purchases, sales, independent journals and receivable/payable sides", () => {
+  const taxStart = source.indexOf("const loadTaxReport=async()=>");
+  const taxEnd = source.indexOf("const accountChildren=new Map();", taxStart);
+  const tax = source.slice(taxStart, taxEnd);
+  assert.ok(tax.includes("const withholdingRows=taxRows.filter(row=>row.type==='withholding')"));
+  assert.ok(tax.includes("const additionRows=taxRows.filter(row=>row.type==='addition')"));
+  assert.ok(tax.includes("['purchase','sales','independent'].forEach(category=>"));
+  assert.ok(tax.includes("['forUs','againstUs'].forEach(side=>"));
+  assert.ok(tax.includes("account.type==='asset'?'forUs':account&&account.type==='liability'?'againstUs':'unclassified'"));
+  assert.ok(tax.includes("journalCategory=journal=>"));
+  assert.ok(tax.includes("ضرائب الخصم والإضافة — مشتريات ومبيعات وقيود يومية"));
+});
+
+test("tax Excel export writes all journal VAT, settlement and purchase/sales withholding/addition sections on one worksheet", () => {
+  const taxStart = source.indexOf("const loadTaxReport=async()=>");
+  const taxEnd = source.indexOf("const accountChildren=new Map();", taxStart);
+  const tax = source.slice(taxStart, taxEnd);
+  assert.ok(tax.includes('const sheetRows=['));
+  assert.ok(tax.includes("book_append_sheet(workbook,sheet,'موقف الضرائب')"));
+  assert.ok(tax.includes("ضريبة القيمة المضافة — المشتريات / مدخلات"));
+  assert.ok(tax.includes("ضريبة القيمة المضافة — المبيعات / مخرجات"));
+  assert.ok(tax.includes("تفاصيل سداد / تسوية ضريبة المخرجات"));
+  assert.ok(tax.includes("ضريبة الخصم والإضافة — كل القيود"));
+  assert.ok(tax.includes("sheetRows.push([], [name+' — '+transactionName(category)+' — '+sideName(side)]"));
+});
+
+
+test("dated finance tables show independent from/to date filters on every screen and apply them to the row date column", () => {
+  assert.ok(source.includes("const [screenDateFilters,setScreenDateFilters]=React.useState({})"));
+  assert.ok(source.includes("const screenDateFilter=screenDateFilters[tab]||{from:'',to:''}"));
+  assert.ok(source.includes("const dateColumnIndex=(headers||[]).findIndex"));
+  assert.ok(source.includes("field('من تاريخ',screenDateFilter.from"));
+  assert.ok(source.includes("field('إلى تاريخ',screenDateFilter.to"));
+  assert.ok(source.includes("tableDateForRow(row,dateColumnIndex)"));
+  assert.ok(source.includes("rowDate<screenDateFilter.from"));
+  assert.ok(source.includes("rowDate>screenDateFilter.to"));
+  assert.ok(source.includes("مسح فترة التاريخ"));
+});
