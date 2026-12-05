@@ -5311,9 +5311,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
   }
   setTaxReportLoading(true);setTaxReportError('');
   try{
-   const bootstrap=await api('?resource=bootstrap').catch(()=>null);
-   const configuredStart=String(bootstrap&&bootstrap.settings&&bootstrap.settings.accountingStartMonth||accountingStartMonth||from.slice(0,7));
-   const startMonth=/^\d{4}-\d{2}$/.test(configuredStart)?configuredStart:from.slice(0,7);
+   const startMonth=from.slice(0,7);
    const endMonth=to.slice(0,7);
    const [documentResult,journalResult,periodResult]=await Promise.all([
     api('?resource=documents'),
