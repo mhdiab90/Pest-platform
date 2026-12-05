@@ -5343,7 +5343,9 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
  },[tab,currentUser&&currentUser.uid]);
  const renderTax=()=>{
   const inRange=value=>String(value||'')>=taxPeriod.from&&String(value||'')<=taxPeriod.to;
-  const codeMap=new Map(rows(master.taxCodes).map(item=>[String(item.code),item]));
+  const taxCodeRows=rows(master.taxCodes);
+  const codeMap=new Map(taxCodeRows.map(item=>[String(item.code),item]));
+  const taxTypeByAccount=new Map(taxCodeRows.filter(item=>item.accountCode&&['vat_input','vat_output','withholding','addition'].includes(String(item.taxType||''))).map(item=>[String(item.accountCode),String(item.taxType)]));
   const accountMap=new Map(accounts.map(item=>[String(item.code),item]));
   const documentById=new Map(taxReportDocuments.map(item=>[String(item.id||''),item]));
   const documentByJournal=new Map();
@@ -5357,7 +5359,8 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
    const configured=String(taxCode&&taxCode.taxType||'').toLowerCase();
    if(['vat_input','vat_output','withholding','addition'].includes(stored))return stored;
    if(['vat_input','vat_output','withholding','addition'].includes(configured))return configured;
-   const accountCode=String(line&&line.accountCode||''),account=accountMap.get(accountCode);
+   const accountCode=String(line&&line.accountCode||''),account=accountMap.get(accountCode),accountTaxType=taxTypeByAccount.get(accountCode);
+   if(['vat_input','vat_output','withholding','addition'].includes(accountTaxType))return accountTaxType;
    const accountName=cleanTaxText(account&&account.name||'');
    const description=cleanTaxText([line&&line.description,journal&&journal.description].filter(Boolean).join(' '));
    if(accountCode==='1410')return 'vat_input';
@@ -5480,7 +5483,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
    ['purchase','sales','independent'].forEach(category=>{
     ['forUs','againstUs'].forEach(side=>{
      const list=(type==='withholding'?withholdingRows:additionRows).filter(row=>row.category===category&&row.side===side);
-     withTaxGroups.push(panel(name+' — '+transactionName(category)+' — '+sideName(side),'كل سطور '+name+' في القيود المرحلة، سواء كانت من فواتير أو قيود يومية مستقلة.',table(taxHeaders,list.length?taxTableRows(list):emptyRows('لا توجد حركات ضمن هذا التصنيف في الفترة المحددة.'))));
+     withTaxGroups.push(panel(name+' — '+transactionName(category)+' — '+sideName(side),'كل سطور '+name+' في القيود المرحلة، سواء كانت من فواتير أو قيود يومية مستقلة.',table(taxHeaders,list.length?taxTableRows(list):emptyRows('لا توجد حركات ضمن هذا التصنيف في الفترة المحددة.'),undefined,{hideDateFilter:true})));
     });
    });
   });
@@ -5539,10 +5542,10 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
    !taxReportLoaded?h('div',{className:'rounded-xl border p-4 text-center text-slate-500'},taxReportLoading?'جارٍ تحميل جميع القيود المرحلة...':'اضغط عرض التقرير لتحميل القيود المرحلة واستخراج سطور الضرائب فقط.'):null,
    taxReportLoaded?h('div',{className:'flex flex-wrap gap-3 text-xs rounded-xl border bg-slate-50 p-3'},...statusRows):null,
    taxReportLoaded?panel('ملخص موقف ضريبة القيمة المضافة','يشمل جميع قيود VAT خلال الفترة، بما فيها قيود اليومية اليدوية وسدادات الضريبة والرديات.',h('div',{className:'space-y-2'},h('div',{className:'grid grid-cols-2 md:grid-cols-4 gap-2'},metric('ضريبة مدخلات المشتريات',fmt(purchaseVat)),metric('ضريبة مخرجات المبيعات',fmt(salesVat)),metric('سداد / تسوية المخرجات',fmt(vatPayments)),metric(closingVat>=0?'المستحق علينا':'الرصيد لنا',positionValue(closingVat))),table(['البيان','القيمة بالجنيه','التفسير'],summaryTableRows))):null,
-   taxReportLoaded?panel('ضريبة القيمة المضافة — كل قيود المشتريات / المدخلات','يشمل سطور ضريبة المدخلات من الفواتير والقيود اليومية اليدوية، ولا يشترط وجود مستند فاتورة مرتبط.',table(taxHeaders,vatPurchaseRows.length?taxTableRows(vatPurchaseRows):emptyRows('لا توجد سطور ضريبة مدخلات في الفترة المحددة.'))):null,
-   taxReportLoaded?panel('ضريبة القيمة المضافة — كل قيود المبيعات / المخرجات','يشمل سطور ضريبة المخرجات من فواتير المبيعات والقيود اليومية اليدوية، ولا يعرض قيودًا بلا VAT.',table(taxHeaders,vatSalesRows.length?taxTableRows(vatSalesRows):emptyRows('لا توجد سطور ضريبة مخرجات في الفترة المحددة.'))):null,
-   taxReportLoaded?panel('سداد ورديات ضريبة القيمة المضافة','حركات السداد تظهر من سطور المدين بحساب ضريبة المخرجات، والرديات من سطور الدائن بحساب ضريبة المدخلات.',h('div',{className:'space-y-3'},panel('سداد / تسوية ضريبة القيمة المضافة', 'كل سطور المدين على حساب ضريبة المخرجات خلال الفترة.',table(taxHeaders,paymentRows.length?paymentRows:emptyRows('لا توجد حركات سداد / تسوية.'))),panel('رد / تسوية ضريبة المدخلات','كل سطور الدائن على حساب ضريبة المدخلات خلال الفترة.',table(taxHeaders,refundRows.length?refundRows:emptyRows('لا توجد حركات رد / تسوية.'))))):null,
-   taxReportLoaded?panel('ضرائب الخصم والإضافة — مشتريات ومبيعات وقيود يومية', 'يعرض سطور الخصم والإضافة من جميع القيود المرحلة، ويفصل كل نوع بحسب المشتريات أو المبيعات أو القيود المستقلة، ثم بحسب الأرصدة المدينة أو الدائنة.',h('div',{className:'space-y-3'},...withTaxGroups,unclassifiedRows.length?panel('ضرائب خصم وإضافة غير مصنفة','الحساب المستخدم ليس أصلًا أو التزامًا؛ راجع طبيعة الحساب قبل اعتماد الإقرار.',table(taxHeaders,taxTableRows(unclassifiedRows))):null)):null,
+   taxReportLoaded?panel('ضريبة القيمة المضافة — كل قيود المشتريات / المدخلات','يشمل سطور ضريبة المدخلات من الفواتير والقيود اليومية اليدوية، ولا يشترط وجود مستند فاتورة مرتبط.',table(taxHeaders,vatPurchaseRows.length?taxTableRows(vatPurchaseRows):emptyRows('لا توجد سطور ضريبة مدخلات في الفترة المحددة.'),undefined,{hideDateFilter:true})):null,
+   taxReportLoaded?panel('ضريبة القيمة المضافة — كل قيود المبيعات / المخرجات','يشمل سطور ضريبة المخرجات من فواتير المبيعات والقيود اليومية اليدوية، ولا يعرض قيودًا بلا VAT.',table(taxHeaders,vatSalesRows.length?taxTableRows(vatSalesRows):emptyRows('لا توجد سطور ضريبة مخرجات في الفترة المحددة.'),undefined,{hideDateFilter:true})):null,
+   taxReportLoaded?panel('سداد ورديات ضريبة القيمة المضافة','حركات السداد تظهر من سطور المدين بحساب ضريبة المخرجات، والرديات من سطور الدائن بحساب ضريبة المدخلات.',h('div',{className:'space-y-3'},panel('سداد / تسوية ضريبة القيمة المضافة', 'كل سطور المدين على حساب ضريبة المخرجات خلال الفترة.',table(taxHeaders,paymentRows.length?paymentRows:emptyRows('لا توجد حركات سداد / تسوية.'),undefined,{hideDateFilter:true})),panel('رد / تسوية ضريبة المدخلات','كل سطور الدائن على حساب ضريبة المدخلات خلال الفترة.',table(taxHeaders,refundRows.length?refundRows:emptyRows('لا توجد حركات رد / تسوية.'),undefined,{hideDateFilter:true})))):null,
+   taxReportLoaded?panel('ضرائب الخصم والإضافة — مشتريات ومبيعات وقيود يومية', 'يعرض سطور الخصم والإضافة من جميع القيود المرحلة، ويفصل كل نوع بحسب المشتريات أو المبيعات أو القيود المستقلة، ثم بحسب الأرصدة المدينة أو الدائنة.',h('div',{className:'space-y-3'},...withTaxGroups,unclassifiedRows.length?panel('ضرائب خصم وإضافة غير مصنفة','الحساب المستخدم ليس أصلًا أو التزامًا؛ راجع طبيعة الحساب قبل اعتماد الإقرار.',table(taxHeaders,taxTableRows(unclassifiedRows),undefined,{hideDateFilter:true})):null)):null,
    panel('دليل الأكواد الضريبية','الأكواد وأنواع الضرائب المعرفة في النظام. تُستخدم مع نوع الضريبة وحساب الأستاذ لتحديد السطر الضريبي.',table(['الكود','اسم الضريبة','النوع','النسبة','حساب الضريبة','بداية السريان'],taxCodeTable.length?taxCodeTable:emptyRows('لا توجد أكواد ضريبية معرفة.'))),
    h('p',{className:'text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3'},'تنبيه: التقرير يقرأ القيود المرحلة فقط. سطور الحسابات 1410 و2110 تُصنف كمدخلات ومخرجات، وأي ضريبة خصم أو إضافة يجب أن تحمل نوع ضريبة أو كودًا ضريبيًا أو بيانًا واضحًا على حساب الضريبة. راجع الحسابات غير المصنفة قبل تقديم الإقرار.')
   ));
