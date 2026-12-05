@@ -1474,6 +1474,8 @@ test("VAT report displays invoice base, VAT and gross totals and separates payme
   assert.ok(tax.includes("ضريبة القيمة المضافة"));
   assert.ok(tax.includes("إجمالي الفاتورة"));
   assert.ok(tax.includes("const vatTableRows=list=>"));
+  assert.ok(tax.includes("const groupVatRows=list=>"));
+  assert.ok(tax.includes("const grouped=groupVatRows(list)"));
   assert.ok(tax.includes("const vatPaymentRows=taxRows.filter(row=>row.type==='vat_output'&&row.isPayment)"));
   assert.ok(tax.includes("const vatNetDifference=salesVat-purchaseVat"));
   assert.ok(tax.includes("const paymentRows=taxTableRows(vatPaymentRows)"));
@@ -1484,6 +1486,7 @@ test("VAT Excel export keeps amounts numeric and includes input, output and net 
   const taxEnd = source.indexOf("const accountChildren=new Map();", taxStart);
   const tax = source.slice(taxStart, taxEnd);
   assert.ok(tax.includes("const vatRowsForExcel="));
+  assert.ok(tax.includes("vatRowsForExcel=list=>groupVatRows(list)"));
   assert.ok(tax.includes("const summaryExcelRows=["));
   assert.ok(tax.includes("['الفرق بين المخرجات والمدخلات',vatNetDifference]"));
   assert.ok(tax.includes("typeof cell.v==='number'"));
