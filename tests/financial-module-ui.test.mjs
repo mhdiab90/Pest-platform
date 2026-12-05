@@ -1458,13 +1458,14 @@ test("withholding and addition reports are split by receivable asset and payable
   const taxStart = source.indexOf("const loadTaxReport=async()=>");
   const taxEnd = source.indexOf("const accountChildren=new Map();", taxStart);
   const tax = source.slice(taxStart, taxEnd);
-  assert.match(tax, /type==='withholding'/);
-  assert.match(tax, /type==='addition'/);
-  assert.match(tax, /side:account&&account\.type==='asset'\?'forUs':account&&account\.type==='liability'\?'againstUs':'unclassified'/);
-  assert.match(tax, /withholdingForUs/);
-  assert.match(tax, /withholdingAgainstUs/);
-  assert.match(tax, /additionForUs/);
-  assert.match(tax, /additionAgainstUs/);
+  assert.ok(taxStart >= 0 && taxEnd > taxStart);
+  assert.ok(tax.includes("['withholding','addition'].includes(item.type)"));
+  assert.ok(tax.includes("type:item.type"));
+  assert.ok(tax.includes("side:account&&account.type==='asset'?'forUs':account&&account.type==='liability'?'againstUs':'unclassified'"));
+  assert.ok(tax.includes("withholdingForUs"));
+  assert.ok(tax.includes("withholdingAgainstUs"));
+  assert.ok(tax.includes("additionForUs"));
+  assert.ok(tax.includes("additionAgainstUs"));
 });
 
 test("tax Excel export writes VAT purchases, sales, payment summary and withholding/addition tables on one worksheet", () => {
