@@ -2306,14 +2306,14 @@ const panelNode=tableNode&&tableNode.closest("section[data-pest-export-scope='pa
    scrollbarGutter:'stable'
   },scrollStyle||{});
   return h('div',{'data-pest-export-scope':'table','data-pest-export-title':exportTitle,className:'min-w-0 pest-finance-table-container'},
-   showSearch?h('div',{className:'flex flex-wrap items-end justify-between gap-2 mb-2 no-print'},
-    h('div',{className:'min-w-[220px] flex-1 max-w-xl'},field(t('بحث شامل','Comprehensive search'),screenTableSearch,setScreenTableSearch,'search')),
+   (showSearch||dateFilterVisible)?h('div',{className:'flex flex-wrap items-end justify-between gap-2 mb-2 no-print'},
+    showSearch?h('div',{className:'min-w-[220px] flex-1 max-w-xl'},field(t('بحث شامل','Comprehensive search'),screenTableSearch,setScreenTableSearch,'search')):null,
     dateFilterVisible?h('div',{className:'flex flex-wrap items-end gap-2'},
      field('من تاريخ',screenDateFilter.from,value=>setScreenDateFilters(old=>Object.assign({},old,{[tab]:Object.assign({},old[tab]||{from:'',to:''},{from:value})})),'date'),
      field('إلى تاريخ',screenDateFilter.to,value=>setScreenDateFilters(old=>Object.assign({},old,{[tab]:Object.assign({},old[tab]||{from:'',to:''},{to:value})})),'date'),
      (screenDateFilter.from||screenDateFilter.to)?button('مسح فترة التاريخ',()=>setScreenDateFilters(old=>Object.assign({},old,{[tab]:{from:'',to:''}})),'muted'):null
     ):null,
-    screenTableSearch?button(t('مسح البحث','Clear search'),()=>setScreenTableSearch(''),'muted'):null
+    showSearch&&screenTableSearch?button(t('مسح البحث','Clear search'),()=>setScreenTableSearch(''),'muted'):null
    ):null,
    canExportFinancialReport()?h('div',{className:'flex justify-end mb-2'},exportToolbar(null,exportTitle)):null,
    h('div',{role:'region','aria-label':'جدول '+exportTitle+' — مساحة تمرير مستقلة',tabIndex:0,className:'overflow-auto border border-slate-200 rounded-xl max-w-full bg-white shadow-sm pest-finance-table-wrap',style:tableScrollStyle},
