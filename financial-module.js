@@ -5486,8 +5486,21 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
    h('td',{className:'p-2 text-end'},fmt(row.credit)),
    h('td',{className:'p-2 text-end font-bold'},fmt(row.isVat?row.vatAmount:row.amount))
   ));
+  const groupVatRows=list=>{
+   const grouped=new Map();
+   list.forEach(row=>{
+    const key=String(row.document&&row.document.id||row.journal.id);
+    const existing=grouped.get(key);
+    if(!existing){grouped.set(key,Object.assign({},row));return;}
+    existing.vatAmount+=row.vatAmount;
+    existing.debit+=row.debit;
+    existing.credit+=row.credit;
+   });
+   return Array.from(grouped.values()).map(row=>Object.assign({},row,{vatTotalAmount:Math.abs(row.vatAmount)}));
+  };
   const vatTableRows=list=>{
-   const detail=list.map((row,index)=>h('tr',{key:String(row.journal.id)+'-'+row.index+'-vat-'+index,className:'border-t hover:bg-blue-50'},
+   const grouped=groupVatRows(list);
+   const detail=grouped.map((row,index)=>h('tr',{key:String(row.document&&row.document.id||row.journal.id)+'-vat-'+index,className:'border-t hover:bg-blue-50'},
     h('td',{className:'p-2 whitespace-nowrap'},row.journal.date||'—'),
     h('td',{className:'p-2'},h('button',{type:'button',className:'text-blue-700 underline font-bold',onClick:()=>void openStatementJournal(row.journal.id)},row.journal.number||row.journal.id)),
     h('td',{className:'p-2'},row.documentNumber),
@@ -5500,12 +5513,9 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
     h('td',{className:'p-2 text-end font-bold'},fmt(row.vatTotalAmount)),
     h('td',{className:'p-2 text-end'},fmt(row.invoiceTotalAmount))
    ));
-   const uniqueInvoices=new Map();
-   list.forEach(row=>{const key=String(row.document&&row.document.id||row.journal.id);if(!uniqueInvoices.has(key))uniqueInvoices.set(key,row);});
-   const uniqueRows=Array.from(uniqueInvoices.values());
-   const netTotal=uniqueRows.reduce((sum,row)=>sum+row.netAmount,0);
-   const vatTotal=list.reduce((sum,row)=>sum+row.vatTotalAmount,0);
-   const invoiceTotal=uniqueRows.reduce((sum,row)=>sum+row.invoiceTotalAmount,0);
+   const netTotal=grouped.reduce((sum,row)=>sum+row.netAmount,0);
+   const vatTotal=grouped.reduce((sum,row)=>sum+row.vatTotalAmount,0);
+   const invoiceTotal=grouped.reduce((sum,row)=>sum+row.invoiceTotalAmount,0);
    detail.push(h('tr',{key:'vat-total-row',className:'border-t-2 bg-slate-100 font-extrabold'},
     h('td',{className:'p-2',colSpan:8},'الإجمالي'),
     h('td',{className:'p-2 text-end'},fmt(netTotal)),
@@ -5552,12 +5562,10 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
    try{
     const workbook=Excel.utils.book_new();
     const rowsForExcel=list=>list.map(row=>[row.journal.date,row.journal.number||row.journal.id,row.documentNumber,row.categoryLabel,row.partyName,row.partyTax,row.accountCode+' — '+row.accountName,row.taxCode+(row.taxCodeName&&row.taxCodeName!=='—'?' — '+row.taxCodeName:''),row.debit,row.credit,row.isVat?row.vatAmount:row.amount]);
-    const vatRowsForExcel=list=>list.map(row=>[row.journal.date,row.journal.number||row.journal.id,row.documentNumber,row.categoryLabel,row.partyName,row.partyTax,row.accountCode+' — '+row.accountName,row.taxCode+(row.taxCodeName&&row.taxCodeName!=='—'?' — '+row.taxCodeName:''),Number(row.netAmount)||0,Number(row.vatTotalAmount)||0,Number(row.invoiceTotalAmount)||0]);
+    const vatRowsForExcel=list=>groupVatRows(list).map(row=>[row.journal.date,row.journal.number||row.journal.id,row.documentNumber,row.categoryLabel,row.partyName,row.partyTax,row.accountCode+' — '+row.accountName,row.taxCode+(row.taxCodeName&&row.taxCodeName!=='—'?' — '+row.taxCodeName:''),Number(row.netAmount)||0,Number(row.vatTotalAmount)||0,Number(row.invoiceTotalAmount)||0]);
     const vatExcelTotalsRow=list=>{
-     const uniqueInvoices=new Map();
-     list.forEach(row=>{const key=String(row.document&&row.document.id||row.journal.id);if(!uniqueInvoices.has(key))uniqueInvoices.set(key,row);});
-     const uniqueRows=Array.from(uniqueInvoices.values());
-     return ['الإجمالي','','','','','','','',uniqueRows.reduce((sum,row)=>sum+row.netAmount,0),list.reduce((sum,row)=>sum+row.vatTotalAmount,0),uniqueRows.reduce((sum,row)=>sum+row.invoiceTotalAmount,0)];
+     const grouped=groupVatRows(list);
+     return ['الإجمالي','','','','','','','',grouped.reduce((sum,row)=>sum+row.netAmount,0),grouped.reduce((sum,row)=>sum+row.vatTotalAmount,0),grouped.reduce((sum,row)=>sum+row.invoiceTotalAmount,0)];
     };
     const summaryExcelRows=[
      ['إجمالي ضريبة القيمة المضافة — مدخلات',purchaseVat],
