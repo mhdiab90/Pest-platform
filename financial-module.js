@@ -458,7 +458,8 @@ function FinanceModule(props){
  const [bankImports,setBankImports]=React.useState({}),[bankImportLines,setBankImportLines]=React.useState([]);
  const [search,setSearch]=React.useState(''),[masterPartySearch,setMasterPartySearch]=React.useState(''),[journalAccountSearch,setJournalAccountSearch]=React.useState(''),[screenTableSearch,setScreenTableSearch]=React.useState('');
  const [screenAccountFilter,setScreenAccountFilter]=React.useState(''),[screenCostCenterFilter,setScreenCostCenterFilter]=React.useState('');
- const [screenDateFrom,setScreenDateFrom]=React.useState(''),[screenDateTo,setScreenDateTo]=React.useState('');
+ const [screenDateFilters,setScreenDateFilters]=React.useState({});
+ const screenDateFilter=screenDateFilters[tab]||{from:'',to:''};
  const [masterImportKind,setMasterImportKind]=React.useState('customers'),[masterImportRows,setMasterImportRows]=React.useState([]),[masterImportName,setMasterImportName]=React.useState('');
  const [legacyImportPackage,setLegacyImportPackage]=React.useState(null),[legacyImportFileName,setLegacyImportFileName]=React.useState(""),[legacyImportProgress,setLegacyImportProgress]=React.useState(null);
  const [selectedMasterCodes,setSelectedMasterCodes]=React.useState([]);
@@ -2276,9 +2277,9 @@ const panelNode=tableNode&&tableNode.closest("section[data-pest-export-scope='pa
   const filtered=source.filter(row=>{
    const rowText=normalizeMatch(screenSearchText(row));
    if(query&&!rowText.includes(query))return false;
-   if(dateFilterVisible&&(screenDateFrom||screenDateTo)){
+   if(dateFilterVisible&&(screenDateFilter.from||screenDateFilter.to)){
     const rowDate=tableDateForRow(row,dateColumnIndex);
-    if(!rowDate||(screenDateFrom&&rowDate<screenDateFrom)||(screenDateTo&&rowDate>screenDateTo))return false;
+    if(!rowDate||(screenDateFilter.from&&rowDate<screenDateFilter.from)||(screenDateFilter.to&&rowDate>screenDateFilter.to))return false;
    }
    if(accountOption&&accountOption.value){
     const rawAccountText=tableFieldText(row,headers,'account');
@@ -2308,9 +2309,9 @@ const panelNode=tableNode&&tableNode.closest("section[data-pest-export-scope='pa
    showSearch?h('div',{className:'flex flex-wrap items-end justify-between gap-2 mb-2 no-print'},
     h('div',{className:'min-w-[220px] flex-1 max-w-xl'},field(t('بحث شامل','Comprehensive search'),screenTableSearch,setScreenTableSearch,'search')),
     dateFilterVisible?h('div',{className:'flex flex-wrap items-end gap-2'},
-     field('من تاريخ',screenDateFrom,setScreenDateFrom,'date'),
-     field('إلى تاريخ',screenDateTo,setScreenDateTo,'date'),
-     (screenDateFrom||screenDateTo)?button('مسح فترة التاريخ',()=>{setScreenDateFrom('');setScreenDateTo('');},'muted'):null
+     field('من تاريخ',screenDateFilter.from,value=>setScreenDateFilters(old=>Object.assign({},old,{[tab]:Object.assign({},old[tab]||{from:'',to:''},{from:value})})),'date'),
+     field('إلى تاريخ',screenDateFilter.to,value=>setScreenDateFilters(old=>Object.assign({},old,{[tab]:Object.assign({},old[tab]||{from:'',to:''},{to:value})})),'date'),
+     (screenDateFilter.from||screenDateFilter.to)?button('مسح فترة التاريخ',()=>setScreenDateFilters(old=>Object.assign({},old,{[tab]:{from:'',to:''}})),'muted'):null
     ):null,
     screenTableSearch?button(t('مسح البحث','Clear search'),()=>setScreenTableSearch(''),'muted'):null
    ):null,
@@ -5352,7 +5353,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
   taxReportDocuments.forEach(document=>{if(document&&document.journalId)documentByJournal.set(String(document.journalId),document);});
   const cleanTaxText=value=>String(value||'').toLowerCase().normalize('NFKD')
    .replace(/[\u064B-\u065F\u0670\u0640]/g,'').replace(/[أإآٱ]/g,'ا').replace(/[ةه]/g,'ه').replace(/ى/g,'ي')
-   .replace(/[\s\-_.,،/\\]+/g,'');
+   .replace(/[\s\-_.,،\/\\]+/g,'');
   const typeForLine=(journal,line)=>{
    const stored=String(line&&line.taxType||'').toLowerCase();
    const taxCode=codeMap.get(String(line&&line.taxCode||''));
@@ -5373,7 +5374,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
     if(/اضاف|addition/.test(accountName+' '+description))return 'addition';
     return 'withholding';
    }
-   if(/اضافه|addition/.test(accountName+' '+description))return 'addition';
+   if(/اضاف|addition/.test(accountName+' '+description))return 'addition';
    return '';
   };
   const journalDateValid=journal=>journal&&journal.status==='posted'&&/^\d{4}-\d{2}-\d{2}$/.test(String(journal.date||''));
