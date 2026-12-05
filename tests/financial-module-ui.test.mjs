@@ -1439,6 +1439,9 @@ test("tax reports use exact date filters and reconcile VAT only from linked post
   assert.match(tax, /noVatInvoices/);
   assert.match(tax, /vatPurchaseRows/);
   assert.match(tax, /vatSalesRows/);
+  assert.ok(tax.includes("missingTaxCashJournals"));
+  assert.ok(tax.includes("setTaxReportLoaded(false)"));
+  assert.ok(tax.includes("سندات سداد / استرداد ضريبي بلا قيد مرتبط"));
 });
 
 test("VAT period summary includes opening balance, tax authority payments, refunds and closing receivable/payable", () => {
