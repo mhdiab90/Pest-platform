@@ -1767,12 +1767,28 @@ const posting=accounts.filter(a=>!a.isGroup&&a.active!==false);
  const expenseCategoryDifference=otherExpenses-operatingExpenses-administrativeExpenses-financeExpenses-unclassifiedExpenses;
  const grossProfit=revenue-costOfSales,profit=grossProfit-otherExpenses;
  const cumulativeRevenue=sumFrom(balanceTrial,'revenue'),cumulativeExpenses=sumFrom(balanceTrial,'expense'),accumulatedProfit=cumulativeRevenue-cumulativeExpenses;
- const vatInputBalance=balanceTrial.find(row=>String(row.account.code)==="1410");
- const vatOutputBalance=balanceTrial.find(row=>String(row.account.code)==="2110");
- const vatNetPosition=(vatInputBalance?n(vatInputBalance.amount.debit)-n(vatInputBalance.amount.credit):0)+(vatOutputBalance?n(vatOutputBalance.amount.debit)-n(vatOutputBalance.amount.credit):0);
+ const financialTaxCodeMap=new Map(rows(master.taxCodes).map(item=>[String(item.code),item]));
+ const financialTaxTypeForLine=line=>{
+  const stored=String(line&&line.taxType||"").toLowerCase(),configured=financialTaxCodeMap.get(String(line&&line.taxCode||""));
+  if(["vat_input","vat_output","withholding","addition"].includes(stored))return stored;
+  if(configured&&["vat_input","vat_output","withholding","addition"].includes(String(configured.taxType||"")))return String(configured.taxType);
+  const code=String(line&&line.accountCode||"");
+  if(code==="1410")return "vat_input";
+  if(code==="2110")return "vat_output";
+  if(code==="2120")return "withholding_addition";
+  return "";
+ };
+ const vatNetPosition=balanceJournals.reduce((sum,journal)=>
+  sum+(journal.lines||[]).reduce((part,line)=>["vat_input","vat_output"].includes(financialTaxTypeForLine(line))?part+n(line.debit)-n(line.credit):part,0),0);
+ const vatAccountCodes=new Set();
+ balanceJournals.forEach(journal=>(journal.lines||[]).forEach(line=>{
+  if(!["vat_input","vat_output"].includes(financialTaxTypeForLine(line)))return;
+  const code=String(line.accountCode||""),account=accounts.find(item=>String(item.code)===code);
+  if(account&&["asset","liability"].includes(String(account.type||"")))vatAccountCodes.add(code);
+ }));
  const vatNetReceivable=Math.max(0,vatNetPosition),vatNetPayable=Math.max(0,-vatNetPosition);
- const assets=sumFrom(balanceTrial.filter(row=>String(row.account.code)!=="1410"),'asset')+vatNetReceivable;
- const liabilities=balanceTrial.filter(x=>x.account.type==='liability'&&String(x.account.code)!=="2110").reduce((sum,x)=>sum+x.amount.credit-x.amount.debit,0)+vatNetPayable;
+ const assets=sumFrom(balanceTrial.filter(row=>!vatAccountCodes.has(String(row.account.code))),'asset')+vatNetReceivable;
+ const liabilities=balanceTrial.filter(x=>x.account.type==='liability'&&!vatAccountCodes.has(String(x.account.code))).reduce((sum,x)=>sum+x.amount.credit-x.amount.debit,0)+vatNetPayable;
  const equity=balanceTrial.filter(x=>x.account.type==='equity').reduce((sum,x)=>sum+x.amount.credit-x.amount.debit,0)+accumulatedProfit;
  const cashCodeSet=new Set(['1110','1120',...rows(master.bankAccounts).map(x=>String(x.accountCode||x.code||''))]);
  const cashAccounts=balanceTrial.filter(x=>cashCodeSet.has(String(x.account.code))||x.account.isCash);
@@ -5818,7 +5834,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
  const vatNetBalanceSheetRow=vatNetReceivable>0.005
   ?h('tr',{key:'vat-net-asset',className:'border-t bg-slate-50 font-bold'},h('td',{className:'p-2'},'صافي ضريبة القيمة المضافة (مدخلات ومخرجات وسدادات)'),h('td',{className:'p-2 text-end'},fmt(vatNetReceivable)),h('td',{className:'p-2 text-end'},fmt(0)),h('td',{className:'p-2 text-end font-bold'},fmt(vatNetReceivable)+' مدين'))
   :null;
- const balanceAssetRows=statementRowsWithBalance(account=>account.type==='asset'&&!account.isGroup&&String(account.code)!=="1410",'debit',true).concat(vatNetBalanceSheetRow?[vatNetBalanceSheetRow]:[]);
+ const balanceAssetRows=statementRowsWithBalance(account=>account.type==='asset'&&!account.isGroup&&!vatAccountCodes.has(String(account.code)),'debit',true).concat(vatNetBalanceSheetRow?[vatNetBalanceSheetRow]:[]);
 
  const inventoryStatementRows=(()=>{
   const balanceTree=master.inventory&&master.inventory.balances||{},names=new Map(items.map(item=>[String(item.code),item.name]));
@@ -5842,19 +5858,20 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
  const vatNetLiabilitySheetRow=vatNetPayable>0.005
   ?h('tr',{key:'vat-net-liability',className:'border-t bg-slate-50 font-bold'},h('td',{className:'p-2'},'صافي ضريبة القيمة المضافة (مدخلات ومخرجات وسدادات)'),h('td',{className:'p-2 text-end'},fmt(0)),h('td',{className:'p-2 text-end'},fmt(vatNetPayable)),h('td',{className:'p-2 text-end font-bold'},fmt(vatNetPayable)+' دائن'))
   :null;
- const balanceLiabilityRows=statementRowsWithBalance(account=>account.type==='liability'&&!account.isGroup&&String(account.code)!=="2110",'credit',true).concat(vatNetLiabilitySheetRow?[vatNetLiabilitySheetRow]:[]);
+ const balanceLiabilityRows=statementRowsWithBalance(account=>account.type==='liability'&&!account.isGroup&&!vatAccountCodes.has(String(account.code)),'credit',true).concat(vatNetLiabilitySheetRow?[vatNetLiabilitySheetRow]:[]);
  const balanceEquityRows=statementRowsWithBalance(account=>account.type==='equity'&&!account.isGroup,'credit',true);
  const incomeTaxSourceMap=new Map(documents.map(document=>[String(document.id),document]));
- const incomeTaxLines=periodJournals.flatMap(journal=>(journal.lines||[]).map((line,index)=>({journal,line,index,source:incomeTaxSourceMap.get(String(journal.sourceId||""))})).filter(item=>["1410","2110","2120"].includes(String(item.line.accountCode))));
- const incomeVatLineSummary=code=>incomeTaxLines.filter(item=>String(item.line.accountCode)===String(code)).reduce((sum,item)=>({debit:sum.debit+n(item.line.debit),credit:sum.credit+n(item.line.credit)}),{debit:0,credit:0});
- const incomeVatInputCurrent=incomeVatLineSummary("1410"),incomeVatOutputCurrent=incomeVatLineSummary("2110"),incomeWithholdingCurrent=incomeVatLineSummary("2120");
+ const incomeTaxLines=periodJournals.flatMap(journal=>(journal.lines||[]).map((line,index)=>({journal,line,index,source:incomeTaxSourceMap.get(String(journal.sourceId||"")),taxType:financialTaxTypeForLine(line)})).filter(item=>["vat_input","vat_output","withholding","addition","withholding_addition"].includes(item.taxType)));
+ const incomeVatLineSummary=taxType=>incomeTaxLines.filter(item=>item.taxType===String(taxType)).reduce((sum,item)=>({debit:sum.debit+n(item.line.debit),credit:sum.credit+n(item.line.credit)}),{debit:0,credit:0});
+ const incomeVatInputCurrent=incomeVatLineSummary("vat_input"),incomeVatOutputCurrent=incomeVatLineSummary("vat_output"),incomeWithholdingCurrent=incomeVatLineSummary("withholding"),incomeAdditionCurrent=incomeVatLineSummary("addition"),incomeCombinedTaxCurrent=incomeVatLineSummary("withholding_addition");
  const incomeVatTaxRows=incomeTaxLines.sort((a,b)=>String(a.journal.date||"").localeCompare(String(b.journal.date||""))||String(a.journal.number||a.journal.id).localeCompare(String(b.journal.number||b.journal.id))).map(item=>{
-  const code=String(item.line.accountCode),movement=item.source&&item.source.movementType||"",description=item.line.description||item.journal.description||"",label=code==="1410"?(n(item.line.debit)>0?"ضريبة مدخلات":"رد / تسوية ضريبة مدخلات"):code==="2110"?(movement==="tax_payment"?"سداد قيمة مضافة":n(item.line.credit)>0?"ضريبة مخرجات":"تسوية / سداد قيمة مضافة"):movement==="tax_payment"?"سداد خصم وإضافة":"ضريبة خصم وإضافة";
-  return h("tr",{key:String(item.journal.id)+"-"+item.index,className:"border-t hover:bg-blue-50"},h("td",{className:"p-2 whitespace-nowrap"},item.journal.date||"—"),h("td",{className:"p-2"},h("button",{type:"button",className:"font-bold text-blue-700 underline",onClick:()=>openStatementJournal(item.journal.id)},item.journal.number||item.journal.id)),h("td",{className:"p-2"},code+" — "+label),h("td",{className:"p-2"},item.source&&(item.source.number||item.source.reference)||item.journal.reference||"—"),h("td",{className:"p-2 min-w-[220px]"},description),h("td",{className:"p-2 text-end"},fmt(item.line.debit)),h("td",{className:"p-2 text-end"},fmt(item.line.credit)));
+  const code=String(item.line.accountCode),movement=item.source&&item.source.movementType||"",description=item.line.description||item.journal.description||"",account=accounts.find(candidate=>String(candidate.code)===code),typeLabel=({vat_input:"ضريبة مدخلات",vat_output:"ضريبة مخرجات",withholding:"ضريبة خصم",addition:"ضريبة إضافة",withholding_addition:"سداد / تسوية خصم وإضافة"})[item.taxType]||"حركة ضريبية",label=item.taxType==="vat_input"&&n(item.line.credit)>0?"رد / تسوية ضريبة مدخلات":item.taxType==="vat_output"&&movement==="tax_payment"?"سداد قيمة مضافة":item.taxType==="vat_output"&&n(item.line.debit)>0?"تسوية / سداد مخرجات":typeLabel;
+  return h("tr",{key:String(item.journal.id)+"-"+item.index,className:"border-t hover:bg-blue-50"},h("td",{className:"p-2 whitespace-nowrap"},item.journal.date||"—"),h("td",{className:"p-2"},h("button",{type:"button",className:"font-bold text-blue-700 underline",onClick:()=>openStatementJournal(item.journal.id)},item.journal.number||item.journal.id)),h("td",{className:"p-2"},code+" — "+(account&&account.name||"حساب ضريبي غير معرف")+" / "+label),h("td",{className:"p-2"},item.source&&(item.source.number||item.source.reference)||item.journal.reference||"—"),h("td",{className:"p-2 min-w-[220px]"},description),h("td",{className:"p-2 text-end"},fmt(item.line.debit)),h("td",{className:"p-2 text-end"},fmt(item.line.credit)));
  });
- const incomeVatOpening=balanceFlat.filter(line=>String(line.date||"")<(period.from||"0000-00")+"-01"&&["1410","2110"].includes(String(line.accountCode))).reduce((sum,line)=>sum+n(line.debit)-n(line.credit),0);
- const incomeVatClosing=balanceFlat.filter(line=>["1410","2110"].includes(String(line.accountCode))).reduce((sum,line)=>sum+n(line.debit)-n(line.credit),0);
- const incomeTaxMetric=(label,value,accountCode)=>h("button",{type:"button",className:"rounded-xl border bg-white p-3 text-start hover:border-blue-400 hover:bg-blue-50",onClick:()=>openStatementAccount(accountCode)},h("div",{className:"text-xs text-slate-500"},label),h("div",{className:"mt-1 text-base font-extrabold"},fmt(value)),h("div",{className:"mt-1 text-[10px] text-blue-700"},"فتح كشف الحساب "+accountCode));
+ const incomeVatJournalMovement=journal=>(journal.lines||[]).reduce((sum,line)=>["vat_input","vat_output"].includes(financialTaxTypeForLine(line))?sum+n(line.debit)-n(line.credit):sum,0);
+ const incomeVatOpening=balanceJournals.filter(journal=>String(journal.date||"")<(period.from||"0000-00")+"-01").reduce((sum,journal)=>sum+incomeVatJournalMovement(journal),0);
+ const incomeVatClosing=balanceJournals.reduce((sum,journal)=>sum+incomeVatJournalMovement(journal),0);
+ const incomeTaxMetric=(label,value,target)=>h("button",{type:"button",className:"rounded-xl border bg-white p-3 text-start hover:border-blue-400 hover:bg-blue-50",onClick:()=>target==="tax"?setTab("tax"):openStatementAccount(target)},h("div",{className:"text-xs text-slate-500"},label),h("div",{className:"mt-1 text-base font-extrabold"},fmt(value)),h("div",{className:"mt-1 text-[10px] text-blue-700"},target==="tax"?"فتح تقرير الضرائب":"فتح كشف الحساب "+target));
  const incomeStatementContent=()=> {
   const sectionRow=label=>h('tr',{className:'pest-statement-section-main'},h('td',{colSpan:2,className:'p-3'},h('span',{className:'pest-statement-section-label'},label)));
   const summaryRow=(label,value,emphasis)=>{
@@ -5878,10 +5895,12 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
      button('فتح جاري الشركاء لمعالجة الحركات',()=>setTab('partnerCurrent'),'muted')
     ):null;
   const taxExplanationRows=[
-   ['ضريبة مدخلات المشتريات — 1410',incomeVatInputCurrent.debit],['مردودات / تسويات المدخلات — 1410',incomeVatInputCurrent.credit],
-   ['ضريبة مخرجات المبيعات — 2110',incomeVatOutputCurrent.credit],['المسدد من القيمة المضافة — 2110',incomeVatOutputCurrent.debit],
-   ['ضريبة الخصم والإضافة المستحقة — 2120',incomeWithholdingCurrent.credit],['المسدد من الخصم والإضافة — 2120',incomeWithholdingCurrent.debit],
-   ['صافي موقف القيمة المضافة — 1410/2110',incomeVatClosing]
+   ['ضريبة مدخلات المشتريات — مدين',incomeVatInputCurrent.debit],['مردودات / تسويات المدخلات — دائن',incomeVatInputCurrent.credit],
+   ['ضريبة مخرجات المبيعات — دائن',incomeVatOutputCurrent.credit],['تسويات / سداد المخرجات — مدين',incomeVatOutputCurrent.debit],
+   ['ضريبة الخصم — مدين / لصالح الشركة',incomeWithholdingCurrent.debit],['ضريبة الخصم — دائن / مستحقة',incomeWithholdingCurrent.credit],
+   ['ضريبة الإضافة — مدين / لصالح الشركة',incomeAdditionCurrent.debit],['ضريبة الإضافة — دائن / مستحقة',incomeAdditionCurrent.credit],
+   ['سداد / تسوية خصم وإضافة — 2120 مدين',incomeCombinedTaxCurrent.debit],['خصم وإضافة — 2120 دائن',incomeCombinedTaxCurrent.credit],
+   ['صافي موقف القيمة المضافة — كل الأكواد المرتبطة',incomeVatClosing]
   ].map((row,index)=>h('tr',{key:'tax-summary-'+index},h('td',{className:'p-2'},row[0]),h('td',{className:'p-2 text-end'},fmt(row[1]))));
   return h('div',{className:'space-y-3'},
    h('div',{className:'grid grid-cols-2 md:grid-cols-4 gap-2 pest-statement-kpis'},metric('إجمالي الإيرادات',fmt(revenue)),metric('تكلفة المبيعات',fmt(costOfSales)),metric('مجمل الربح',fmt(grossProfit)),metric('صافي الربح / الخسارة',fmt(profit))),
@@ -5890,13 +5909,16 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
    panel('إيضاحات ومراجعة قائمة الدخل','هذه التفاصيل للتفسير والمطابقة ولا تكرر مبالغ القائمة ولا تغيّر نتيجة الأعمال.',h('div',{className:'space-y-3'},
     panel("موقف الضرائب — إيضاح مستقل داخل قائمة الدخل","إيضاح رقابي مفصل لحركة الضريبة من القيود المرحلة. هذه الأرصدة ضريبية/ميزانية ولا تُضاف إلى الإيرادات أو المصروفات ولا تغيّر صافي الربح.",h("div",{className:"space-y-3"},
      h("div",{className:"grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2"},
-      incomeTaxMetric("ضريبة مدخلات المشتريات — 1410",incomeVatInputCurrent.debit,"1410"),
-      incomeTaxMetric("مردودات / تسويات المدخلات — 1410",incomeVatInputCurrent.credit,"1410"),
-      incomeTaxMetric("ضريبة مخرجات المبيعات — 2110",incomeVatOutputCurrent.credit,"2110"),
-      incomeTaxMetric("المسدد من القيمة المضافة — 2110",incomeVatOutputCurrent.debit,"2110"),
-      incomeTaxMetric("ضريبة الخصم والإضافة المستحقة — 2120",incomeWithholdingCurrent.credit,"2120"),
-      incomeTaxMetric("المسدّد من الخصم والإضافة — 2120",incomeWithholdingCurrent.debit,"2120"),
-      incomeTaxMetric("صافي موقف القيمة المضافة — 1410/2110",incomeVatClosing,"1410")
+      incomeTaxMetric("ضريبة مدخلات المشتريات — جميع الأكواد",incomeVatInputCurrent.debit,"tax"),
+      incomeTaxMetric("مردودات / تسويات المدخلات",incomeVatInputCurrent.credit,"tax"),
+      incomeTaxMetric("ضريبة مخرجات المبيعات — جميع الأكواد",incomeVatOutputCurrent.credit,"tax"),
+      incomeTaxMetric("تسويات / سداد المخرجات",incomeVatOutputCurrent.debit,"tax"),
+      incomeTaxMetric("ضريبة الخصم — مدين لصالح الشركة",incomeWithholdingCurrent.debit,"tax"),
+      incomeTaxMetric("ضريبة الخصم — دائن مستحقة",incomeWithholdingCurrent.credit,"tax"),
+      incomeTaxMetric("ضريبة الإضافة — مدين لصالح الشركة",incomeAdditionCurrent.debit,"tax"),
+      incomeTaxMetric("ضريبة الإضافة — دائن مستحقة",incomeAdditionCurrent.credit,"tax"),
+      incomeTaxMetric("سداد / تسوية خصم وإضافة — 2120",incomeCombinedTaxCurrent.debit,"tax"),
+      incomeTaxMetric("صافي موقف القيمة المضافة — كل الأكواد",incomeVatClosing,"tax")
      ),
      h("div",{className:"rounded-lg border bg-slate-50 p-3 text-sm space-y-1"},
       h("div",{className:"font-bold"},"رصيد بداية الفترة: "+fmt(incomeVatOpening)+(incomeVatOpening>=0?" مدين":" دائن")),
