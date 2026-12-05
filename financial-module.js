@@ -2253,31 +2253,31 @@ const panelNode=tableNode&&tableNode.closest("section[data-pest-export-scope='pa
  };
  const tableDateValue=value=>{
   const text=String(value||'').trim();
-  const iso=text.match(/(\\d{4}-\\d{2}-\\d{2})/);
+  const iso=text.match(/(\d{4}-\d{2}-\d{2})/);
   if(iso)return iso[1];
-  const local=text.match(/^(\\d{1,2})[\\/.-](\\d{1,2})[\\/.-](\\d{4})$/);
+  const local=text.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
   if(local)return local[3]+'-'+String(local[2]).padStart(2,'0')+'-'+String(local[1]).padStart(2,'0');
   const parsed=new Date(text);
   if(Number.isNaN(parsed.getTime()))return '';
   return String(parsed.getFullYear())+'-'+String(parsed.getMonth()+1).padStart(2,'0')+'-'+String(parsed.getDate()).padStart(2,'0');
  };
- const tableDateIndex=headers.findIndex(value=>/(تاريخ|التاريخ|date)/i.test(screenSearchText(value)||''));
- const tableDateForRow=row=>{
-  if(tableDateIndex<0)return '';
+ const tableDateForRow=(row,dateIndex)=>{
+  if(dateIndex<0)return '';
   const cells=Array.isArray(row&&row.props&&row.props.children)?row.props.children:[row&&row.props?row.props.children:null];
-  return tableDateValue(screenSearchText(cells[tableDateIndex]));
+  return tableDateValue(screenSearchText(cells[dateIndex]));
  };
  const table=(headers,data,scrollStyle,options)=>{
   const showSearch=!(options&&options.hideSearch),query=showSearch?normalizeMatch(screenTableSearch||''):'';
   const accountOption=screenAccountFilterOptions.find(item=>String(item.value)===String(screenAccountFilter||''))||null;
   const centerOption=screenCostCenterFilterOptions.find(item=>String(item.value)===String(screenCostCenterFilter||''))||null;
-  const dateFilterVisible=tableDateIndex>=0;
+  const dateColumnIndex=(headers||[]).findIndex(value=>/(تاريخ|التاريخ|date)/i.test(screenSearchText(value)||''));
+  const dateFilterVisible=dateColumnIndex>=0;
   const source=Array.isArray(data)?data:[];
   const filtered=source.filter(row=>{
    const rowText=normalizeMatch(screenSearchText(row));
    if(query&&!rowText.includes(query))return false;
    if(dateFilterVisible&&(screenDateFrom||screenDateTo)){
-    const rowDate=tableDateForRow(row);
+    const rowDate=tableDateForRow(row,dateColumnIndex);
     if(!rowDate||(screenDateFrom&&rowDate<screenDateFrom)||(screenDateTo&&rowDate>screenDateTo))return false;
    }
    if(accountOption&&accountOption.value){
