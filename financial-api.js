@@ -330,6 +330,23 @@ async function securityDepositPartyRegistryErrors(lines,chart,adminRead){
  }
  return errors;
 }
+function validateStockIssueApprovalFields(doc,chart){
+ if(!doc||!doc.stockIssueChange)return;
+ const ensure=(value,max,label)=>{
+  const length=String(value==null?"":value).trim().length;
+  if(length>max)throw new Error("لا يمكن اعتماد إذن الصرف: "+label+" في القيد أطول من الحد المسموح ("+length+" من "+max+" حرفًا). افتح القيد وصحح الحقل المحدد ثم أعد الاعتماد.");
+ };
+ const change=doc.stockIssueChange;
+ ensure(change.projectCode,120,"كود المشروع");
+ ensure(change.sourceSalesJournalId,120,"مرجع قيد المبيعات المرتبط");
+ (Array.isArray(doc.lines)?doc.lines:[]).forEach((line,index)=>{
+  const lineNo=index+1,accountCode=String(line&&line.accountCode||""),account=(chart||{})[accountCode];
+  ensure(accountCode,32,"كود الحساب في السطر "+lineNo);
+  ensure(line&&line.partyId,120,"كود الطرف التحليلي في السطر "+lineNo);
+  const requiredSubledgerType=account&&(account.subledgerType||(isRefundableThirdPartyDepositAccount(account)?"securityDepositParty":accountCode==="2150"?"financingParty":""));
+  if(requiredSubledgerType&&!String(line&&line.partyId||"").trim())ensure(account&&account.name,120,"اسم الحساب في السطر "+lineNo);
+ });
+}
 function validateJournal(j,chart,centers){
  const errors=[],lines=Array.isArray(j.lines)?j.lines:[];if(lines.length<2)errors.push("القيد يجب أن يحتوي على سطرين على الأقل");
  lines.forEach((l,i)=>{const a=chart[txt(l.accountCode,32)];if(!a)errors.push("السطر "+(i+1)+": الحساب غير موجود");else if(a.isGroup||a.active===false)errors.push("السطر "+(i+1)+": الحساب غير قابل للترحيل");const d=Number(l.debit||0),c=Number(l.credit||0);if(!Number.isFinite(d)||!Number.isFinite(c)||d<0||c<0||((d>0)===(c>0)))errors.push("السطر "+(i+1)+": أدخل مدين أو دائن فقط");if(l.costCenterId&&!centers[l.costCenterId])errors.push("السطر "+(i+1)+": مركز التكلفة غير موجود");const requiredSubledgerType=a&&(a.subledgerType||(isRefundableThirdPartyDepositAccount(a)?"securityDepositParty":String(l.accountCode)==="2150"?"financingParty":""));if(requiredSubledgerType&&!String(l.partyId||"").trim()){const analyticLabel={customer:"العميل",vendor:"المورد",employeeCustody:"الموظف صاحب العهدة",employeeAdvance:"الموظف صاحب السلفة",partnerCurrentAccount:"الشريك",financingParty:"جهة التمويل أو الدائن",securityDepositParty:"جهة التأمينات المستردة"}[requiredSubledgerType]||"الطرف التحليلي";errors.push("السطر "+(i+1)+": يجب اختيار الطرف التحليلي ("+analyticLabel+") للحساب "+txt(a.code||l.accountCode,32)+" — "+txt(a.name||"",120)+".");}});
@@ -4205,7 +4222,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
   if(decision!=="approve"&&decision!=="approveDuplicate")throw new Error("قرار المراجعة غير صحيح");const updates={};let j,sourceRootUpdate=null,secondaryRootUpdate=null;
   if(doc.type==="journal"){
    if(doc.sourceType==="legacyImport"&&(doc.warnings||[]).length>0&&!doc.sourceWarningsAcknowledgedAt)throw new Error("يجب مراجعة ملاحظات استيراد الأرشيف وتأكيد معالجتها قبل اعتماد القيد.");
-   const chart=(await adminRead("chartOfAccounts"))||{},centers=(await adminRead("costCenters"))||{},v=validateJournal(doc,chart,centers);
+   const chart=(await adminRead("chartOfAccounts"))||{},centers=(await adminRead("costCenters"))||{};\n   if(doc.stockIssueChange)validateStockIssueApprovalFields(doc,chart);\n   const v=validateJournal(doc,chart,centers);
    v.errors.push(...await financingPartyRegistryErrors(doc.lines,adminRead));
    v.errors.push(...await securityDepositPartyRegistryErrors(doc.lines,chart,adminRead));
    const linkedInvoiceDocumentUpdates=[];
