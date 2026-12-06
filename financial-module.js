@@ -6076,6 +6076,24 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
      h('div',{className:'rounded-lg border p-3'},h('span',{className:'text-xs text-slate-500 block'},'المصدر / المستند'),h('b',null,(statementJournal.sourceType||'manual')+' · '+(statementJournal.sourceId||'—'))),
      h('div',{className:'rounded-lg border p-3'},h('span',{className:'text-xs text-slate-500 block'},'الإنشاء / الاعتماد'),h('b',null,(statementJournal.createdByName||statementJournal.createdBy||'—')+' · '+(statementJournal.approvedBy||'—')))
     ),
+    statementJournal.sourceDetails&&statementJournal.sourceDetails.kind==="salesInvoiceCogs"?h("section",{className:"rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 space-y-2"},
+     h("div",{className:"font-bold text-sm text-indigo-950"},"مصدر قيد تكلفة المبيعات"),
+     h("div",{className:"grid grid-cols-2 md:grid-cols-4 gap-2 text-xs"},
+      metric("فاتورة المبيعات",statementJournal.sourceDetails.invoiceNumber||statementJournal.sourceDetails.invoiceId),
+      metric("العميل",statementJournal.sourceDetails.customerName||statementJournal.sourceDetails.customerId||"—"),
+      metric("المشروع",statementJournal.sourceDetails.projectName||statementJournal.sourceDetails.projectCode||"—"),
+      metric("التاريخ",statementJournal.sourceDetails.invoiceDate||"—")
+     ),
+     h("div",{className:"flex flex-wrap gap-2"},statementJournal.sourceDetails.salesJournalId?button("فتح قيد المبيعات",()=>void openStatementJournal(statementJournal.sourceDetails.salesJournalId),"primary"):null),
+     h("div",{className:"overflow-x-auto rounded-lg border bg-white"},h("table",{className:"w-full min-w-[800px] text-xs"},h("thead",{className:"bg-slate-100"},h("tr",null,...["الصنف","الكمية","تكلفة الوحدة","قيمة التكلفة","المورد","فاتورة الشراء / القيد"].map(label=>h("th",{className:"p-2 text-start"},label)))),h("tbody",null,...(statementJournal.sourceDetails.lineAllocations||[]).map((line,index)=>h("tr",{key:index,className:"border-t"},
+      h("td",{className:"p-2"},line.itemCode+" — "+line.description),
+      h("td",{className:"p-2 text-end"},fmt(line.quantity)),
+      h("td",{className:"p-2 text-end"},fmt(line.unitCost)),
+      h("td",{className:"p-2 text-end font-bold"},fmt(line.cost)),
+      h("td",{className:"p-2"},line.supplierName||line.supplierId||"—"),
+      h("td",{className:"p-2"},h("div",{className:"flex flex-wrap gap-1 items-center"},h("span",null,line.sourcePurchaseInvoiceNumber||line.sourcePurchaseInvoiceId||"—"),line.sourcePurchaseJournalId?button("قيد المورد",()=>void openStatementJournal(line.sourcePurchaseJournalId),"muted"):null))
+     )))))
+    ):null,
      h('div',{className:'flex flex-wrap items-center gap-3 rounded-xl border bg-slate-50 p-3 text-sm'},h('b',null,'مرفقات الحركة / المستند'),statementAttachmentAction(statementJournal)||h('span',{className:'text-slate-500'},'لا توجد مرفقات مرتبطة بهذا القيد'),journalAttachmentUploadControl(statementJournal)),
     h('div',{className:'overflow-auto border rounded-xl'},
      h('table',{className:'w-full min-w-[950px] text-sm text-right'},
