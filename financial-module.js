@@ -434,6 +434,7 @@ function FinanceModule(props){
  const masterReturnTabRef=React.useRef("overview");
  const [master,setMaster]=React.useState({chartOfAccounts:{},costCenters:{},items:{},itemGroups:{},warehouses:{},bankAccounts:{},taxCodes:{},parties:{},financingParties:{},securityDepositParties:{},employeeAdvances:{},employeeCustodies:{},settings:{},inventory:{balances:{}}});
  const [inventoryMovements,setInventoryMovements]=React.useState([]),[inventoryMovementModal,setInventoryMovementModal]=React.useState(null);
+ const [salesCogsModal,setSalesCogsModal]=React.useState(null);
  const [stockIssueModal,setStockIssueModal]=React.useState(null),[stockIssueFiles,setStockIssueFiles]=React.useState([]),[stockIssueDetail,setStockIssueDetail]=React.useState(null);
  const [documents,setDocuments]=React.useState([]),[journalRecords,setJournalRecords]=React.useState([]),[review,setReview]=React.useState([]),[periodJournals,setPeriodJournals]=React.useState([]),[balanceJournals,setBalanceJournals]=React.useState([]),[accountingStartMonth,setAccountingStartMonth]=React.useState('');
  const [legacyImportDocumentsLoading,setLegacyImportDocumentsLoading]=React.useState(false),[legacyImportDocumentsLoaded,setLegacyImportDocumentsLoaded]=React.useState(false);
@@ -3047,7 +3048,7 @@ const submitJournal=async()=>{
   try{
    if((decision==="approve"||decision==="approveDuplicate")&&selected.type==="invoice"&&canFinance("review","edit")){
     const invoicePayload={invoiceType:selected.invoiceType,date:selected.date,number:selected.number,partyId:selected.partyId,partyName:selected.partyName,partyTaxNumber:selected.partyTaxNumber,currency:selected.currency,taxCode:defaultVatCodeForInvoice(selected.invoiceType),taxType:vatTypeForInvoice(selected.invoiceType),taxRate:14,taxAmount:selected.taxAmount,otherTaxes:selected.otherTaxes||[],discount:selected.discount,projectCode:selected.projectCode,journalLineOverrides:selected.journalLineOverrides||{}};
-    await api("","POST",{action:"updateReviewInvoice",id:documentId,invoice:invoicePayload,lines:selected.lines||[],manualJournalLines:selected.manualJournalLines||[]});
+    await api("","POST",{action:"updateReviewInvoice",id:documentId,invoice:invoicePayload,lines:selected.lines||[],manualJournalLines:selected.manualJournalLines||[],...(Array.isArray(selected.cogsLines)&&selected.cogsLines.length?{cogsLines:selected.cogsLines}:{})});
    }
    if((decision==="approve"||decision==="approveDuplicate")&&selected.type==="cash"&&Array.isArray(selected.journalLines)&&selected.journalLines.length){
     await api("","POST",{action:"updateReviewCash",id:documentId,journalLines:selected.journalLines});
@@ -4486,6 +4487,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
    (selected.errors||[]).length?h('ul',{className:'list-disc pr-5 text-rose-700'},selected.errors.map((x,i)=>h('li',{key:i},x))):null,
    (selected.warnings||[]).length?h('ul',{className:'list-disc pr-5 text-amber-700'},selected.warnings.map((x,i)=>h('li',{key:i},x))):null,
    selected.type==='invoice'&&selected.duplicateOf?renderDuplicateSourcePanel(selected):null,
+   selected.type==='invoice'&&selected.invoiceType==='sales'&&(selected.lines||[]).some(line=>line&&line.kind==='stock')?h("div",{className:"rounded-lg border border-indigo-200 bg-indigo-50 p-3 flex flex-wrap items-center justify-between gap-2"},h("div",{className:"text-sm font-bold text-indigo-900"},"قيد تكلفة البضاعة المباعة — "+(selected.cogsLines&&selected.cogsLines.length?"تم تحديد التكلفة من المخزون":"سيتم استخدام متوسط تكلفة المخزن تلقائيًا")),...[button(selected.cogsLines&&selected.cogsLines.length?"تعديل اختيار المخزون والتكلفة":"تحديد بنود المخزون وتكلفتها",()=>void openSalesCogsModal(selected),"primary",busy)]):null,
     selected.type==='invoice'&&canFinance("review","edit")?panel('استكمال وتصحيح بيانات الفاتورة','يمكن للمراجع تعديل بيانات الرأس وكود الضريبة والبنود ثم حفظ التصحيحات قبل الاعتماد.',h('div',{className:'space-y-3'},
      h('div',{className:'grid md:grid-cols-3 gap-2'},
       field('رقم الفاتورة',selected.number||'',v=>setSelected(old=>Object.assign({},old,{number:v}))),
@@ -4571,6 +4573,31 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
       button("حفظ الحساب والتحليل ومركز التكلفة",reviewSave,"primary",busy||!canFinance("bank","edit")||!offset||(Boolean(requiredPartyType)&&(!partyType||partyType!==requiredPartyType||!selected.partyId)))
      );
     })()):null,
+   salesCogsModal?h("div",{className:"fixed inset-0 z-[210] flex items-center justify-center bg-slate-950/60 p-3",onClick:()=>setSalesCogsModal(null)},
+    h("section",{className:"w-full max-w-5xl max-h-[92vh] overflow-auto rounded-2xl bg-white p-4 shadow-2xl space-y-3",onClick:event=>event.stopPropagation()},
+     h("div",{className:"flex flex-wrap justify-between items-center gap-2"},h("h3",{className:"text-lg font-extrabold"},"تحديد الأصناف وتكلفة قيد تكلفة المبيعات"),button("إغلاق",()=>setSalesCogsModal(null),"muted")),
+     h("div",{className:"grid grid-cols-2 md:grid-cols-4 gap-2"},metric("فاتورة المبيعات",salesCogsModal.invoiceNumber||salesCogsModal.invoiceId),metric("المشروع",salesCogsModal.projectName||"بدون مشروع"),metric("عدد البنود",String(salesCogsModal.lines.length)),metric("إجمالي التكلفة",fmt(salesCogsModal.lines.reduce((sum,line)=>sum+Number(line.quantity||0)*Number(line.unitCost||0),0)))),
+     h("p",{className:"text-xs text-slate-600"},"حدد المخزن وتكلفة الوحدة ومصدر الشراء من الموردين المرتبطين بالمشروع. التكلفة المقترحة تبدأ بمتوسط تكلفة المخزن، ويمكن اختيار فاتورة شراء مرتبطة بالمشروع لتوثيق مصدر الصنف."),
+     h("div",{className:"overflow-x-auto rounded-lg border"},h("table",{className:"w-full min-w-[900px] text-xs"},h("thead",{className:"bg-slate-50"},h("tr",null,...["الصنف","المخزن","الكمية بالفاتورة","الرصيد المتاح","مصدر الشراء / المورد","تكلفة الوحدة المختارة","متوسط المخزن","إجمالي التكلفة"].map(label=>h("th",{className:"p-2 text-start"},label)))),h("tbody",null,...salesCogsModal.lines.map((line,index)=>{
+      const warehouseOptions=[{value:"default",label:"المخزن الافتراضي"}].concat(rows(master.warehouses).filter(row=>row.active!==false).map(row=>({value:String(row.code),label:String(row.name||row.code)})));
+      const purchaseOptions=[{value:"",label:"اعتماد متوسط تكلفة المخزن"}].concat(line.purchaseOptions.map(option=>({value:option.sourcePurchaseInvoiceId,label:option.label,option})));
+      return h("tr",{key:line.invoiceLineIndex,className:"border-t"},
+       h("td",{className:"p-2"},line.itemCode+" — "+line.itemName),
+       h("td",{className:"p-2"},select("",line.warehouseCode,value=>updateSalesCogsLine(index,{warehouseCode:value}),warehouseOptions)),
+       h("td",{className:"p-2 text-end"},fmt(line.quantity)),
+       h("td",{className:"p-2 text-end"},fmt(line.availableQuantity)),
+       h("td",{className:"p-2 min-w-[260px]"},select("",line.sourcePurchaseInvoiceId,value=>{
+        const option=line.purchaseOptions.find(item=>String(item.sourcePurchaseInvoiceId)===String(value));
+        updateSalesCogsLine(index,value?{sourcePurchaseInvoiceId:value,supplierId:option&&option.supplierId||"",supplierName:option&&option.supplierName||"",sourcePurchaseInvoiceNumber:option&&option.sourcePurchaseInvoiceNumber||"",sourcePurchaseJournalId:option&&option.sourcePurchaseJournalId||"",unitCost:String(option&&option.unitCost||line.averageCost)}:{sourcePurchaseInvoiceId:"",supplierId:"",supplierName:"",sourcePurchaseInvoiceNumber:"",sourcePurchaseJournalId:"",unitCost:String(line.averageCost||0)});
+       },purchaseOptions)),
+       h("td",{className:"p-2"},field("",line.unitCost,value=>updateSalesCogsLine(index,{unitCost:value}),"number",{min:"0",step:"0.01"})),
+       h("td",{className:"p-2 text-end"},fmt(line.averageCost)),
+       h("td",{className:"p-2 text-end font-bold"},fmt(Number(line.quantity||0)*Number(line.unitCost||0)))
+      );
+     }))),
+     h("div",{className:"flex flex-wrap justify-end gap-2"},button("إلغاء",()=>setSalesCogsModal(null),"muted"),button("حفظ اختيار الأصناف والتكلفة",saveSalesCogsSelection,"primary",busy))
+    )
+   ):null,
    h('div',{className:'flex flex-wrap gap-2'},
      canFinance("review","approve")?button('اعتماد وترحيل',()=>reviewAction(selected.status==='duplicate_review'?'approveDuplicate':'approve'),'success',busy):null,
      canFinance("review","edit")?button('إعادة للتصحيح',()=>reviewAction('return'),'muted',busy):null,
@@ -4936,6 +4963,45 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
   bankRows.length?h("p",{className:"rounded-lg border border-blue-200 bg-blue-50 p-2 text-xs text-blue-900"},"تمت قراءة الملف محليًا. إذا لم تظهر المسودة المحفوظة أدناه، راجع رسالة الخطأ قبل إعادة رفع الملف حتى لا تتكرر الحركات."):null,
   savedImports.length?h("div",{className:"space-y-3"},h("h3",{className:"font-bold text-sm"},"كشوف الحساب البنكي المحفوظة — معاينة القيود قبل المراجعة"),...importPanels):panel("كشوف الحساب البنكي","لا توجد كشوف محفوظة حتى الآن.",h("p",{className:"text-xs text-slate-500"},"بعد رفع ملف البنك ستظهر الحركات هنا كمسودات قبل إرسالها إلى المراجعة."))
   ));
+ };
+ const openSalesCogsModal=async invoice=>{
+  if(!invoice||invoice.type!=="invoice"||invoice.invoiceType!=="sales")return;
+  setBusy(true);setError("");
+  try{
+   const [inventoryResult,documentResult]=await Promise.all([api("?resource=inventory"),api("?resource=documents")]);
+   const balances=inventoryResult&&inventoryResult.items&&inventoryResult.items.balances||{},allDocuments=Object.values(documentResult&&documentResult.items||{});
+   const project=projects.find(item=>String(item.code)===String(invoice.projectCode||"")),projectSuppliers=Array.isArray(project&&project.vendorCodes)?project.vendorCodes.map(String):[];
+   const stockLines=(invoice.lines||[]).map((line,index)=>({line,index})).filter(row=>row.line&&row.line.kind==="stock");
+   if(!stockLines.length){setError("لا توجد بنود مخزنية في فاتورة المبيعات لتحديد تكلفة صرفها.");return;}
+   const lines=stockLines.map(({line,index})=>{
+    const warehouseCode=String(line.warehouseCode||"default"),stock=balances[warehouseCode]&&balances[warehouseCode][line.itemCode]||{quantity:0,value:0,averageCost:0};
+    const purchaseOptions=[];
+    allDocuments.filter(purchase=>purchase&&purchase.type==="invoice"&&purchase.invoiceType==="purchase"&&purchase.status==="posted"&&(!projectSuppliers.length||projectSuppliers.includes(String(purchase.partyId||"")))).forEach(purchase=>{
+     (purchase.lines||[]).forEach(purchaseLine=>{
+      if(purchaseLine&&purchaseLine.kind==="stock"&&String(purchaseLine.itemCode||"")===String(line.itemCode||"")){
+       purchaseOptions.push({supplierId:String(purchase.partyId||""),supplierName:purchase.partyName||"",sourcePurchaseInvoiceId:String(purchase.id||""),sourcePurchaseInvoiceNumber:String(purchase.number||""),sourcePurchaseJournalId:String(purchase.journalId||""),unitCost:Number(purchaseLine.unitPrice||0),label:[purchase.number||purchase.id,purchase.partyName||purchase.partyId].filter(Boolean).join(" — ")+" · تكلفة "+fmt(purchaseLine.unitPrice||0)});
+      }
+     });
+    });
+    return {invoiceLineIndex:index,itemCode:String(line.itemCode||""),itemName:String(items.find(item=>String(item.code)===String(line.itemCode))?.name||line.description||line.itemCode||""),warehouseCode,quantity:String(line.quantity||0),availableQuantity:Number(stock.quantity||0),availableValue:Number(stock.value||0),averageCost:Number(stock.averageCost||0),unitCost:String(Number(stock.averageCost||0)),supplierId:"",supplierName:"",sourcePurchaseInvoiceId:"",sourcePurchaseInvoiceNumber:"",sourcePurchaseJournalId:"",purchaseOptions};
+   });
+   setSalesCogsModal({invoiceId:invoice.id,invoiceNumber:invoice.number||"",projectCode:invoice.projectCode||"",projectName:project&&project.name||invoice.projectCode||"",lines});
+  }catch(error){setError(error.message||String(error));}
+  finally{setBusy(false);}
+ };
+ const updateSalesCogsLine=(index,patch)=>setSalesCogsModal(old=>old?Object.assign({},old,{lines:old.lines.map((line,i)=>i===index?Object.assign({},line,patch):line)}):old);
+ const saveSalesCogsSelection=()=>{
+  if(!salesCogsModal||!selected||String(selected.id)!==String(salesCogsModal.invoiceId))return;
+  const invalid=salesCogsModal.lines.find(line=>!(Number(line.quantity)>0)||Number(line.unitCost)<0||Number(line.quantity)>Number(line.availableQuantity)+0.005||Number(line.quantity)*Number(line.unitCost)>Number(line.availableValue)+0.01);
+  if(invalid){setError("راجع كمية وتكلفة الصرف للصنف "+invalid.itemCode+". لا يمكن صرف كمية أو قيمة أعلى من الرصيد المتاح.");return;}
+  const cogsLines=salesCogsModal.lines.map(line=>({
+   invoiceLineIndex:line.invoiceLineIndex,itemCode:line.itemCode,warehouseCode:line.warehouseCode,
+   quantity:Number(line.quantity),unitCost:Number(line.unitCost),
+   ...(line.sourcePurchaseInvoiceId?{supplierId:line.supplierId,supplierName:line.supplierName,sourcePurchaseInvoiceId:line.sourcePurchaseInvoiceId,sourcePurchaseInvoiceNumber:line.sourcePurchaseInvoiceNumber,sourcePurchaseJournalId:line.sourcePurchaseJournalId}:{})
+  }));
+  setSelected(old=>old&&String(old.id)===String(salesCogsModal.invoiceId)?Object.assign({},old,{cogsLines}):old);
+  setSalesCogsModal(null);
+  setNotice("تم ربط اختيار الأصناف وتكلفة صرفها بفاتورة المبيعات. احفظ واعتمد الفاتورة لترحيل قيد تكلفة المبيعات المستقل.");
  };
  const renderInventory = function() {
   const groupTotals={};
