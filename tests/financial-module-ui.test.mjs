@@ -1621,7 +1621,7 @@ test("inventory work is unified into one warehouse screen with stock issue, grou
   assert.match(source, /const stockIssuePanel=panel\("الصرف المخزني"/);
   assert.match(source, /＋ أمر صرف مخزني جديد/);
   assert.match(source, /const stockIssueRows=stockIssueRecords\.map/);
-  assert.match(source, /const stockIssueEmptyRows=\[h\("tr",\{key:"empty-stock-issue-list"\},h\("td",\{colSpan:8/);
+  assert.match(source, /const stockIssueEmptyRows=\[h\("tr",\{key:"empty-stock-issue-list"\},h\("td",\{colSpan:9/);
   const inventoryStart=source.indexOf("const renderInventory=()=>{");
   const inventoryEnd=source.indexOf("const masterPermissionModule=",inventoryStart);
   const inventoryScreen=source.slice(inventoryStart,inventoryEnd);
