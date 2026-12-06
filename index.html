@@ -924,7 +924,7 @@
 
 <script src="./capacitor-bridge.js"></script>
 <script src="./pest-crm-module.js"></script>
-<script src="./financial-module.js"></script>
+<!-- Financial module is loaded lazily after React is ready. -->
 <script type="text/babel">
 const firebaseConfig = {
   apiKey: "AIzaSyBPrzHFEIM3AOFclTzJ1SpG_Nq6BKHgrSo",
@@ -1024,34 +1024,101 @@ const words = {
 const PestCrmModule = window.PEST_CRM_MODULE;
 
 function FinanceModuleSlot(props){
-  const [FinanceModule,setFinanceModule]=useState(()=>window.PEST_FINANCE_MODULE||null);
+  const [FinanceModule,setFinanceModule]=useState(()=>typeof window.PEST_FINANCE_MODULE==='function'?window.PEST_FINANCE_MODULE:null);
   const [loadError,setLoadError]=useState('');
   useEffect(()=>{
-    if(window.PEST_FINANCE_MODULE){setFinanceModule(()=>window.PEST_FINANCE_MODULE);return;}
-    let active=true;
-    const script=document.createElement('script');
-    script.src=new URL('./financial-module.js',window.location.href).href;
-    script.async=true;
-    script.onload=()=>{
-      if(!active)return;
-      if(typeof window.PEST_FINANCE_MODULE==='function'){
-        setFinanceModule(()=>window.PEST_FINANCE_MODULE);
-        setLoadError('');
-      }else{
-        setLoadError('تم تحميل الملف لكن وحدة الحسابات لم تبدأ. أعد تحميل البرنامج.');
+    if(typeof window.PEST_FINANCE_MODULE==='function'){
+      setFinanceModule(()=>window.PEST_FINANCE_MODULE);
+      setLoadError('');
+      return;
+    }
+    let active=true,settled=false,attempt=0,currentScript=null,timer=null,lastFailure='';
+    const build='20261206-finance-lazy-load-fix';
+    const language=props.language||(props.rtl?'ar':'en');
+    const candidates=[];
+    const addCandidate=value=>{
+      try{
+        const url=new URL(value,document.baseURI||window.location.href);
+        url.searchParams.set('v',build);
+        url.searchParams.set('lang',language);
+        if(!candidates.includes(url.href))candidates.push(url.href);
+      }catch(_){}
+    };
+    addCandidate('./financial-module.js');
+    try{
+      const fallback=new URL('/financial-module.js',window.location.origin);
+      fallback.searchParams.set('v',build);
+      fallback.searchParams.set('retry','1');
+      fallback.searchParams.set('lang',language);
+      if(!candidates.includes(fallback.href))candidates.push(fallback.href);
+    }catch(_){}
+    const clearTimer=()=>{
+      if(timer!==null){window.clearTimeout(timer);timer=null;}
+    };
+    const removeCurrent=()=>{
+      if(currentScript){
+        currentScript.onload=null;
+        currentScript.onerror=null;
+        if(currentScript.parentNode)currentScript.parentNode.removeChild(currentScript);
+        currentScript=null;
       }
     };
-    script.onerror=()=>{
-      if(active)setLoadError('تعذر تحميل ملف واجهة الحسابات (financial-module.js). تحقق من اتصال الإنترنت أو افتح المعاينة بعد اكتمال النشر.');
+    const finishError=()=>{
+      if(!active||settled)return;
+      settled=true;
+      clearTimer();
+      removeCurrent();
+      setLoadError('تعذر تحميل مكوّن الحسابات من ملفات التطبيق. '+(lastFailure||'تحقق من اكتمال النشر ثم أعد المحاولة.'));
     };
-    document.head.appendChild(script);
-    return ()=>{active=false;script.onload=null;script.onerror=null;};
-  },[]);
+    const tryNext=()=>{
+      if(!active||settled)return;
+      clearTimer();
+      removeCurrent();
+      if(attempt>=candidates.length){finishError();return;}
+      const target=candidates[attempt++];
+      const script=document.createElement('script');
+      currentScript=script;
+      let completed=false;
+      const fail=reason=>{
+        if(completed||settled)return;
+        completed=true;
+        lastFailure=reason;
+        clearTimer();
+        removeCurrent();
+        tryNext();
+      };
+      timer=window.setTimeout(()=>fail('انتهت مهلة تحميل financial-module.js.'),12000);
+      script.async=true;
+      script.src=target;
+      script.onload=()=>{
+        if(completed||settled||!active)return;
+        clearTimer();
+        if(typeof window.PEST_FINANCE_MODULE==='function'){
+          completed=true;
+          settled=true;
+          currentScript=null;
+          setFinanceModule(()=>window.PEST_FINANCE_MODULE);
+          setLoadError('');
+        }else{
+          fail('تم تنزيل الملف دون تهيئة وحدة الحسابات من '+new URL(target).pathname+'.');
+        }
+      };
+      script.onerror=()=>fail('تعذر الوصول إلى '+new URL(target).pathname+'.');
+      document.head.appendChild(script);
+    };
+    setLoadError('');
+    tryNext();
+    return ()=>{
+      active=false;
+      clearTimer();
+      removeCurrent();
+    };
+  },[props.language,props.rtl]);
   if(!FinanceModule){
-    return <section dir="rtl" className="m-3 rounded-2xl border border-amber-300 bg-amber-50 p-5 text-amber-950 space-y-3">
-      <h2 className="font-extrabold text-lg">تعذر فتح النظام المالي</h2>
-      <p className="text-sm">{loadError||'جارٍ تحميل مكوّن الحسابات...'}</p>
-      <button type="button" onClick={()=>window.location.reload()} className="rounded-lg bg-amber-700 px-4 py-2 text-white font-bold">إعادة تحميل البرنامج</button>
+    return <section dir={props.rtl?'rtl':'ltr'} className="m-3 rounded-2xl border border-amber-300 bg-amber-50 p-5 text-amber-950 space-y-3">
+      <h2 className="font-extrabold text-lg">{props.rtl?'تعذر فتح النظام المالي':'Unable to Open Financial System'}</h2>
+      <p className="text-sm">{loadError||(props.rtl?'جارٍ تحميل مكوّن الحسابات...':'Loading accounting module...')}</p>
+      <button type="button" onClick={()=>window.location.reload()} className="rounded-lg bg-amber-700 px-4 py-2 text-white font-bold">{props.rtl?'إعادة تحميل البرنامج':'Reload Application'}</button>
     </section>;
   }
   return <FinanceModule {...props}/>;
