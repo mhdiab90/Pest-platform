@@ -2118,7 +2118,8 @@ export async function handleFinancialRequest(ctx){
      credit:line.credit===""||line.credit===undefined||line.credit===null?0:num(line.credit)
     };
     const previousLine=(previous.lines||[])[index]||{},sameAccount=String(row.accountCode)===String(previousLine.accountCode||"");
-    for(const key of ["costCenterId","projectCode","partyType","partyId","itemCode","warehouseCode","unit","reference","taxCode","partyCode"])if(Object.prototype.hasOwnProperty.call(line,key))row[key]=txt(line[key]||"",120);
+    for(const key of ["costCenterId","projectCode","partyType","partyId","itemCode","warehouseCode","unit","reference","taxCode","partyCode","stockIssueId","stockIssueLineIndex","supplierId","supplierName","sourcePurchaseInvoiceId","sourcePurchaseInvoiceNumber","sourceSalesInvoiceId","sourceSalesInvoiceNumber"])if(Object.prototype.hasOwnProperty.call(line,key))row[key]=typeof line[key]==="number"?Number(line[key]):txt(line[key]||"",180);
+    if(Array.isArray(line.stockLotAllocations))row.stockLotAllocations=line.stockLotAllocations; if(Object.prototype.hasOwnProperty.call(line,"stockIssueInventory"))row.stockIssueInventory=line.stockIssueInventory===true; if(Object.prototype.hasOwnProperty.call(line,"unitCost"))row.unitCost=num(line.unitCost);
     if(sameAccount&&!Object.prototype.hasOwnProperty.call(line,"partyType")&&previousLine.partyType)row.partyType=txt(previousLine.partyType,120);
     if(sameAccount&&!Object.prototype.hasOwnProperty.call(line,"partyId")&&previousLine.partyId)row.partyId=txt(previousLine.partyId,120);
     if(Object.prototype.hasOwnProperty.call(line,"quantity")&&line.quantity!==""&&line.quantity!==null&&line.quantity!==undefined)row.quantity=num(line.quantity);
@@ -2132,6 +2133,19 @@ export async function handleFinancialRequest(ctx){
   if(previous.projectCode)next.lines=(next.lines||[]).map(line=>({...line,projectCode:line.projectCode||previous.projectCode,costCenterId:line.costCenterId||previous.projectCode}));
   const chart=(await adminRead("chartOfAccounts"))||{},centers=(await adminRead("costCenters"))||{};
   next.lines=normalizeJournalAnalyticLines(next.lines,chart);
+  if(previous.stockIssueChange&&Array.isArray(body.lines)){
+   const originalLines=Array.isArray(previous.stockIssueChange.lines)?previous.stockIssueChange.lines:[];
+   const adjustedLines=originalLines.map((line,index)=>{
+    const expense=next.lines.find(row=>Number(row.stockIssueLineIndex)===index&&Number(row.debit||0)>0),inventory=next.lines.find(row=>Number(row.stockIssueLineIndex)===index&&String(row.accountCode)==="1300"&&Number(row.credit||0)>0);
+    if(!expense||!inventory)throw new Error("لا يمكن حذف أحد سطري الصنف من قيد الصرف؛ يجب الإبقاء على سطر المصروف وسطر المخزون المرتبطين بكل صنف.");
+    if(Math.abs(Number(expense.debit||0)-Number(inventory.credit||0))>0.01)throw new Error("قيمة المصروف لا تطابق قيمة المخزون في بند الصرف رقم "+(index+1)+".");
+    const quantity=Number(expense.quantity||line.quantity||0),value=Number(expense.debit||0);
+    if(quantity<=0)throw new Error("كمية الصرف يجب أن تكون أكبر من صفر في بند "+(index+1)+".");
+    return Object.assign({},line,{quantity,value,unitCost:quantity?rnd(value/quantity):0,description:txt(expense.description||line.description||"",250)});
+   });
+   next.stockIssueChange=Object.assign({},previous.stockIssueChange,{lines:adjustedLines});
+   next.stockIssueTotal=rnd(adjustedLines.reduce((sum,line)=>sum+Number(line.value||0),0));
+  }
   const validation=validateJournal(next,chart,centers);
   validation.errors.push(...await financingPartyRegistryErrors(next.lines,adminRead));
   validation.errors.push(...await securityDepositPartyRegistryErrors(next.lines,chart,adminRead));
@@ -4064,9 +4078,9 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
        if(!project)throw new Error("المشروع المرتبط بأمر الصرف لم يعد موجودًا.");
       }
       const lineDebitByKey=new Map(),lineCreditByKey=new Map(),quantityByKey=new Map(),sourceRows=new Map();
-      (doc.lines||[]).forEach(line=>{
+      (doc.lines||[]).filter(line=>String(line.stockIssueId||"")===String(docId)).forEach(line=>{
        const itemCode=String(line.itemCode||""),warehouseCode=String(line.warehouseCode||"default"),key=warehouseCode+"|"+itemCode;
-       if(!itemCode||String(line.stockIssueId||"")!==String(docId))throw new Error("سطر قيد الصرف فقد مرجع الصنف أو رقم أمر الصرف.");
+       if(!itemCode)throw new Error("سطر قيد الصرف فقد مرجع الصنف أو رقم أمر الصرف.");
        const item=items[itemCode];if(!item||item.active===false)throw new Error("الصنف "+itemCode+" لم يعد صالحًا للصرف.");
        const debit=Number(line.debit||0),credit=Number(line.credit||0),qty=Number(line.quantity||0);
        if(debit>0){
