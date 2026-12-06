@@ -4867,7 +4867,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
      ["partnerCurrentAccountTransferHistory/"+correctionId+"/approvedBy"]:claims.sub
     }};
    }
-  if(doc.type==="journal"&&j&&(!doc.sourceType||doc.sourceType==="manual")&&!doc.openingBalance&&adminReadRoot){
+  if(doc.type==="journal"&&j&&(!doc.sourceType||["manual","stockIssue","salesInvoiceCogs","salesInvoiceCogsReversal","stockIssueReversal"].includes(String(doc.sourceType)))&&!doc.openingBalance&&adminReadRoot){
     const projectCodes=new Map();
     (Array.isArray(doc.lines)?doc.lines:[]).forEach(line=>{
      const code=String(line&& (line.projectCode||line.costCenterId)||"").trim();
@@ -4883,11 +4883,12 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
      const events=project.events&&typeof project.events==="object"?project.events:{};
      const existingEntry=Object.entries(events).find(([,event])=>event&&String(event.sourceJournalId||"")===String(doc.id));
      const eventId=existingEntry?String(existingEntry[0]):"FINJRN_"+String(doc.id).replace(/[^A-Za-z0-9_-]/g,"_")+"_"+projectCode.replace(/[^A-Za-z0-9_-]/g,"_");
-     const isStockIssue=doc.sourceType==="stockIssue";
+     const isStockIssue=doc.sourceType==="stockIssue",isSalesCogs=doc.sourceType==="salesInvoiceCogs",isCogsReversal=doc.sourceType==="salesInvoiceCogsReversal"||doc.sourceType==="stockIssueReversal";
+     const sourceCustomer=group.lines.find(line=>line.sourceCustomerId||line.sourceCustomerName)||{},sourceSupplier=group.lines.find(line=>line.supplierId||line.supplierName)||{};
      const event={
-      ...(existingEntry&&existingEntry[1]||{}),id:eventId,projectCode,type:isStockIssue?"stock_issue":"manual_journal",actionCode:isStockIssue?"stock_issue":"manual_journal",
-      actionName:isStockIssue?"صرف مخزني للمشروع":doc.reversalOf?"قيد عكسي مرتبط بالمشروع":"قيد يومية مرتبط بالمشروع",
-      financialEffect:"none",partyType:"",partyCode:"",partyName:"",
+      ...(existingEntry&&existingEntry[1]||{}),id:eventId,projectCode,type:isStockIssue?"stock_issue":isSalesCogs?"sales_cogs":isCogsReversal?"sales_cogs_reversal":"manual_journal",actionCode:isStockIssue?"stock_issue":isSalesCogs?"sales_cogs":isCogsReversal?"sales_cogs_reversal":"manual_journal",
+      actionName:isStockIssue?"صرف مخزني للمشروع":isSalesCogs?"تكلفة البضاعة المباعة للمشروع":isCogsReversal?"عكس تكلفة البضاعة المباعة":doc.reversalOf?"قيد عكسي مرتبط بالمشروع":"قيد يومية مرتبط بالمشروع",
+      financialEffect:isStockIssue||isSalesCogs?"expense":"none",partyType:isSalesCogs?"client":isStockIssue&&sourceSupplier.supplierId?"vendor":"",partyCode:isSalesCogs?txt(sourceCustomer.sourceCustomerId||"",120):txt(sourceSupplier.supplierId||"",120),partyName:isSalesCogs?txt(sourceCustomer.sourceCustomerName||"",180):txt(sourceSupplier.supplierName||"",180),
       date:doc.date,referenceNo:txt(doc.reference||doc.number||doc.id,120),
       amount:rnd(Math.max(group.debit,group.credit)),settledAmount:0,currency:doc.currency||"EGP",
       status:"posted",accountingStatus:"posted",accountingImpact:true,accountingDocumentId:doc.id,
