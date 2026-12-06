@@ -1118,7 +1118,7 @@ export async function handleFinancialRequest(ctx){
   }
   if(res==="documents"){
    const allowed=["invoices","journal","cash","bank"].filter(area=>hasFinanceArea(area,"view"));
-   if(hasFinanceArea("reports","view"))allowed.push("invoices","journal","cash","bank");
+   if(hasFinanceArea("reports","view")||hasFinanceArea("review","view"))allowed.push("invoices","journal","cash","bank");
    if(!allowed.length)throw new Error("ليس لديك صلاحية عرض مستندات الوحدة المالية.");
    const source=(await adminRead("documents"))||{},items={};
    Object.entries(source).forEach(([key,document])=>{if(allowed.includes(documentPermissionArea(document)))items[key]=document;});
