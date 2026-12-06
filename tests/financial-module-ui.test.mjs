@@ -220,6 +220,14 @@ test("journal entry account, cost center and analytic party fields support typin
 
 
 
+test("journal entry lines remain on one horizontal row and scroll horizontally on narrow screens", () => {
+  const journal = source.slice(source.indexOf("const renderJournal = function() {"), source.indexOf("const renderOpeningBalances="));
+  assert.match(journal, /min-w-\[1320px\]/);
+  assert.match(journal, /gridTemplateColumns/);
+  assert.match(journal, /overflow-x-auto/);
+  assert.doesNotMatch(journal, /grid-cols-1 md:grid-cols-14/);
+});
+
 test("opening balances screen supports account and analytical party balances with one reviewable journal", () => {
   assert.match(source, /\['openingBalances','الأرصدة الافتتاحية','Opening Balances'\]/);
   assert.match(source, /const renderOpeningBalances=\(\)=>\{/);
@@ -1557,17 +1565,20 @@ test("stock issue creates editable review journal, traces project suppliers and 
   assert.match(apiSource, /type:isStockIssue\?\(isLinkedSalesCogs\?"sales_cogs":"stock_issue"\)/);
 });
 
-test("account statements aggregate control accounts by analytical party, drill into party ledgers and export one sheet per party", () => {
-  assert.match(source, /const selectedAccountAnalyticType=/);
-  assert.match(source, /const accountAnalyticSummary=/);
-  assert.match(source, /accountAnalyticSummaryRows/);
-  assert.match(source, /setPartyStatement\(\{type:group\.type,id:group\.id\}\)/);
-  assert.match(source, /const exportStatementWorkbook=\(\)=>/);
-  assert.match(source, /appendSheet\("ملخص الحساب",summary\)/);
-  assert.match(source, /appendSheet\(group\.name\+" "\+group\.id,detail\)/);
-  assert.match(source, /cell\.t="n"/);
-  assert.match(source, /cell\.z=amountFormat/);
-  assert.match(source, /partnerCurrentAccount/);
+test("account statements select only chart accounts in tree order and export the same general-ledger movement detail", () => {
+  const statement = source.slice(source.indexOf("const renderPartyStatements = function() {"), source.indexOf("const renderPartnerCurrent=()=>{"));
+  assert.match(statement, /const accountTreeOptions=/);
+  assert.match(statement, /appendAccountTree/);
+  assert.match(statement, /select\("نوع كشف الحساب",selectedCode/);
+  assert.match(statement, /partyStatement\.type==="account"/);
+  assert.match(statement, /const movementTableRows=movementRows\.map/);
+  assert.match(statement, /الرصيد الافتتاحي/);
+  assert.match(statement, /الرصيد الختامي/);
+  assert.match(statement, /book_append_sheet\(workbook,sheet,"كشف الحساب"\)/);
+  assert.match(statement, /line\.partyName/);
+  assert.match(statement, /statementAttachmentAction\(line\)/);
+  assert.doesNotMatch(statement, /typeOptions/);
+  assert.doesNotMatch(statement, /accountAnalyticSummaryRows/);
 });
 
 
@@ -1598,11 +1609,15 @@ test("manual sales journals are dependent on linked stock issue COGS and can dri
   assert.match(source, /stockIssueDetail\.stockIssueChange\.sourceSalesJournalId/);
 });
 
-test("analytical account Excel summary splits opening and closing balances into debit and credit columns", () => {
-  assert.match(source, /افتتاحي مدين/);
-  assert.match(source, /افتتاحي دائن/);
-  assert.match(source, /ختامي مدين/);
-  assert.match(source, /ختامي دائن/);
-  assert.match(source, /appendSheet\("ملخص الحساب",summary\)/);
-  assert.match(source, /appendSheet\(group\.name\+" "\+group\.id,detail\)/);
+test("inventory work is unified into one warehouse screen with stock issue, grouped balances and movement history", () => {
+  assert.match(source, /const renderInventory=\(\)=>\{/);
+  assert.match(source, /const stockIssuePanel=panel\("الصرف المخزني"/);
+  assert.match(source, /＋ أمر صرف مخزني جديد/);
+  assert.match(source, /const stockIssueRows=stockIssueRecords\.map/);
+  assert.match(source, /إجمالي المخزون حسب المجموعة والمخزن/);
+  assert.match(source, /سجل حركة المخزن/);
+  assert.match(source, /الأرصدة الحالية بالمخازن/);
+  assert.match(source, /if\(tab==='inventory'\|\|tab==='inventoryMovements'\)content=renderInventory\(\)/);
+  assert.doesNotMatch(source, /const renderInventoryMovements=/);
+  assert.doesNotMatch(source, /\['inventoryMovements','حركة المخزن'/);
 });
