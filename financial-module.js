@@ -5193,6 +5193,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
   if(!projectCode&&centerCode)setNotice("مركز التكلفة "+centerCode+" غير مربوط حاليًا بمشروع في قائمة المشروعات؛ سيتم إنشاء قيد التكلفة كمصروف داخلي حتى يتم ربطه.");
  };
  const submitStockIssue=async(formOverride)=>{
+  // Ignore React click events passed by UI handlers; use only a real stock issue form.
   const form=formOverride&&Array.isArray(formOverride.lines)?formOverride:stockIssueModal;if(!form||!Array.isArray(form.lines)||busy)return;
   if(form.scope==="project"&&!form.projectCode){setError("اختر المشروع قبل حفظ أمر الصرف.");return;}
   if(!form.lines.length){setError("أضف صنفًا واحدًا على الأقل قبل حفظ أمر الصرف.");return;}
