@@ -5198,6 +5198,16 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
     h("td",{className:"p-2 min-w-[230px]"},sourceContent)
    );
   });
+  const stockIssueJournalRows=(stockIssueDetail&&Array.isArray(stockIssueDetail.lines)?stockIssueDetail.lines:[]).map((line,index)=>{
+   const account=posting.find(row=>String(row.code)===String(line.accountCode));
+   return h("tr",{key:"stock-issue-journal-"+index,className:"border-t"},
+    h("td",{className:"p-2 whitespace-nowrap"},String(line.accountCode||"")+" — "+String(account&&account.name||"")),
+    h("td",{className:"p-2 min-w-[180px]"},line.description||"—"),
+    h("td",{className:"p-2"},line.costCenterId||line.projectCode||"—"),
+    h("td",{className:"p-2 text-end"},fmt(line.debit)),
+    h("td",{className:"p-2 text-end"},fmt(line.credit))
+   );
+  });
   const stockIssueDetailModal=stockIssueDetail?h("div",{className:"fixed inset-0 z-[200] flex items-center justify-center bg-slate-950/60 p-3",onClick:()=>setStockIssueDetail(null)},
    h("section",{className:"w-full max-w-5xl max-h-[92vh] overflow-auto rounded-2xl bg-white p-4 shadow-2xl space-y-3",onClick:event=>event.stopPropagation()},
     h("div",{className:"flex flex-wrap justify-between items-center gap-2"},
@@ -5217,6 +5227,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
      journalAttachmentUploadControl(stockIssueDetail),
      statementAttachmentAction(stockIssueDetail)
     ),
+    panel("قيد اليومية المرتبط بإذن الصرف","راجع سطور القيد والحسابات ومراكز التكلفة من نفس شاشة الإذن. يمكن تعديل القيد أو ترحيله للمراجعة من الأزرار أعلاه.",table(["الحساب","البيان","مركز التكلفة","مدين","دائن"],stockIssueJournalRows)),
     panel("الأصناف المنصرفة","تفاصيل الكميات والتكاليف ومصدر كل صنف من فواتير شراء الموردين المرتبطين بالمشروع.",table(["كود الصنف","الصنف","المخزن","الكمية","تكلفة الوحدة","القيمة","مصدر التوريد"],stockIssueDetailRows))
    )
   ):null;
