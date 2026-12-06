@@ -4169,7 +4169,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
      if(linked.documentId)linkedInvoiceDocumentUpdates.push({id:linked.documentId,amount:group.amount});
     }
    }
-   const isManualSalesJournal=(!doc.sourceType||doc.sourceType==="manual")&&(doc.lines||[]).some(line=>String(line.accountCode)==="1210"&&String(line.partyType||"")==="customer"&&Number(line.debit||0)>0)&&(doc.lines||[]).some(line=>String(line.accountCode)==="4100"&&Number(line.credit||0)>0);
+   const isManualSalesJournal=!["invoice","salesInvoiceCogs","salesInvoiceCogsReversal","stockIssue","stockIssueReversal","journalReversal","journalRevision"].includes(String(doc.sourceType||""))&&(doc.lines||[]).some(line=>String(line.accountCode)==="1210"&&String(line.partyType||"")==="customer"&&Number(line.debit||0)>0)&&(doc.lines||[]).some(line=>String(line.accountCode)==="4100"&&Number(line.credit||0)>0);
    if(isManualSalesJournal){
     const linkedCogsId=id(doc.relatedCogsJournalId||""),linkedCogs=linkedCogsId?(await adminRead("documents/"+linkedCogsId))||(await adminRead("journals/"+linkedCogsId)):null;
     if(!linkedCogs||linkedCogs.type!=="journal"||linkedCogs.sourceType!=="stockIssue"||String(linkedCogs.stockIssueChange&&linkedCogs.stockIssueChange.sourceSalesJournalId||"")!==String(docId)||!["pending_review","posted"].includes(String(linkedCogs.status||"")))throw new Error("لا يمكن اعتماد قيد المبيعات اليدوي قبل إنشاء قيد تكلفة بضاعة مباعة مرتبط به وتحديد بنود الصرف المخزني.");
