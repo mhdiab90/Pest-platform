@@ -1,0 +1,124 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { handleFinancialRequest, DEFAULT_FINANCE_ACCOUNTS } from "../financial-api.js";
+
+function harness(){
+ const database={
+  chartOfAccounts:Object.fromEntries(DEFAULT_FINANCE_ACCOUNTS.map(account=>[account.code,{...account,active:true}])),
+  costCenters:{},items:{"ITEM-01":{code:"ITEM-01",name:"Test item",active:true}},warehouses:{MAIN:{code:"MAIN",name:"Main warehouse",active:true}},
+  inventory:{balances:{MAIN:{"ITEM-01":{quantity:10,value:1000,averageCost:100}}},movements:{}},
+  documents:{},reviewQueue:{},journals:{},periods:{},ledger:{},partyLedger:{},costLedger:{},sourceLocks:{},settings:{}
+ };
+ const root={projects:{"PRJ-01":{code:"PRJ-01",name:"Project Alpha",vendorCodes:["VENDOR-01"],clientCodes:["CUSTOMER-01"],events:{}}}};
+ const parts=path=>String(path||"").split("/").filter(Boolean);
+ const readFrom=(source,path)=>parts(path).reduce((value,key)=>value&&Object.prototype.hasOwnProperty.call(value,key)?value[key]:null,source);
+ const writeTo=(source,path,value)=>{
+  const keys=parts(path);if(!keys.length)return;
+  const last=keys.pop();let parent=source;
+  for(const key of keys){if(!parent[key]||typeof parent[key]!=="object")parent[key]={};parent=parent[key];}
+  if(value===null)delete parent[last];else parent[last]=value;
+ };
+ const adminRead=async path=>readFrom(database,path);
+ const adminPatch=async updates=>{for(const [path,value] of Object.entries(updates||{}))writeTo(database,path,value);return true;};
+ const adminReadRoot=async path=>readFrom(root,path);
+ const adminPatchRoot=async updates=>{for(const [path,value] of Object.entries(updates||{})){if(String(path).startsWith("financial/"))writeTo(database,String(path).slice("financial/".length),value);else writeTo(root,path,value);}return true;};
+ const adminPatchRootAt=async(path,updates)=>{for(const [key,value] of Object.entries(updates||{}))writeTo(root,String(path)+"/"+key,value);return true;};
+ const adminPutRoot=async(path,value)=>{writeTo(root,path,value);return true;};
+ const profile={uid:"stock-issue-admin",role:"admin",status:"active",fullName:"Stock Issue Test"};
+ const claims={sub:profile.uid};
+ const invoke=body=>handleFinancialRequest({
+  request:{method:"POST"},url:new URL("https://example.test/finance"),body,claims,profile,env:{},
+  hasPermission:()=>true,requirePermission:()=>true,adminRead,adminPatch,adminReadRoot,adminPatchRoot,adminPatchRootAt,adminPutRoot
+ });
+ return {database,root,read:path=>readFrom(database,path),readRoot:path=>readFrom(root,path),write:(path,value)=>writeTo(database,path,value),invoke};
+}
+
+test("project stock issue creates an editable review journal and posts stock, COGS, cost-center ledger and supplier trace only after approval",async()=>{
+ const h=harness();
+ h.write("documents/PUR-01",{id:"PUR-01",type:"invoice",invoiceType:"purchase",status:"posted",partyId:"VENDOR-01",partyName:"Project Supplier",number:"P-100",date:"2026-11-01",journalId:"PUR-JRN-01",lines:[{kind:"stock",itemCode:"ITEM-01",quantity:5,unitPrice:90}]});
+ const submitted=await h.invoke({action:"submitStockIssue",scope:"project",projectCode:"PRJ-01",date:"2026-12-06",description:"Issue to project",lines:[{itemCode:"ITEM-01",warehouseCode:"MAIN",quantity:2,unitCost:90}]});
+ assert.equal(submitted.status,"pending_review");
+ const draft=h.read("documents/"+submitted.id);
+ assert.equal(draft.type,"journal");
+ assert.equal(draft.sourceType,"stockIssue");
+ assert.equal(draft.stockIssueChange.scope,"project");
+ assert.equal(draft.lines.find(line=>line.accountCode==="5100").debit,180);
+ assert.equal(draft.lines.find(line=>line.accountCode==="1300").credit,180);
+ assert.equal(draft.stockIssueChange.lines[0].supplierAllocations[0].supplierId,"VENDOR-01");
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-01").quantity,10,"inventory is unchanged before approval");
+
+ const approved=await h.invoke({action:"review",id:submitted.id,decision:"approve"});
+ assert.equal(approved.status,"posted");
+ assert.equal(h.read("journals/"+submitted.id).status,"posted");
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-01").quantity,8);
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-01").value,820);
+ const movement=Object.values(h.read("inventory/movements")).find(row=>row.stockIssueId===submitted.id);
+ assert.ok(movement);
+ assert.equal(movement.quantity,-2);
+ assert.equal(movement.value,-180);
+ assert.equal(movement.projectCode,"PRJ-01");
+ assert.equal(movement.journalId,submitted.id);
+ assert.equal(h.read("ledger/5100/2026-12/"+submitted.id+"_1").debit,180);
+ assert.equal(h.read("costLedger/PRJ-01/2026-12/"+submitted.id+"_1").debit,180);
+ assert.ok(h.readRoot("projects/PRJ-01/events"));
+ assert.ok(Object.values(h.readRoot("projects/PRJ-01/events")).some(event=>event.actionCode==="stock_issue"&&event.accountingJournalId===submitted.id));
+});
+
+test("reviewer can edit the expense and inventory value together before approving stock issue",async()=>{
+ const h=harness();
+ const submitted=await h.invoke({action:"submitStockIssue",scope:"internal",expenseAccountCode:"6200",date:"2026-12-06",description:"Internal maintenance use",lines:[{itemCode:"ITEM-01",warehouseCode:"MAIN",quantity:2,unitCost:100}]});
+ const draft=h.read("documents/"+submitted.id);
+ const revisedLines=draft.lines.map(line=>({...line,debit:line.accountCode==="6200"?160:0,credit:line.accountCode==="1300"?160:0}));
+ const edited=await h.invoke({action:"updateReviewJournal",id:submitted.id,journal:{description:"Internal maintenance issue — revised"},lines:revisedLines});
+ assert.equal(edited.status,"pending_review");
+ assert.equal(h.read("documents/"+submitted.id).stockIssueChange.lines[0].value,160);
+ assert.equal(h.read("documents/"+submitted.id).stockIssueChange.lines[0].unitCost,80);
+ await h.invoke({action:"review",id:submitted.id,decision:"approve"});
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-01").quantity,8);
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-01").value,840);
+ assert.equal(h.read("ledger/6200/2026-12/"+submitted.id+"_1").debit,160);
+});
+
+test("stock issue approval refuses stock changed after the request reached review",async()=>{
+ const h=harness();
+ const submitted=await h.invoke({action:"submitStockIssue",scope:"internal",expenseAccountCode:"6100",date:"2026-12-06",lines:[{itemCode:"ITEM-01",warehouseCode:"MAIN",quantity:2,unitCost:100}]});
+ h.write("inventory/balances/MAIN/ITEM-01",{quantity:9,value:900,averageCost:100});
+ await assert.rejects(()=>h.invoke({action:"review",id:submitted.id,decision:"approve"}),/رصيد الصنف ITEM-01 تغير بعد إرسال أمر الصرف/);
+ assert.equal(h.read("inventory/movements")&&Object.keys(h.read("inventory/movements")).length,0);
+ assert.equal(h.read("documents/"+submitted.id).status,"pending_review");
+});
+
+
+test("a manual sales journal must have a linked stock issue COGS journal before approval",async()=>{
+ const h=harness();
+ const salesJournal={id:"SALE-JRN-01",number:"SALE-100",type:"journal",date:"2026-12-06",description:"Manual goods sale",status:"pending_review",lines:[
+  {accountCode:"1210",debit:200,credit:0,partyType:"customer",partyId:"CUSTOMER-01",costCenterId:"PRJ-01",projectCode:"PRJ-01"},
+  {accountCode:"4100",debit:0,credit:200,costCenterId:"PRJ-01",projectCode:"PRJ-01"}
+ ]};
+ h.write("costCenters/PRJ-01",{code:"PRJ-01",name:"Project Alpha",projectCode:"PRJ-01",isProjectCenter:true,active:true});
+ h.write("documents/SALE-JRN-01",salesJournal);
+ await assert.rejects(()=>h.invoke({action:"review",id:"SALE-JRN-01",decision:"approve"}),/قيد تكلفة بضاعة مباعة مرتبط به/);
+ const cogs=await h.invoke({action:"submitStockIssue",scope:"project",projectCode:"PRJ-01",sourceSalesJournalId:"SALE-JRN-01",date:"2026-12-06",description:"COGS for manual sale",lines:[{itemCode:"ITEM-01",warehouseCode:"MAIN",quantity:2,unitCost:100}]});
+ assert.equal(h.read("documents/SALE-JRN-01/relatedCogsJournalId"),cogs.id);
+ await assert.rejects(()=>h.invoke({action:"review",id:cogs.id,decision:"approve"}),/يجب اعتماد قيد المبيعات المرتبط أولًا/);
+ await h.invoke({action:"review",id:"SALE-JRN-01",decision:"approve"});
+ await h.invoke({action:"review",id:cogs.id,decision:"approve"});
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-01").quantity,8);
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-01").value,800);
+ assert.equal(h.read("ledger/5100/2026-12/"+cogs.id+"_1").debit,200);
+ assert.equal(h.read("documents/SALE-JRN-01/relatedCogsJournalId"),cogs.id);
+});
+
+test("rejecting a manual sales COGS request clears the sales journal dependency so it can be recreated",async()=>{
+ const h=harness();
+ const salesJournal={id:"SALE-JRN-02",number:"SALE-101",type:"journal",date:"2026-12-06",description:"Manual goods sale",status:"pending_review",lines:[
+  {accountCode:"1210",debit:100,credit:0,partyType:"customer",partyId:"CUSTOMER-01",costCenterId:"PRJ-01",projectCode:"PRJ-01"},
+  {accountCode:"4100",debit:0,credit:100,costCenterId:"PRJ-01",projectCode:"PRJ-01"}
+ ]};
+ h.write("costCenters/PRJ-01",{code:"PRJ-01",name:"Project Alpha",projectCode:"PRJ-01",isProjectCenter:true,active:true});
+ h.write("documents/SALE-JRN-02",salesJournal);
+ const cogs=await h.invoke({action:"submitStockIssue",scope:"project",projectCode:"PRJ-01",sourceSalesJournalId:"SALE-JRN-02",date:"2026-12-06",lines:[{itemCode:"ITEM-01",warehouseCode:"MAIN",quantity:1,unitCost:100}]});
+ await h.invoke({action:"review",id:cogs.id,decision:"reject",reason:"Wrong item"});
+ assert.equal(h.read("documents/SALE-JRN-02/relatedCogsJournalId"),null);
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-01").quantity,10);
+});

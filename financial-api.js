@@ -177,7 +177,7 @@ const balance=lines=>{const debit=rnd((lines||[]).reduce((s,x)=>s+Number(x.debit
 const reviewRecord=doc=>{
  const lines=Array.isArray(doc.lines)?doc.lines:[];
  const lineDebit=lines.reduce((sum,line)=>sum+Number(line&&line.debit||0),0);
- const amount=Number(doc.total||doc.amount||(doc.balance&&doc.balance.debit)||lineDebit||0);
+ const amount=Number(doc.totalValue||doc.stockIssueTotal||doc.total||doc.amount||(doc.balance&&doc.balance.debit)||lineDebit||0);
  return {
   id:doc.id,documentId:doc.id,type:doc.type,invoiceType:doc.invoiceType||"",movementType:doc.movementType||"",
   title:doc.title||doc.documentNumber||doc.number||doc.id,number:doc.documentNumber||doc.number||"",date:doc.date||"",description:doc.description||"",
@@ -192,7 +192,7 @@ function journalUpdates(j){
  if(!j.type)j.type="journal";
  if(!j.number)j.number=journalNumberFor(j.date,j.id);
  const u={},m=month(j.date);u["journals/"+j.id]=j;u["periods/"+m+"/entries/"+j.id]=j;
- (j.lines||[]).forEach((l,i)=>{const row={journalId:j.id,journalNumber:j.number,lineNo:i+1,date:j.date,description:l.description||j.description||"",accountCode:l.accountCode,debit:Number(l.debit||0),credit:Number(l.credit||0),currency:l.currency||j.currency||"EGP",costCenterId:l.costCenterId||"",projectCode:l.projectCode||"",partyType:l.partyType||"",partyId:l.partyId||"",linkedInvoiceId:l.linkedInvoiceId||"",linkedInvoiceNumber:l.linkedInvoiceNumber||"",linkedInvoiceSourceType:l.linkedInvoiceSourceType||"",sourceType:j.sourceType||"manual",sourceId:j.sourceId||"",reference:j.reference||"",checkNumber:j.checkNumber||"",invoiceNumber:j.invoiceNumber||"",documentNumber:j.documentNumber||"",taxCode:l.taxCode||"",taxType:l.taxType||"",sourceLineNo:l.sourceLineNo||"",sourceAccountCode:l.sourceAccountCode||"",sourceAccountName:l.sourceAccountName||"",sourceAnalyticCode:l.sourceAnalyticCode||"",sourceAnalyticName:l.sourceAnalyticName||"",sourceAdditionalDescription:l.sourceAdditionalDescription||"",sourceEndorsement:l.sourceEndorsement||"",sourceProjectOrChequeRef:l.sourceProjectOrChequeRef||"",sourceInvoiceNumber:l.sourceInvoiceNumber||"",sourceDateOriginal:l.sourceDateOriginal||""};u["ledger/"+l.accountCode+"/"+m+"/"+j.id+"_"+(i+1)]=row;if(l.partyType&&l.partyId)u["partyLedger/"+l.partyType+"/"+l.partyId+"/"+m+"/"+j.id+"_"+(i+1)]=row;if(l.costCenterId)u["costLedger/"+l.costCenterId+"/"+m+"/"+j.id+"_"+(i+1)]=row;});
+ (j.lines||[]).forEach((l,i)=>{const row={journalId:j.id,journalNumber:j.number,lineNo:i+1,date:j.date,description:l.description||j.description||"",accountCode:l.accountCode,debit:Number(l.debit||0),credit:Number(l.credit||0),currency:l.currency||j.currency||"EGP",costCenterId:l.costCenterId||"",projectCode:l.projectCode||"",partyType:l.partyType||"",partyId:l.partyId||"",partyName:l.partyName||l.analyticPartyName||"",linkedInvoiceId:l.linkedInvoiceId||"",linkedInvoiceNumber:l.linkedInvoiceNumber||"",linkedInvoiceSourceType:l.linkedInvoiceSourceType||"",sourceType:j.sourceType||"manual",sourceId:j.sourceId||"",reference:j.reference||"",checkNumber:j.checkNumber||"",invoiceNumber:j.invoiceNumber||"",documentNumber:j.documentNumber||"",taxCode:l.taxCode||"",taxType:l.taxType||"",sourceLineNo:l.sourceLineNo||"",sourceAccountCode:l.sourceAccountCode||"",sourceAccountName:l.sourceAccountName||"",sourceAnalyticCode:l.sourceAnalyticCode||"",sourceAnalyticName:l.sourceAnalyticName||"",sourceAdditionalDescription:l.sourceAdditionalDescription||"",sourceEndorsement:l.sourceEndorsement||"",sourceProjectOrChequeRef:l.sourceProjectOrChequeRef||"",sourceInvoiceNumber:l.sourceInvoiceNumber||"",sourceDateOriginal:l.sourceDateOriginal||"",stockIssueId:l.stockIssueId||"",supplierId:l.supplierId||"",supplierName:l.supplierName||"",sourcePurchaseInvoiceId:l.sourcePurchaseInvoiceId||"",sourcePurchaseInvoiceNumber:l.sourcePurchaseInvoiceNumber||"",stockLotAllocations:Array.isArray(l.stockLotAllocations)?l.stockLotAllocations:[]};u["ledger/"+l.accountCode+"/"+m+"/"+j.id+"_"+(i+1)]=row;if(l.partyType&&l.partyId)u["partyLedger/"+l.partyType+"/"+l.partyId+"/"+m+"/"+j.id+"_"+(i+1)]=row;if(l.costCenterId)u["costLedger/"+l.costCenterId+"/"+m+"/"+j.id+"_"+(i+1)]=row;});
  if(j.sourceType&&j.sourceId)u["sourceLocks/"+j.sourceType+"_"+j.sourceId]={journalId:j.id,postedAt:Number(j.postedAt||j.approvedAt||j.createdAt||Date.now())};return u;
 }
 function journalMaintenanceUpdates(previous,next){
@@ -720,7 +720,7 @@ export async function handleFinancialRequest(ctx){
  };
  const documentPermissionArea=document=>document&&document.type==="invoice"?"invoices":
   document&&document.type==="journal"?"journal":document&&document.type==="cash"?"cash":
-  document&&document.type==="bankLine"?"bank":"reports";
+  document&&document.type==="stockIssue"?"inventory":document&&document.type==="bankLine"?"bank":"reports";
  const submitCashCustodyJournalRecord=async(ownerUid,transactionId)=>{
   ownerUid=id(ownerUid);transactionId=id(transactionId);
   if(ownerUid!==claims.sub&&!hasPermission(profile,"cashCustody","viewOthers"))throw new Error("ليس لديك صلاحية ربط قيود عهدة مستخدم آخر.");
@@ -917,7 +917,7 @@ export async function handleFinancialRequest(ctx){
    const statementJournalAccess=item.type==="journal"&&(
     hasFinanceArea("partyStatements","view")||hasFinanceArea("reports","view")||hasPermission(profile,"statement","view")
    );
-   if(!hasFinanceArea("review","view")&&!hasFinanceArea(documentPermissionArea(item),"view")&&!activeAssignment&&!statementJournalAccess)throw new Error("ليس لديك صلاحية عرض هذا المستند.");
+   if(!hasFinanceArea("review","view")&&!hasFinanceArea(documentPermissionArea(item),"view")&&!(item.sourceType==="stockIssue"&&hasFinanceArea("inventory","view"))&&!activeAssignment&&!statementJournalAccess)throw new Error("ليس لديك صلاحية عرض هذا المستند.");
    let sourceDetails=null;
    if(item.type==="journal"&&item.sourceType==="cashCustody"&&item.sourceId&&adminReadRoot){
     const separator=String(item.sourceId).indexOf("--");
@@ -941,6 +941,23 @@ export async function handleFinancialRequest(ctx){
       counterpartyName:txt(transaction.counterpartyName||transaction.counterparty||"",180)
      };
     }
+   }
+   if(item.type==="journal"&&["salesInvoiceCogs","salesInvoiceCogsReversal"].includes(String(item.sourceType||""))&&item.sourceId){
+    const invoice=await adminRead("documents/"+id(item.sourceId)),projectCode=String(invoice&&invoice.projectCode||item.projectCode||""),project=projectCode&&adminReadRoot?await adminReadRoot("projects/"+id(projectCode)):null;
+    sourceDetails={
+     kind:"salesInvoiceCogs",invoiceId:id(item.sourceId),invoiceNumber:txt(invoice&&invoice.number||item.reference||"",120),
+     invoiceDate:txt(invoice&&invoice.date||"",10),customerId:txt(invoice&&invoice.partyId||"",120),customerName:txt(invoice&&invoice.partyName||"",180),
+     projectCode,projectName:txt(project&&(project.name||project.projectName)||projectCode,180),
+     salesJournalId:txt(invoice&&invoice.journalId||item.relatedJournalId||"",120),salesJournalNumber:txt(invoice&&invoice.journalNumber||"",120),
+     reversalJournalId:txt(invoice&&invoice.cogsReversalJournalId||"",120),
+     lineAllocations:(item.lines||[]).filter(line=>line&&line.accountCode==="5100"&&line.itemCode).map(line=>({
+      itemCode:txt(line.itemCode||"",120),description:txt(line.description||"",250),quantity:Number(line.quantity||0),unitCost:Number(line.unitCost||0),cost:Number(line.debit||0),
+      supplierId:txt(line.supplierId||"",120),supplierName:txt(line.supplierName||"",180),
+      sourcePurchaseInvoiceId:txt(line.sourcePurchaseInvoiceId||"",120),sourcePurchaseInvoiceNumber:txt(line.sourcePurchaseInvoiceNumber||"",120),
+      sourcePurchaseJournalId:txt(line.stockLotAllocations&&line.stockLotAllocations[0]&&line.stockLotAllocations[0].sourcePurchaseJournalId||"",120),
+      stockLotAllocations:Array.isArray(line.stockLotAllocations)?line.stockLotAllocations:[]
+     }))
+    };
    }
    return {item,sourceDetails};
   }
@@ -1090,22 +1107,25 @@ export async function handleFinancialRequest(ctx){
   }
   if(res==="document"){
    if(hasFinanceArea("review","view"))requireFinanceArea("review","view");
+   else if(hasFinanceArea("journal","view"))requireFinanceArea("journal","view");
+   else if(hasFinanceArea("inventory","view"))requireFinanceArea("inventory","view");
    else requireFinanceArea("invoices","view");
    const sourceId=txt(url.searchParams.get("id")||"",120);
    if(!sourceId)throw new Error("معرّف المستند الأصلي غير محدد.");
    const original=(await adminRead("documents/"+id(sourceId)))||null;
-   if(!original||original.type!=="invoice")throw new Error("المستند الأصلي المرتبط غير موجود أو لم يعد متاحًا.");
+   if(!original||!["invoice","stockIssue"].includes(String(original.type||"")))throw new Error("المستند الأصلي المرتبط غير موجود أو لم يعد متاحًا.");
    return {item:original};
   }
   if(res==="documents"){
    const allowed=["invoices","journal","cash","bank"].filter(area=>hasFinanceArea(area,"view"));
-   if(hasFinanceArea("reports","view"))allowed.push("invoices","journal","cash","bank");
+   if(hasFinanceArea("reports","view")||hasFinanceArea("review","view"))allowed.push("invoices","journal","cash","bank");
    if(!allowed.length)throw new Error("ليس لديك صلاحية عرض مستندات الوحدة المالية.");
    const source=(await adminRead("documents"))||{},items={};
    Object.entries(source).forEach(([key,document])=>{if(allowed.includes(documentPermissionArea(document)))items[key]=document;});
    return {items};
   }
-  if(res==="inventory"){requireFinanceArea("inventory","view");return {items:(await adminRead("inventory"))||{}};}
+  if(res==="inventory"){if(!hasFinanceArea("inventory","view")&&!hasFinanceArea("review","view")&&!hasFinanceArea("journal","view"))throw new Error("ليس لديك صلاحية عرض أرصدة المخزون.");return {items:(await adminRead("inventory"))||{}};}
+  if(res==="projects"){requireFinanceArea("inventory","view");return {items:adminReadRoot?(await adminReadRoot("projects"))||{}:{}};}
   if(res==="tax"){requireFinanceArea("tax","view");return {items:(await adminRead("tax"))||{}};}
   if(res==="audit"){requireFinanceArea("reports","view");return {items:(await adminRead("audit"))||{}};}
   if(["bank","bankImport","bankImports","bankStatement","bankStatements"].includes(res)){
@@ -2115,7 +2135,8 @@ export async function handleFinancialRequest(ctx){
      credit:line.credit===""||line.credit===undefined||line.credit===null?0:num(line.credit)
     };
     const previousLine=(previous.lines||[])[index]||{},sameAccount=String(row.accountCode)===String(previousLine.accountCode||"");
-    for(const key of ["costCenterId","projectCode","partyType","partyId","itemCode","warehouseCode","unit","reference","taxCode","partyCode"])if(Object.prototype.hasOwnProperty.call(line,key))row[key]=txt(line[key]||"",120);
+    for(const key of ["costCenterId","projectCode","partyType","partyId","itemCode","warehouseCode","unit","reference","taxCode","partyCode","stockIssueId","stockIssueLineIndex","supplierId","supplierName","sourcePurchaseInvoiceId","sourcePurchaseInvoiceNumber","sourceSalesInvoiceId","sourceSalesInvoiceNumber"])if(Object.prototype.hasOwnProperty.call(line,key))row[key]=typeof line[key]==="number"?Number(line[key]):txt(line[key]||"",180);
+    if(Array.isArray(line.stockLotAllocations))row.stockLotAllocations=line.stockLotAllocations; if(Object.prototype.hasOwnProperty.call(line,"stockIssueInventory"))row.stockIssueInventory=line.stockIssueInventory===true; if(Object.prototype.hasOwnProperty.call(line,"unitCost"))row.unitCost=num(line.unitCost);
     if(sameAccount&&!Object.prototype.hasOwnProperty.call(line,"partyType")&&previousLine.partyType)row.partyType=txt(previousLine.partyType,120);
     if(sameAccount&&!Object.prototype.hasOwnProperty.call(line,"partyId")&&previousLine.partyId)row.partyId=txt(previousLine.partyId,120);
     if(Object.prototype.hasOwnProperty.call(line,"quantity")&&line.quantity!==""&&line.quantity!==null&&line.quantity!==undefined)row.quantity=num(line.quantity);
@@ -2129,6 +2150,24 @@ export async function handleFinancialRequest(ctx){
   if(previous.projectCode)next.lines=(next.lines||[]).map(line=>({...line,projectCode:line.projectCode||previous.projectCode,costCenterId:line.costCenterId||previous.projectCode}));
   const chart=(await adminRead("chartOfAccounts"))||{},centers=(await adminRead("costCenters"))||{};
   next.lines=normalizeJournalAnalyticLines(next.lines,chart);
+  if(previous.stockIssueChange&&Array.isArray(body.lines)){
+   const originalLines=Array.isArray(previous.stockIssueChange.lines)?previous.stockIssueChange.lines:[];
+   const adjustedLines=originalLines.map((line,index)=>{
+    const expense=next.lines.find(row=>Number(row.stockIssueLineIndex)===index&&Number(row.debit||0)>0),inventory=next.lines.find(row=>Number(row.stockIssueLineIndex)===index&&String(row.accountCode)==="1300"&&Number(row.credit||0)>0);
+    if(!expense||!inventory)throw new Error("لا يمكن حذف أحد سطري الصنف من قيد الصرف؛ يجب الإبقاء على سطر المصروف وسطر المخزون المرتبطين بكل صنف.");
+    if(Math.abs(Number(expense.debit||0)-Number(inventory.credit||0))>0.01)throw new Error("قيمة المصروف لا تطابق قيمة المخزون في بند الصرف رقم "+(index+1)+".");
+    const quantity=Number(expense.quantity||line.quantity||0),value=Number(expense.debit||0);
+    if(quantity<=0)throw new Error("كمية الصرف يجب أن تكون أكبر من صفر في بند "+(index+1)+".");
+    return Object.assign({},line,{quantity,value,unitCost:quantity?rnd(value/quantity):0,description:txt(expense.description||line.description||"",250)});
+   });
+   next.stockIssueChange=Object.assign({},previous.stockIssueChange,{lines:adjustedLines});
+   next.lines=next.lines.map(row=>{
+    const index=Number(row.stockIssueLineIndex),source=adjustedLines[index];
+    if(!source)return row;
+    return Object.assign({},row,{quantity:Number(source.quantity||0),unitCost:Number(source.unitCost||0)});
+   });
+   next.stockIssueTotal=rnd(adjustedLines.reduce((sum,line)=>sum+Number(line.value||0),0));
+  }
   const validation=validateJournal(next,chart,centers);
   validation.errors.push(...await financingPartyRegistryErrors(next.lines,adminRead));
   validation.errors.push(...await securityDepositPartyRegistryErrors(next.lines,chart,adminRead));
@@ -2377,12 +2416,12 @@ export async function handleFinancialRequest(ctx){
    const journalDate=date(body.date),j={id:journalId,number:previous&&previous.number||journalNumberFor(journalDate,journalId),type:"journal",date:journalDate,description:txt(body.description,500),reference:txt(body.reference,120),checkNumber:txt(body.checkNumber!==undefined?body.checkNumber:(previous&&previous.checkNumber)||"",120),invoiceNumber:txt(body.invoiceNumber!==undefined?body.invoiceNumber:(previous&&previous.invoiceNumber)||"",120),documentNumber:txt(body.documentNumber!==undefined?body.documentNumber:(previous&&previous.documentNumber)||"",120),currency:txt(body.currency||"EGP",3),lines:Array.isArray(body.lines)?body.lines.slice(0,100):[],createdAt:previous&&previous.createdAt||now,createdBy:previous&&previous.createdBy||claims.sub,createdByName:previous&&previous.createdByName||txt(profile.fullName||profile.username||profile.email,120)};
    if(j.currency!=="EGP")throw new Error("القيود متعددة العملات وأسعار الصرف غير مفعّلة بعد. استخدم الجنيه المصري حتى لا تختلط أرصدة العملات في القوائم.");
    const chart=(await adminRead("chartOfAccounts"))||{},centers=(await adminRead("costCenters"))||{};
-   j.lines=normalizeJournalAnalyticLines(j.lines,chart);
+   j.lines=normalizeJournalAnalyticLines(j.lines,chart).map(line=>{const center=centers[String(line.costCenterId||"")],projectCode=String(line.projectCode||center&&(center.projectCode||(center.isProjectCenter?center.code:""))||"");return projectCode?Object.assign({},line,{projectCode}):line;});
    const v=validateJournal(j,chart,centers);
    v.errors.push(...await financingPartyRegistryErrors(j.lines,adminRead));
    v.errors.push(...await securityDepositPartyRegistryErrors(j.lines,chart,adminRead));
    if(previous&&previous.status==="posted"){
-    if(v.errors.length)throw new Error(v.errors.join("؛ "));
+   if(v.errors.length)throw new Error(v.errors.join("؛ "));
     j.status="posted";j.approvedAt=previous.approvedAt||now;j.approvedBy=previous.approvedBy||claims.sub;j.postedAt=now;j.updatedAt=now;j.updatedBy=claims.sub;
     const updates=journalMaintenanceUpdates(previous,j);updates["documents/"+journalId]=j;updates["reviewQueue/"+journalId]=null;
     updates["audit/"+uid("AUD")]={action:"edit_posted_manual_journal",documentId:journalId,uid:claims.sub,createdAt:now};
@@ -2567,7 +2606,7 @@ export async function handleFinancialRequest(ctx){
     allJournalRecords.forEach((candidate,candidateId)=>{
      const linked=candidate&&candidate.record;
      if(!linked||candidateId===currentId||familyMap.has(candidateId)||pendingIds.includes(candidateId))return;
-     const pointsToCurrent=[linked.reversalOf,linked.revisionOf,linked.reversedByJournalId,linked.revisedByJournalId].some(value=>String(value||"")===currentId);
+     const pointsToCurrent=[linked.reversalOf,linked.revisionOf,linked.reversedByJournalId,linked.revisedByJournalId,linked.relatedJournalId].some(value=>String(value||"")===currentId);
      if(pointsToCurrent)pendingIds.push(candidateId);
     });
     if(familyMap.size>500)throw new Error("ارتباطات القيود تجاوزت 500 قيد. أوقف فك الترحيل وراجع تسلسل القيود.");
@@ -2752,7 +2791,7 @@ export async function handleFinancialRequest(ctx){
      deleteRecords.set(currentId,{id:currentId,record:current,posted:Boolean(currentPosted&&currentPosted.status==="posted"||indexedRecord&&indexedRecord.posted)});
      [
       current.reversalJournalId,current.reversedByJournalId,current.revisedByJournalId,current.pendingRevisionId,
-      current.reversalOf,current.revisionOf
+      current.reversalOf,current.revisionOf,current.relatedJournalId
      ].forEach(linkedId=>{if(linkedId&&!deleteRecords.has(String(linkedId))&&!pendingIds.includes(String(linkedId)))pendingIds.push(String(linkedId));});
      allJournalRecords.forEach((candidate,candidateId)=>{
       const linked=candidate&&candidate.record;
@@ -2765,8 +2804,8 @@ export async function handleFinancialRequest(ctx){
     if(!deleteRecords.has(journalId))throw new Error("تعذر العثور على بيانات القيد المطلوب.");
    const family=[...deleteRecords.values()];
    // Prefer the source/original journal so invoice, custody and other source records are reconciled once.
-   const sourceEntry=family.find(item=>!item.record.reversalOf&&!item.record.revisionOf&&
-    !["journalReversal","journalRevision"].includes(String(item.record.sourceType||"")))||family.find(item=>!["journalReversal","journalRevision"].includes(String(item.record.sourceType||"")))||family[0];
+   const sourceEntry=family.find(item=>item.record.sourceType==="invoice")||family.find(item=>!item.record.reversalOf&&!item.record.revisionOf&&
+    !["journalReversal","journalRevision","salesInvoiceCogs","salesInvoiceCogsReversal"].includes(String(item.record.sourceType||"")))||family.find(item=>!["journalReversal","journalRevision"].includes(String(item.record.sourceType||"")))||family[0];
    const target=sourceEntry.record,sourceJournalId=sourceEntry.id;
    const isPosted=sourceEntry.posted||target.status==="posted";
    const sourceType=String(target.sourceType||"manual"),sourceId=target.sourceId?id(target.sourceId):"";
@@ -2823,6 +2862,7 @@ export async function handleFinancialRequest(ctx){
     }
     if(sourceInvoice){
      updates["documents/"+sourceId+"/status"]="cancelled";
+    updates["documents/"+sourceId+"/cogsJournalId"]=null;updates["documents/"+sourceId+"/cogsJournalNumber"]=null;updates["documents/"+sourceId+"/cogsReversalJournalId"]=null;
      updates["documents/"+sourceId+"/accountingStatus"]="cancelled";
      updates["documents/"+sourceId+"/accountingCancelledAt"]=now;
      updates["documents/"+sourceId+"/accountingCancelledBy"]=claims.sub;
@@ -2833,6 +2873,42 @@ export async function handleFinancialRequest(ctx){
       if(fingerprintRecord&&String(fingerprintRecord.documentId||"")===sourceId)updates["documentFingerprints/"+id(sourceInvoice.fingerprint)]=null;
      }
     }else inventoryWarnings.push("مستند الفاتورة المصدر غير موجود؛ تم حذف القيد وتسجيل التنبيه للمراجعة.");
+   }else if(isPosted&&family.some(item=>item.record&&item.record.stockIssueChange)){
+    const issueRecords=family.filter(item=>item.record&&item.record.stockIssueChange&&item.posted);
+    for(const issueRecord of issueRecords){
+     const issueId=id(issueRecord.id),change=issueRecord.record.stockIssueChange,allMovements=(await adminRead("inventory/movements"))||{};
+     const linked=Object.entries(allMovements).filter(([key,movement])=>movement&&String(movement.stockIssueId||"")===issueId&&String(movement.journalId||"")===issueId&&!movement.cancelledByJournalDeletion);
+     const alreadyReversed=Boolean(issueRecord.record.reversedByJournalId&&deleteRecords.has(String(issueRecord.record.reversedByJournalId))||family.some(candidate=>String(candidate.record.reversalOf||"")===issueId&&candidate.posted));
+     if(alreadyReversed){
+      linked.forEach(([movementKey])=>{updates["inventory/movements/"+id(movementKey)+"/cancelledByJournalDeletion"]=true;updates["inventory/movements/"+id(movementKey)+"/cancellationReason"]=reason;});
+      continue;
+     }
+     const groups=new Map();
+     linked.filter(([key,movement])=>!movement.reversedByJournalId&&!movement.cancelledByJournalUnpost).forEach(([movementKey,movement])=>{
+      const warehouse=id(movement.warehouseCode||"default"),item=id(movement.itemCode||"");
+      if(!item){inventoryWarnings.push("أمر الصرف "+issueId+" يحتوي على حركة بلا كود صنف؛ لم يتم تعديل رصيدها آليًا.");return;}
+      const groupKey=warehouse+"|"+item,group=groups.get(groupKey)||{warehouse,item,quantity:0,value:0,movements:[]};
+      group.quantity+=Number(movement.quantity||0);group.value+=Number(movement.value||0);group.movements.push({key:movementKey,movement});groups.set(groupKey,group);
+     });
+     for(const group of groups.values()){
+      const laterMovement=Object.entries(allMovements).some(([key,movement])=>movement&&String(movement.warehouseCode||"default")===group.warehouse&&String(movement.itemCode||"")===group.item&&!group.movements.some(row=>String(row.key)===String(key))&&!movement.reversedByJournalId&&!movement.cancelledByJournalDeletion&&(String(movement.date||"")>String(issueRecord.record.date||"")||(String(movement.date||"")===String(issueRecord.record.date||"")&&Number(movement.createdAt||0)>Number(issueRecord.record.createdAt||0))));
+      if(laterMovement)throw new Error("لا يمكن حذف قيد صرف الصنف "+group.item+" لأن له حركات مخزنية لاحقة. احذف أو اعكس الحركات اللاحقة أولًا.");
+      const stock=(await adminRead("inventory/balances/"+group.warehouse+"/"+group.item))||{quantity:0,value:0,averageCost:0},nextQuantity=Number(stock.quantity||0)-group.quantity,nextValue=Number(stock.value||0)-group.value;
+      if(nextQuantity< -0.005||nextValue< -0.01)throw new Error("حذف قيد الصرف سيؤدي إلى رصيد مخزني غير صالح للصنف "+group.item+".");
+      updates["inventory/balances/"+group.warehouse+"/"+group.item]={quantity:rnd(Math.max(0,nextQuantity)),value:rnd(Math.max(0,nextValue)),averageCost:nextQuantity>0.005?rnd(nextValue/nextQuantity):0,updatedAt:now,updatedBy:claims.sub};
+      group.movements.forEach(row=>{updates["inventory/movements/"+id(row.key)+"/cancelledByJournalDeletion"]=true;updates["inventory/movements/"+id(row.key)+"/cancellationReason"]=reason;});
+      stockEffects.push({itemCode:group.item,warehouseCode:group.warehouse,quantityRestored:-group.quantity,valueRestored:-group.value});
+     }
+     if(change.sourceSalesJournalId){
+      const saleId=id(change.sourceSalesJournalId);
+      updates["documents/"+saleId+"/relatedCogsJournalId"]=null;updates["journals/"+saleId+"/relatedCogsJournalId"]=null;
+     }
+     if(change.projectCode&&adminReadRoot&&adminPatchRootAt){
+      const project=await adminReadRoot("projects/"+id(change.projectCode)),events=project&&project.events||{},patches={};
+      Object.entries(events).forEach(([eventId,event])=>{if(event&&([event.sourceJournalId,event.accountingJournalId,event.sourceDocumentId].some(value=>String(value||"")===String(issueId))))patches[eventId]={...event,accountingStatus:"cancelled",accountingImpact:false,status:"cancelled",accountingCancelledAt:now,accountingCancelledBy:claims.sub};});
+      if(Object.keys(patches).length)await adminPatchRootAt("projects/"+id(change.projectCode)+"/events",patches);
+     }
+    }
    }else if(isPosted&&(sourceType==="cash"||sourceType==="bankLine")&&sourceId){
     const sourceDocument=await adminRead("documents/"+sourceId);
     if(sourceDocument){
@@ -2887,6 +2963,7 @@ export async function handleFinancialRequest(ctx){
    }
    const deletedJournalSummaries=[];
    family.forEach(({id:linkedId,record,posted:wasPosted})=>{
+    if(record.sourceType&&record.sourceId)updates["sourceLocks/"+String(record.sourceType)+"_"+id(record.sourceId)]=null;
     updates["documents/"+linkedId]=null;
     updates["reviewQueue/"+linkedId]=null;
     updates["journals/"+linkedId]=null;
@@ -3379,6 +3456,23 @@ if(action==="forwardInvoiceAssignment"){
     else{inv.partyName=txt(party.name||party.companyName||party.legalName||party.supplierName||party.vendorName||party.customerName||party.clientName||inv.partyName,180);inv.partyTaxNumber=party.taxNumber||party.taxRegistrationNumber||party.registrationNumber||party.registrationNo||party.vatNumber||party.taxId||inv.partyTaxNumber||"";}
    }
    const invoiceChart=(await adminRead("chartOfAccounts"))||{},invoiceItems=(await adminRead("items"))||{},invoiceCenters=(await adminRead("costCenters"))||{},invoiceWarehouses=(await adminRead("warehouses"))||{};
+   const invoiceProjectCandidates=[inv.projectCode,...inv.lines.map(line=>line&&(line.projectCode||line.costCenterId)).filter(Boolean)].map(value=>String(value||"").trim()).filter(Boolean);
+   let linkedProject=null,linkedProjectCode="";
+   for(const candidate of Array.from(new Set(invoiceProjectCandidates))){
+    const center=invoiceCenters[candidate],projectCode=String(center&&(center.projectCode|| (center.isProjectCenter?center.code:""))||candidate);
+    const project=adminReadRoot?await adminReadRoot("projects/"+id(projectCode)):null;
+    if(project){linkedProject=project;linkedProjectCode=id(projectCode);break;}
+   }
+   if(linkedProjectCode){
+    inv.projectCode=linkedProjectCode;
+    const projectPartyCodes=inv.invoiceType==="purchase"?(Array.isArray(linkedProject.vendorCodes)?linkedProject.vendorCodes:(linkedProject.vendorCode?[linkedProject.vendorCode]:[])):(Array.isArray(linkedProject.clientCodes)?linkedProject.clientCodes:(linkedProject.clientCode?[linkedProject.clientCode]:[]));
+    if(projectPartyCodes.length&&!projectPartyCodes.map(String).includes(String(inv.partyId)))errors.push("العميل أو المورد المحدد غير مرتبط بالمشروع "+linkedProjectCode+". اختر طرفًا من الأطراف المرتبطة بالمشروع.");
+    inv.lines=inv.lines.map(line=>{
+     const lineCenter=String(line.costCenterId||"").trim(),center=invoiceCenters[lineCenter];
+     const lineProject=String(line.projectCode||center&&(center.projectCode||(center.isProjectCenter?center.code:""))||"");
+     return lineProject===linkedProjectCode||!lineProject?Object.assign({},line,{projectCode:linkedProjectCode,costCenterId:lineCenter||(Object.values(invoiceCenters||{}).find(center=>center&&String(center.projectCode||"")===linkedProjectCode)||{}).code||linkedProjectCode}):line;
+    });
+   }
    normalizeInvoiceStockExpenseLines(inv,invoiceChart);
    try{errors.push(...invoiceJournalOverrideErrors(inv,invoiceChart,invoiceCenters));}catch(error){errors.push(String(error.message||error));}
    inv.lines.forEach((line,index)=>{
@@ -3422,7 +3516,86 @@ if(action==="forwardInvoiceAssignment"){
    if(previous&&previous.returnedTaskId){try{const taskId=id(previous.returnedTaskId),taskUpdates={};taskUpdates[claims.sub+"/"+taskId+"/status"]="completed";taskUpdates[claims.sub+"/"+taskId+"/completedAt"]=now;taskUpdates[claims.sub+"/"+taskId+"/completedBy"]=claims.sub;await patchExternalBranch("tasks",taskUpdates);}catch(taskError){console.error("Invoice was submitted to review, but its return-task could not be closed:",String(taskError&&taskError.message||taskError));}}
    return {success:true,id:inv.id,status:inv.status,duplicateOf:inv.duplicateOf||"",errors:inv.errors,warnings:inv.warnings,totals,reviewersNotified,pushNotifications:reviewPushNotifications};
   }
-if(action==="submitCash"){
+if(action==="submitStockIssue"){
+   if(body.sourceSalesJournalId){if(!hasFinanceArea("inventory","add")&&!hasFinanceArea("review","edit"))throw new Error("إنشاء قيد تكلفة المبيعات يتطلب صلاحية المخزن أو تعديل المراجعة.");}
+   else requireFinanceArea("inventory","add");
+   const scope=txt(body.scope||"project",20);
+   if(!["project","internal"].includes(scope))throw new Error("حدد هل الصرف لمشروع أم صرف داخلي للشركة.");
+   const issueDate=date(body.date||new Date(now).toISOString().slice(0,10)),warehouseItems=Array.isArray(body.lines)?body.lines.slice(0,100):[];
+   if(!warehouseItems.length)throw new Error("أضف صنفًا واحدًا على الأقل في أمر الصرف المخزني.");
+   if(warehouseItems.length>100)throw new Error("لا يمكن أن يتجاوز أمر الصرف 100 بند.");
+   const [items,warehouses,balances,chart,centers,allDocuments]=await Promise.all([
+    adminRead("items"),adminRead("warehouses"),adminRead("inventory/balances"),adminRead("chartOfAccounts"),adminRead("costCenters"),adminRead("documents")
+   ]);
+   const projectCode=scope==="project"?id(body.projectCode||""):"";
+   let project=null;
+   if(scope==="project"){
+    if(!projectCode)throw new Error("اختر المشروع المرتبط بأمر الصرف.");
+    project=adminReadRoot?await adminReadRoot("projects/"+projectCode):null;
+    if(!project)throw new Error("المشروع المحدد غير موجود في قائمة المشروعات.");
+    if(!centers[projectCode]){const projectCenter={code:projectCode,name:txt(project.name||project.projectName||projectCode,180),projectCode,isProjectCenter:true,active:true,createdAt:now,createdBy:claims.sub};await adminPatch({["costCenters/"+projectCode]:projectCenter});centers[projectCode]=projectCenter;}
+   }
+   const sourceSalesJournalRaw=txt(body.sourceSalesJournalId||"",120),sourceSalesJournalId=sourceSalesJournalRaw?id(sourceSalesJournalRaw):"";
+   const expenseAccountCode=sourceSalesJournalId?"5100":scope==="project"?"5100":id(body.expenseAccountCode||"6100"),expenseAccount=(chart||{})[expenseAccountCode],inventoryAccount=(chart||{})["1300"];
+   if(!expenseAccount||expenseAccount.isGroup||expenseAccount.active===false||expenseAccount.type!=="expense")throw new Error("حساب المصروف / تكلفة الصرف غير صالح أو غير نشط.");
+   if(!inventoryAccount||inventoryAccount.isGroup||inventoryAccount.active===false||inventoryAccount.type!=="asset")throw new Error("حساب المخزون 1300 غير موجود أو غير صالح.");
+   let sourceSalesJournal=null;
+   if(sourceSalesJournalId){
+    sourceSalesJournal=(await adminRead("documents/"+sourceSalesJournalId))||(await adminRead("journals/"+sourceSalesJournalId));
+    if(!sourceSalesJournal||sourceSalesJournal.type!=="journal"||!["pending_review","posted"].includes(String(sourceSalesJournal.status||"")))throw new Error("قيد المبيعات المرتبط غير موجود أو غير متاح للمراجعة.");
+    const customerSale=(sourceSalesJournal.lines||[]).some(line=>String(line.accountCode)==="1210"&&String(line.partyType||"")==="customer"&&Number(line.debit||0)>0);
+    const revenueSale=(sourceSalesJournal.lines||[]).some(line=>{const account=(chart||{})[String(line.accountCode||"")];return account&&account.type==="revenue"&&Number(line.credit||0)>0;});
+    if(!customerSale||!revenueSale)throw new Error("القيد المرتبط لا يحتوي على عميل تحليلي وإيراد مبيعات؛ لا يمكن إنشاء قيد تكلفة له.");
+    if(sourceSalesJournal.relatedCogsJournalId)throw new Error("تم إنشاء طلب تكلفة بضاعة مباعة مرتبط بهذا القيد بالفعل.");
+    const sourceProjectCodes=(sourceSalesJournal.lines||[]).map(line=>String(line.projectCode||line.costCenterId||"")).filter(Boolean).map(code=>String(centers[code]&&(centers[code].projectCode||centers[code].code)||code));
+    if(sourceProjectCodes.length&&scope==="project"&&!sourceProjectCodes.includes(projectCode))throw new Error("المشروع المحدد في أمر الصرف لا يطابق مركز التكلفة الموجود في قيد المبيعات.");
+    if(sourceProjectCodes.length&&scope==="internal")throw new Error("قيد المبيعات مرتبط بمشروع؛ يجب أن يكون صرف تكلفة المبيعات على المشروع نفسه.");
+   }
+   const supplierCodes=Array.isArray(project&&project.vendorCodes)?project.vendorCodes.map(String):[],normalized=[];
+   for(let index=0;index<warehouseItems.length;index++){
+    const input=warehouseItems[index]||{},itemCode=id(input.itemCode||""),warehouseCode=id(input.warehouseCode||"default"),quantity=num(input.quantity),item=(items||{})[itemCode];
+    if(!item||item.active===false)throw new Error("الصنف رقم "+(index+1)+" غير موجود أو غير نشط.");
+    if(quantity<=0)throw new Error("الكمية في بند الصرف رقم "+(index+1)+" يجب أن تكون أكبر من صفر.");
+    if(warehouseCode!=="default"&&(!(warehouses||{})[warehouseCode]||(warehouses||{})[warehouseCode].active===false))throw new Error("المخزن "+warehouseCode+" غير موجود أو غير نشط.");
+    const stock=(balances||{})[warehouseCode]&&balances[warehouseCode][itemCode]||{quantity:0,value:0,averageCost:0};
+    const previous=normalized.filter(row=>row.itemCode===itemCode&&row.warehouseCode===warehouseCode),previousQty=previous.reduce((sum,row)=>sum+row.quantity,0);
+    if(quantity+previousQty>Number(stock.quantity||0)+0.005)throw new Error("الكمية المطلوبة للصنف "+itemCode+" تتجاوز الرصيد المتاح في المخزن "+warehouseCode+". المتاح: "+Number(stock.quantity||0).toFixed(3));
+    const defaultCost=Number(stock.averageCost||0),unitCost=input.unitCost===""||input.unitCost===null||input.unitCost===undefined?defaultCost:num(input.unitCost);
+    if(!Number.isFinite(unitCost)||unitCost<0)throw new Error("تكلفة الوحدة غير صحيحة للصنف "+itemCode+".");
+    const value=rnd(quantity*unitCost),previousValue=previous.reduce((sum,row)=>sum+row.value,0);
+    if(value+previousValue>Number(stock.value||0)+0.01)throw new Error("تكلفة صرف الصنف "+itemCode+" أعلى من قيمة رصيده المتاح. راجع تكلفة الوحدة أو رصيد المخزن.");
+    const purchaseSources=[];
+    if(scope==="project"&&supplierCodes.length){
+     Object.entries(allDocuments||{}).forEach(([purchaseId,purchase])=>{
+      if(!purchase||purchase.type!=="invoice"||purchase.invoiceType!=="purchase"||purchase.status!=="posted"||!supplierCodes.includes(String(purchase.partyId||"")))return;
+      (purchase.lines||[]).forEach(purchaseLine=>{
+       if(purchaseLine&&purchaseLine.kind==="stock"&&String(purchaseLine.itemCode||"")===itemCode){
+        purchaseSources.push({supplierId:String(purchase.partyId||""),supplierName:txt(purchase.partyName||"",180),sourcePurchaseInvoiceId:String(purchase.id||purchaseId),sourcePurchaseInvoiceNumber:txt(purchase.number||"",120),sourcePurchaseJournalId:String(purchase.journalId||""),purchaseDate:purchase.date||"",quantity:Number(purchaseLine.quantity||0),unitCost:rnd(Number(purchaseLine.unitPrice||purchaseLine.amount||0)),description:txt(purchaseLine.description||"",180)});
+       }
+      });
+     });
+     purchaseSources.sort((a,b)=>String(a.purchaseDate).localeCompare(String(b.purchaseDate)));
+    }
+    normalized.push({itemCode,itemName:txt(item.name||item.description||itemCode,180),warehouseCode,quantity,unitCost,value,description:txt(input.description||item.name||itemCode,250),supplierAllocations:purchaseSources});
+   }
+   const sourceCustomerLine=sourceSalesJournal&&(sourceSalesJournal.lines||[]).find(line=>String(line.accountCode)==="1210"&&String(line.partyType||"")==="customer"&&Number(line.debit||0)>0),sourceCustomerId=String(sourceCustomerLine&&sourceCustomerLine.partyId||""),sourceCustomerName=String(sourceCustomerLine&&(sourceCustomerLine.partyName||sourceCustomerLine.analyticPartyName)||"");
+   const issueId=id(body.id||uid("STKISSUE")),journalNumber=journalNumberFor(issueDate,issueId),journalLines=[];
+   normalized.forEach((row,index)=>{
+    const common={itemCode:row.itemCode,warehouseCode:row.warehouseCode,quantity:row.quantity,unitCost:row.unitCost,stockIssueId:issueId,stockIssueLineIndex:index,projectCode,costCenterId:scope==="project"?projectCode:"",sourceCustomerId,sourceCustomerName,supplierId:row.supplierAllocations[0]&&row.supplierAllocations[0].supplierId||"",supplierName:row.supplierAllocations[0]&&row.supplierAllocations[0].supplierName||"",sourcePurchaseInvoiceId:row.supplierAllocations[0]&&row.supplierAllocations[0].sourcePurchaseInvoiceId||"",sourcePurchaseInvoiceNumber:row.supplierAllocations[0]&&row.supplierAllocations[0].sourcePurchaseInvoiceNumber||"",stockLotAllocations:row.supplierAllocations};
+    journalLines.push({...common,accountCode:expenseAccountCode,debit:row.value,credit:0,description:row.description||"صرف مخزني"});
+    journalLines.push({...common,accountCode:"1300",debit:0,credit:row.value,description:"صرف مخزون — "+row.itemCode,stockIssueInventory:true});
+   });
+   const journal={id:issueId,number:journalNumber,type:"journal",sourceType:"stockIssue",sourceId:sourceSalesJournalId||"",relatedJournalId:sourceSalesJournalId||"",date:issueDate,description:txt(body.description||(scope==="project"?"صرف مخزني للمشروع ":"صرف مخزني داخلي للشركة ")+(projectCode||""),500),reference:txt(body.reference||"",120),currency:"EGP",lines:normalizeJournalAnalyticLines(journalLines,chart),status:"pending_review",stockIssueChange:{scope,projectCode,projectName:txt(project&&(project.name||project.projectName)||"",180),expenseAccountCode,sourceSalesJournalId:sourceSalesJournalId,lines:normalized,stockSnapshots:Object.fromEntries(Array.from(new Set(normalized.map(row=>row.warehouseCode+"|"+row.itemCode))).map(key=>{const [warehouseCode,itemCode]=key.split("|"),stock=balances&&balances[warehouseCode]&&balances[warehouseCode][itemCode]||{};return [key,{quantity:Number(stock.quantity||0),value:Number(stock.value||0),averageCost:Number(stock.averageCost||0)}];}))},stockIssueTotal:rnd(normalized.reduce((sum,row)=>sum+row.value,0)),createdAt:now,createdBy:claims.sub,createdByName:txt(profile.fullName||profile.username||profile.email,120)};
+   const validation=validateJournal(journal,chart,centers);
+   if(validation.errors.length)throw new Error(validation.errors.join("؛ "));
+   journal.balance=validation.balance;journal.errors=[];
+   const updates={};updates["documents/"+issueId]=journal;updates["reviewQueue/"+issueId]=reviewRecord(journal);
+   if(sourceSalesJournalId){updates["documents/"+sourceSalesJournalId+"/relatedCogsJournalId"]=issueId;updates["journals/"+sourceSalesJournalId+"/relatedCogsJournalId"]=issueId;}
+   updates["audit/"+uid("AUD")]={action:"submit_stock_issue",documentId:issueId,scope,projectCode,totalValue:journal.stockIssueTotal,lineCount:normalized.length,uid:claims.sub,createdAt:now};
+   await adminPatch(updates);
+   return {success:true,id:issueId,status:"pending_review",number:journal.number,totalValue:journal.stockIssueTotal,lines:normalized.length};
+  }
+  if(action==="submitCash"){
   requireFinanceArea("cash","add");
   const movementTypes=["customer_receipt","supplier_payment","supplier_refund","customer_refund","other","other_receipt","other_payment","tax_payment","vat_refund","cash_to_bank","bank_to_cash","employee_custody","employee_custody_return","employee_advance","employee_advance_recovery","employee_advance_expense"];
   const movementType=txt(body.movementType||"",40);
@@ -3747,6 +3920,50 @@ if(action==="submitCash"){
     });
    }
    normalizeInvoiceStockExpenseLines(next,chart);
+   const salesStockLineCount=next.invoiceType==="sales"?(next.lines||[]).filter(line=>line&&line.kind==="stock").length:0;
+   if(salesStockLineCount>0&&!Array.isArray(body.cogsLines)&&!Array.isArray(previous.cogsLines))throw new Error("يجب تحديد تكلفة ومصدر الصرف لكل بند مخزني في فاتورة المبيعات قبل الاعتماد.");
+   if(Array.isArray(body.cogsLines)){
+    if(body.cogsLines.length>100)throw new Error("عدد بنود تكلفة المبيعات أكبر من الحد المسموح.");
+    const cogsExistingMovements=(await adminRead("inventory/movements"))||{},purchaseCache=new Map(),readCogsPurchase=purchaseId=>{const key=id(purchaseId);if(!purchaseCache.has(key))purchaseCache.set(key,adminRead("documents/"+key));return purchaseCache.get(key);};
+    const salesStockLines=(next.lines||[]).map((line,index)=>({line,index})).filter(row=>next.invoiceType==="sales"&&row.line&&row.line.kind==="stock");
+    const seen=new Set();
+    next.cogsLines=await Promise.all(body.cogsLines.map(async(row,index)=>{
+     if(!row||typeof row!=="object"||Array.isArray(row))throw new Error("بيانات تكلفة الصنف رقم "+(index+1)+" غير صحيحة.");
+     const lineIndex=Math.max(0,Math.floor(num(row.invoiceLineIndex))),invoiceLine=salesStockLines.find(item=>item.index===lineIndex);
+     if(!invoiceLine||seen.has(lineIndex))throw new Error("بند تكلفة المبيعات رقم "+(index+1)+" لا يطابق بندًا مخزنيًا فريدًا في الفاتورة.");
+     seen.add(lineIndex);
+     const itemCode=id(row.itemCode||""),warehouseCode=id(row.warehouseCode||invoiceLine.line.warehouseCode||"default"),quantity=num(row.quantity),unitCost=num(row.unitCost);
+     if(itemCode!==String(invoiceLine.line.itemCode||"")||Math.abs(quantity-num(invoiceLine.line.quantity))>0.0005||unitCost<0)throw new Error("الصنف أو الكمية أو التكلفة في بند تكلفة المبيعات لا تطابق الفاتورة.");
+     const result={invoiceLineIndex:lineIndex,itemCode,warehouseCode,quantity,unitCost};
+     for(const key of ["supplierId","supplierName","sourcePurchaseInvoiceId","sourcePurchaseInvoiceNumber","sourcePurchaseJournalId"])if(row[key])result[key]=txt(row[key],180);
+     if(result.sourcePurchaseInvoiceId){
+      const purchase=await readCogsPurchase(result.sourcePurchaseInvoiceId);
+      if(!purchase||purchase.type!=="invoice"||purchase.invoiceType!=="purchase"||purchase.status!=="posted"||String(purchase.partyId||"")!==String(result.supplierId||purchase.partyId))throw new Error("فاتورة الشراء المختارة لتكلفة المبيعات غير صالحة أو غير مرحّلة.");
+      const purchaseLine=(purchase.lines||[]).find(line=>line&&line.kind==="stock"&&String(line.itemCode||"")===itemCode);
+      if(!purchaseLine)throw new Error("فاتورة الشراء المحددة لا تحتوي على الصنف "+itemCode+".");
+      const allocatedQuantity=Object.values(cogsExistingMovements).reduce((sum,movement)=>sum+(Array.isArray(movement&&movement.supplierAllocations)?movement.supplierAllocations.filter(allocation=>String(allocation.sourcePurchaseInvoiceId||"")===result.sourcePurchaseInvoiceId&&String(allocation.itemCode||itemCode)===itemCode).reduce((part,allocation)=>part+Number(allocation.quantity||0),0):0),0),availableSourceQuantity=Math.max(0,Number(purchaseLine.quantity||0)-allocatedQuantity);
+      if(quantity>availableSourceQuantity+0.0005)throw new Error("الكمية المختارة من فاتورة الشراء "+String(purchase.number||result.sourcePurchaseInvoiceNumber)+" تجاوزت الكمية المتبقية من هذا المورد. المتاح للتخصيص: "+availableSourceQuantity.toFixed(3));
+      result.supplierId=String(purchase.partyId||"");result.supplierName=txt(purchase.partyName||"",180);result.sourcePurchaseInvoiceNumber=txt(purchase.number||"",120);result.sourcePurchaseJournalId=String(purchase.journalId||"");
+      if(next.projectCode){const project=adminReadRoot?await adminReadRoot("projects/"+id(next.projectCode)):null,suppliers=Array.isArray(project&&project.vendorCodes)?project.vendorCodes.map(String):[];if(suppliers.length&&!suppliers.includes(result.supplierId))throw new Error("المورد المحدد ليس من الموردين المرتبطين بالمشروع.");}
+     }
+     return result;
+    }));
+    if(seen.size!==salesStockLines.length)throw new Error("حدد تكلفة ومصدر كل بند مخزني في فاتورة المبيعات قبل الاعتماد.");
+    const sourceAllocationGroups=new Map();
+    next.cogsLines.filter(row=>row.sourcePurchaseInvoiceId).forEach(row=>{
+     const key=String(row.sourcePurchaseInvoiceId)+"|"+String(row.itemCode),group=sourceAllocationGroups.get(key)||{purchaseId:String(row.sourcePurchaseInvoiceId),itemCode:String(row.itemCode),quantity:0};
+     group.quantity+=Number(row.quantity||0);sourceAllocationGroups.set(key,group);
+    });
+    if(sourceAllocationGroups.size){
+     const allMovements=(await adminRead("inventory/movements"))||{};
+     for(const group of sourceAllocationGroups.values()){
+      const purchase=await readCogsPurchase(group.purchaseId);
+      const purchaseQuantity=(purchase&&purchase.lines||[]).filter(line=>line&&line.kind==="stock"&&String(line.itemCode||"")===group.itemCode).reduce((sum,line)=>sum+Number(line.quantity||0),0);
+      const alreadyAllocated=Object.values(allMovements).reduce((sum,movement)=>sum+(Array.isArray(movement&&movement.supplierAllocations)?movement.supplierAllocations.filter(row=>String(row.sourcePurchaseInvoiceId||"")===group.purchaseId&&String(row.itemCode||group.itemCode)===group.itemCode).reduce((part,row)=>part+Number(row.quantity||0),0):0),0);
+      if(group.quantity+alreadyAllocated>purchaseQuantity+0.0005)throw new Error("إجمالي الكمية المخصصة من فاتورة الشراء "+String(purchase&&purchase.number||group.purchaseId)+" للصنف "+group.itemCode+" يتجاوز الكمية المشتراة بعد خصم ما سبق صرفه.");
+     }
+    }
+   }
    if(Object.prototype.hasOwnProperty.call(body,"manualJournalLines")){
     if(!Array.isArray(body.manualJournalLines)||body.manualJournalLines.length>50)throw new Error("عدد الأسطر الإضافية في القيد غير صحيح.");
     next.manualJournalLines=body.manualJournalLines.map((line,index)=>{
@@ -3840,6 +4057,23 @@ if(action==="submitCash"){
     u["journals/"+id(doc.revisionOf)+"/pendingRevisionId"]=null;
     u["journals/"+id(doc.revisionOf)+"/revisionRejectedAt"]=now;
     u["journals/"+id(doc.revisionOf)+"/revisionRejectedBy"]=claims.sub;
+   }
+   if(doc.type==="journal"&&!["invoice","salesInvoiceCogs","salesInvoiceCogsReversal","stockIssue","stockIssueReversal","journalReversal","journalRevision"].includes(String(doc.sourceType||""))&&doc.relatedCogsJournalId){
+    const cogsId=id(doc.relatedCogsJournalId),cogs=await adminRead("documents/"+cogsId);
+    if(cogs&&cogs.type==="journal"&&cogs.sourceType==="stockIssue"&&["pending_review","needs_correction"].includes(String(cogs.status||""))){
+     u["documents/"+cogsId+"/status"]=decision==="reject"?"rejected":"needs_correction";
+     u["documents/"+cogsId+"/reviewReason"]="تم "+(decision==="reject"?"رفض":"إعادة") +" قيد المبيعات المرتبط؛ لا يمكن اعتماد تكلفة بضاعة مباعة دون قيد بيع معتمد.";
+     u["documents/"+cogsId+"/reviewedBy"]=claims.sub;u["documents/"+cogsId+"/reviewedAt"]=now;u["reviewQueue/"+cogsId]=null;
+     u["documents/"+docId+"/relatedCogsJournalId"]=null;u["journals/"+docId+"/relatedCogsJournalId"]=null;
+     u["audit/"+uid("AUD")]={action:"close_linked_cogs_after_sales_rejection",salesJournalId:docId,cogsJournalId:cogsId,status:decision==="reject"?"rejected":"needs_correction",uid:claims.sub,createdAt:now};
+    }
+   }
+   if(doc.type==="journal"&&doc.sourceType==="stockIssue"&&doc.stockIssueChange&&doc.stockIssueChange.sourceSalesJournalId){
+    const salesId=id(doc.stockIssueChange.sourceSalesJournalId),sales=await adminRead("documents/"+salesId);
+    if(sales&&String(sales.relatedCogsJournalId||"")===String(docId)){
+     u["documents/"+salesId+"/relatedCogsJournalId"]=null;u["journals/"+salesId+"/relatedCogsJournalId"]=null;
+     u["documents/"+salesId+"/cogsJournalPostedAt"]=null;u["journals/"+salesId+"/cogsJournalPostedAt"]=null;
+    }
    }
    if(doc.type==="journal"&&doc.reversalOf&&decision==="reject"){
     const originalId=id(doc.reversalOf);
@@ -3941,6 +4175,11 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
      if(linked.documentId)linkedInvoiceDocumentUpdates.push({id:linked.documentId,amount:group.amount});
     }
    }
+   const isManualSalesJournal=!["invoice","salesInvoiceCogs","salesInvoiceCogsReversal","stockIssue","stockIssueReversal","journalReversal","journalRevision"].includes(String(doc.sourceType||""))&&(doc.lines||[]).some(line=>String(line.accountCode)==="1210"&&String(line.partyType||"")==="customer"&&Number(line.debit||0)>0)&&(doc.lines||[]).some(line=>String(line.accountCode)==="4100"&&Number(line.credit||0)>0);
+   if(isManualSalesJournal){
+    const linkedCogsRaw=txt(doc.relatedCogsJournalId||"",120),linkedCogsId=linkedCogsRaw?id(linkedCogsRaw):"",linkedCogs=linkedCogsId?(await adminRead("documents/"+linkedCogsId))||(await adminRead("journals/"+linkedCogsId)):null;
+    if(!linkedCogs||linkedCogs.type!=="journal"||linkedCogs.sourceType!=="stockIssue"||String(linkedCogs.stockIssueChange&&linkedCogs.stockIssueChange.sourceSalesJournalId||"")!==String(docId)||!["pending_review","posted"].includes(String(linkedCogs.status||"")))throw new Error("لا يمكن اعتماد قيد المبيعات اليدوي قبل إنشاء قيد تكلفة بضاعة مباعة مرتبط به وتحديد بنود الصرف المخزني.");
+   }
    if(v.errors.length)throw new Error(v.errors.join("؛ "));
    if(doc.sourceType==="journalRevision"&&doc.revisionOf){
     const originalId=id(doc.revisionOf),original=await adminRead("journals/"+originalId);
@@ -3974,7 +4213,57 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
      updates["documents/"+link.id+"/paymentStatus"]=paid+0.01>=total?"paid":"partially_paid";
      updates["documents/"+link.id+"/lastJournalAllocationId"]=docId;
     }
-    if(doc.inventoryMovementChange){
+    if(doc.stockIssueChange){
+      const change=doc.stockIssueChange,items=(await adminRead("items"))||{},balances=(await adminRead("inventory/balances"))||{};
+      if(change.sourceSalesJournalId){
+       const saleId=id(change.sourceSalesJournalId),sale=(await adminRead("documents/"+saleId))||(await adminRead("journals/"+saleId));
+       if(!sale||sale.type!=="journal"||sale.status!=="posted")throw new Error("يجب اعتماد قيد المبيعات المرتبط أولًا قبل اعتماد قيد تكلفة البضاعة المباعة.");
+       if(String(sale.relatedCogsJournalId||"")!==String(docId))throw new Error("رابط قيد تكلفة المبيعات لا يطابق القيد البيعي المرتبط.");
+       updates["documents/"+saleId+"/cogsJournalPostedAt"]=now;updates["documents/"+saleId+"/cogsJournalPostedBy"]=claims.sub;
+       updates["journals/"+saleId+"/cogsJournalPostedAt"]=now;updates["journals/"+saleId+"/cogsJournalPostedBy"]=claims.sub;
+      }
+      if(change.scope==="project"){
+       const project=adminReadRoot?await adminReadRoot("projects/"+id(change.projectCode||"")):null;
+       if(!project)throw new Error("المشروع المرتبط بأمر الصرف لم يعد موجودًا.");
+      }
+      const lineDebitByKey=new Map(),lineCreditByKey=new Map(),quantityByKey=new Map(),sourceRows=new Map();
+      (doc.lines||[]).filter(line=>String(line.stockIssueId||"")===String(docId)).forEach(line=>{
+       const itemCode=String(line.itemCode||""),warehouseCode=String(line.warehouseCode||"default"),key=warehouseCode+"|"+itemCode;
+       if(!itemCode)throw new Error("سطر قيد الصرف فقد مرجع الصنف أو رقم أمر الصرف.");
+       const item=items[itemCode];if(!item||item.active===false)throw new Error("الصنف "+itemCode+" لم يعد صالحًا للصرف.");
+       const debit=Number(line.debit||0),credit=Number(line.credit||0),qty=Number(line.quantity||0);
+       if(debit>0){
+        const account=chart[String(line.accountCode||"")];
+        if(!account||account.isGroup||account.active===false||account.type!=="expense")throw new Error("يجب أن يكون سطر مصروف الصرف حساب مصروف صالحًا.");
+        lineDebitByKey.set(key,rnd((lineDebitByKey.get(key)||0)+debit));
+       }
+       if(credit>0){
+        if(String(line.accountCode)!=="1300")throw new Error("يجب أن يكون الطرف الدائن في أمر الصرف حساب المخزون 1300.");
+        lineCreditByKey.set(key,rnd((lineCreditByKey.get(key)||0)+credit));
+        quantityByKey.set(key,(quantityByKey.get(key)||0)+qty);
+       }
+       if(!sourceRows.has(key))sourceRows.set(key,[]);
+       sourceRows.get(key).push(line);
+      });
+      const movements=(await adminRead("inventory/movements"))||{};
+      for(const [key,creditValue] of lineCreditByKey){
+       const debitValue=lineDebitByKey.get(key)||0;
+       if(Math.abs(debitValue-creditValue)>0.01)throw new Error("قيمة حساب المصروف لا تطابق قيمة المخزون المنصرف للصنف "+key+".");
+       const [warehouseCode,itemCode]=key.split("|"),quantity=Number(quantityByKey.get(key)||0),snapshot=change.stockSnapshots&&change.stockSnapshots[key]||{},stock=balances[warehouseCode]&&balances[warehouseCode][itemCode]||{quantity:0,value:0,averageCost:0};
+       if(Math.abs(Number(stock.quantity||0)-Number(snapshot.quantity||0))>0.005||Math.abs(Number(stock.value||0)-Number(snapshot.value||0))>0.01)throw new Error("رصيد الصنف "+itemCode+" تغير بعد إرسال أمر الصرف للمراجعة. أعد إنشاء أمر الصرف بعد تحديث المخزون.");
+       if(quantity<=0||quantity>Number(stock.quantity||0)+0.005||creditValue>Number(stock.value||0)+0.01)throw new Error("الكمية أو التكلفة المعتمدة تتجاوز رصيد الصنف "+itemCode+" في المخزن.");
+       const issueRows=(change.lines||[]).filter(row=>String(row.itemCode)===itemCode&&String(row.warehouseCode||"default")===warehouseCode),sourceQty=issueRows.reduce((sum,row)=>sum+Number(row.quantity||0),0);
+       if(Math.abs(sourceQty-quantity)>0.005)throw new Error("كمية الصرف في القيد لا تطابق بيان الصرف للصنف "+itemCode+".");
+       const remainingQty=Number(stock.quantity||0)-quantity,remainingValue=rnd(Number(stock.value||0)-creditValue),movementId=uid("MOV");
+       updates["inventory/movements/"+movementId]={id:movementId,date:doc.date,kind:"sale",quantity:-quantity,value:-creditValue,unitCost:quantity?rnd(creditValue/quantity):0,itemCode,warehouseCode,stockIssueId:docId,journalId:docId,projectCode:change.projectCode||"",scope:change.scope,description:doc.description,createdAt:now,createdBy:claims.sub,stockIssueLines:issueRows,sourcePurchaseInvoices:Array.from(new Set(issueRows.flatMap(row=>(row.supplierAllocations||[]).map(source=>source.sourcePurchaseInvoiceId))))};
+       updates["inventory/balances/"+warehouseCode+"/"+itemCode]={quantity:rnd(remainingQty),value:remainingValue,averageCost:remainingQty>0?rnd(remainingValue/remainingQty):0,updatedAt:now,updatedBy:claims.sub,lastStockIssueId:docId};
+      }
+      if(lineDebitByKey.size!==lineCreditByKey.size)throw new Error("بعض بنود الصرف لا تحتوي على طرف مقابل في حساب المخزون 1300.");
+      j.stockIssueId=docId;j.stockIssueChange=change;j.stockIssueTotal=rnd(Array.from(lineCreditByKey.values()).reduce((sum,value)=>sum+value,0));
+      updates["audit/"+uid("AUD")]={action:"approve_stock_issue",documentId:docId,journalId:docId,scope:change.scope,projectCode:change.projectCode||"",totalValue:j.stockIssueTotal,lineCount:change.lines.length,uid:claims.sub,createdAt:now};
+
+     }
+     if(doc.inventoryMovementChange){
      const change=doc.inventoryMovementChange,warehouseCode=id(change.warehouseCode),itemCode=id(change.itemCode),movementId=id(change.movementId);
      const [allMovements,balances,allJournals]=await Promise.all([adminRead("inventory/movements"),adminRead("inventory/balances"),adminRead("journals")]);
      const currentSignature=inventoryMovementSignature(inventoryMovementEntries(allMovements||{},warehouseCode,itemCode));
@@ -4183,7 +4472,13 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     try{validationErrors.push(...invoiceJournalOverrideErrors(inv,chart,centers));}catch(error){validationErrors.push(String(error.message||error));}
     if(validationErrors.length)throw new Error("لا يمكن اعتماد الفاتورة قبل استكمالها: "+[...new Set(validationErrors)].join("؛ "));
     const tot=invoiceTotals(inv),partyId=id(inv.partyId),lines=[];
-   const projectCenter=inv.projectCode?Object.values(centers).find(function(center){return center&&(center.projectCode===inv.projectCode||center.code===inv.projectCode);}):null;
+   const invoiceProjectCandidate=String(inv.projectCode||(inv.lines||[]).map(line=>String(line&&(line.projectCode||line.costCenterId)||"").trim()).find(Boolean)||"");
+   const invoiceProjectCenter=invoiceProjectCandidate?((centers||{})[invoiceProjectCandidate]||Object.values(centers||{}).find(center=>center&&String(center.projectCode||"")===invoiceProjectCandidate)||null):null;
+   const invoiceProjectCode=String(invoiceProjectCenter&&(invoiceProjectCenter.projectCode||invoiceProjectCenter.code)||invoiceProjectCandidate||"");
+   const invoiceProjectRecord=invoiceProjectCode&&adminReadRoot?await adminReadRoot("projects/"+id(invoiceProjectCode)):null;
+   const resolvedInvoiceProjectCode=invoiceProjectRecord?invoiceProjectCode:"";
+   if(resolvedInvoiceProjectCode)inv.projectCode=resolvedInvoiceProjectCode;
+   const projectCenter=invoiceProjectCenter|| (resolvedInvoiceProjectCode?{code:resolvedInvoiceProjectCode,projectCode:resolvedInvoiceProjectCode}:null);
 
    const fingerprintMatch=await resolveInvoiceFingerprintDuplicate(inv.fingerprint,doc.id);
    if(fingerprintMatch.documentId&&decision!=="approveDuplicate"){
@@ -4209,7 +4504,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
      const override=invoiceJournalOverrideRow(inv,"invoiceLine:"+lineIndex),expectedType=purchase?"expense":"revenue",accountCode=txt(override&&override.accountCode||(purchase?(l.accountCode||"6100"):(l.incomeAccountCode||"4200")),32),account=chart[accountCode];
      if(!account||account.isGroup||account.active===false)throw new Error("حساب بند الفاتورة غير صالح: "+accountCode);
     }
-    const generated=purchase?{accountCode:l.kind==="stock"?"1300":txt(l.accountCode||"6100",32),debit:value,credit:0,description:l.description,costCenterId:l.costCenterId||(projectCenter&&projectCenter.code)||"",projectCode:inv.projectCode||"",itemCode:l.kind==="stock"?l.itemCode:"",quantity:num(l.quantity),warehouseCode:l.warehouseCode||"default"}:{accountCode:l.kind==="stock"?"4100":txt(l.incomeAccountCode||"4200",32),debit:0,credit:value,description:l.description,costCenterId:l.costCenterId||(projectCenter&&projectCenter.code)||"",projectCode:inv.projectCode||"",itemCode:l.kind==="stock"?l.itemCode:"",quantity:num(l.quantity),warehouseCode:l.warehouseCode||"default"};
+    const generated=purchase?{accountCode:l.kind==="stock"?"1300":txt(l.accountCode||"6100",32),debit:value,credit:0,description:l.description,costCenterId:l.costCenterId||(projectCenter&&projectCenter.code)||"",projectCode:resolvedInvoiceProjectCode||l.projectCode||l.costCenterId||"",itemCode:l.kind==="stock"?l.itemCode:"",quantity:num(l.quantity),warehouseCode:l.warehouseCode||"default"}:{accountCode:l.kind==="stock"?"4100":txt(l.incomeAccountCode||"4200",32),debit:0,credit:value,description:l.description,costCenterId:l.costCenterId||(projectCenter&&projectCenter.code)||"",projectCode:resolvedInvoiceProjectCode||l.projectCode||"",itemCode:l.kind==="stock"?l.itemCode:"",quantity:num(l.quantity),warehouseCode:l.warehouseCode||"default"};
     const overridden=applyInvoiceJournalOverride(inv,"invoiceLine:"+lineIndex,generated);if(overridden)lines.push(overridden);}
    if(purchase&&tot.vat){const row=applyInvoiceJournalOverride(inv,"primaryVat",{accountCode:"1410",debit:tot.vat,credit:0,description:"ضريبة مدخلات 14%",taxCode:inv.taxCode||"VAT-IN-14",taxType:inv.taxType||"vat_input"});if(row)lines.push(row);}
    if(!purchase&&tot.vat){const row=applyInvoiceJournalOverride(inv,"primaryVat",{accountCode:"2110",debit:0,credit:tot.vat,description:"ضريبة مخرجات 14%",taxCode:inv.taxCode||"VAT-OUT-14",taxType:inv.taxType||"vat_output"});if(row)lines.push(row);}
@@ -4235,8 +4530,44 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     const applied=rnd(Math.min(tot.total,Math.max(0,customerAdvance)));
     if(applied)lines.push({accountCode:"2130",debit:applied,credit:0,description:"تسوية دفعة مقدمة من العميل",partyType:"customer",partyId},{accountCode:customerControlCode,debit:0,credit:applied,description:"تسوية دفعة مقدمة من العميل",partyType:"customer",partyId});
    }
-   const bal=(await adminRead("inventory/balances"))||{};
-   if(!purchase){for(const l of lines.filter(x=>x.itemCode)){const stock=bal[l.warehouseCode]&&bal[l.warehouseCode][l.itemCode]||{quantity:0,averageCost:0};if(Number(stock.quantity||0)<l.quantity)throw new Error("الرصيد غير كافٍ للصنف "+l.itemCode);const cost=rnd(l.quantity*Number(stock.averageCost||0));lines.push({accountCode:"5100",debit:cost,credit:0,description:"تكلفة مبيعات "+l.description,itemCode:l.itemCode,quantity:l.quantity,warehouseCode:l.warehouseCode,costCenterId:l.costCenterId||(projectCenter&&projectCenter.code)||"",projectCode:inv.projectCode||""},{accountCode:"1300",debit:0,credit:cost,description:"صرف مخزون "+l.description,itemCode:l.itemCode,quantity:l.quantity,warehouseCode:l.warehouseCode});}}
+   const bal=(await adminRead("inventory/balances"))||{},cogsLines=[],cogsStockRows=[];
+   let cogsProject=null,cogsSupplierInvoices=[];
+   if(!purchase&&resolvedInvoiceProjectCode&&adminReadRoot){
+    cogsProject=invoiceProjectRecord||await adminReadRoot("projects/"+id(resolvedInvoiceProjectCode));
+    if(cogsProject){
+     const supplierCodes=Array.isArray(cogsProject.vendorCodes)?cogsProject.vendorCodes.map(String):[];
+     if(supplierCodes.length){
+      const allDocuments=(await adminRead("documents"))||{};
+      cogsSupplierInvoices=Object.entries(allDocuments).filter(([key,item])=>item&&item.type==="invoice"&&item.invoiceType==="purchase"&&item.status==="posted"&&supplierCodes.includes(String(item.partyId||""))&&(
+       String(item.projectCode||"")===String(inv.projectCode)||String(item.projectCode||"")===""||
+       (item.lines||[]).some(line=>String(line&&line.costCenterId||"")===String(inv.projectCode))
+      )).map(([key,item])=>({...item,id:item.id||key}));
+     }
+    }
+   }
+   if(!purchase){
+    for(const amountRow of invoiceAmounts.filter(row=>row.line.kind==="stock")){
+     const l=amountRow.line,lineIndex=inv.lines.indexOf(l),configured=Array.isArray(inv.cogsLines)?inv.cogsLines.find(row=>Number(row.invoiceLineIndex)===lineIndex):null,warehouse=id(configured&&configured.warehouseCode||l.warehouseCode||"default"),code=id(configured&&configured.itemCode||l.itemCode),stock=bal[warehouse]&&bal[warehouse][code]||{quantity:0,value:0,averageCost:0},qty=num(l.quantity);
+     if(Number(stock.quantity||0)<qty)throw new Error("الرصيد غير كافٍ للصنف "+l.itemCode+" في المخزن "+warehouse);
+     const unitCost=configured?num(configured.unitCost):Number(stock.averageCost||0),cost=rnd(qty*unitCost);
+     if(cost>Number(stock.value||0)+0.01)throw new Error("تكلفة الصرف المحددة للصنف "+code+" تتجاوز قيمة رصيده المتاح في المخزن.");
+     const supplierAllocations=[];
+     if(configured&&configured.sourcePurchaseInvoiceId){
+      supplierAllocations.push({supplierId:configured.supplierId||"",supplierName:configured.supplierName||"",sourcePurchaseInvoiceId:configured.sourcePurchaseInvoiceId,sourcePurchaseInvoiceNumber:configured.sourcePurchaseInvoiceNumber||"",sourcePurchaseJournalId:configured.sourcePurchaseJournalId||"",purchaseDate:"",quantity:qty,unitCost,description:txt(l.description||"",180)});
+     }else if(cogsProject){
+      const linkedSuppliers=Array.isArray(cogsProject.vendorCodes)?cogsProject.vendorCodes.map(String):[];
+      cogsSupplierInvoices.filter(purchaseInvoice=>linkedSuppliers.includes(String(purchaseInvoice.partyId||""))).forEach(purchaseInvoice=>{
+       (purchaseInvoice.lines||[]).forEach(purchaseLine=>{if(purchaseLine&&purchaseLine.kind==="stock"&&String(purchaseLine.itemCode||"")===code)supplierAllocations.push({supplierId:String(purchaseInvoice.partyId||""),supplierName:txt(purchaseInvoice.partyName||"",180),sourcePurchaseInvoiceId:String(purchaseInvoice.id||""),sourcePurchaseInvoiceNumber:txt(purchaseInvoice.number||"",120),sourcePurchaseJournalId:String(purchaseInvoice.journalId||""),purchaseDate:purchaseInvoice.date||"",quantity:Number(purchaseLine.quantity||0),unitCost:rnd(Number(purchaseLine.unitPrice||purchaseLine.amount||0)),description:txt(purchaseLine.description||"",180)});});
+      });
+      supplierAllocations.sort((a,b)=>String(a.purchaseDate).localeCompare(String(b.purchaseDate)));
+     }
+     const projectCode=String(l.projectCode||inv.projectCode||projectCenter&&projectCenter.projectCode||projectCenter&&projectCenter.code||""),costCenterId=l.costCenterId||(projectCenter&&projectCenter.code)||projectCode;
+     const common={itemCode:code,quantity:qty,warehouseCode:warehouse,unitCost,costCenterId,projectCode,sourceSalesInvoiceId:doc.id,sourceSalesInvoiceNumber:inv.number||"",sourceCustomerId:partyId,sourceCustomerName:inv.partyName||"",supplierId:supplierAllocations[0]&&supplierAllocations[0].supplierId||"",supplierName:supplierAllocations[0]&&supplierAllocations[0].supplierName||"",sourcePurchaseInvoiceId:supplierAllocations[0]&&supplierAllocations[0].sourcePurchaseInvoiceId||"",sourcePurchaseInvoiceNumber:supplierAllocations[0]&&supplierAllocations[0].sourcePurchaseInvoiceNumber||"",stockLotAllocations:supplierAllocations};
+     cogsLines.push({...common,accountCode:"5100",debit:cost,credit:0,description:"تكلفة مبيعات "+l.description});
+     cogsLines.push({...common,accountCode:"1300",debit:0,credit:cost,description:"صرف مخزون "+l.description,stockIssueInventory:true});
+     cogsStockRows.push({itemCode:code,warehouseCode:warehouse,quantity:qty,unitCost,value:cost,projectCode,supplierAllocations,description:txt(l.description||"",250)});
+    }
+   }
    const manualLines=normalizeJournalAnalyticLines(Array.isArray(inv.manualJournalLines)?inv.manualJournalLines:[],chart);
    manualLines.forEach((line,index)=>{
     const account=chart[String(line.accountCode||"")],debit=Number(line.debit||0),credit=Number(line.credit||0);
@@ -4250,7 +4581,43 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
    });
    const check=balance(lines);if(Math.abs(check.difference)>0.01)throw new Error("القيد الناتج غير متوازن: "+check.difference);
    j={id:uid("JRN"),date:inv.date,description:(purchase?"فاتورة مشتريات ":"فاتورة مبيعات ")+inv.number,reference:inv.number,sourceType:"invoice",sourceId:doc.id,currency:inv.currency||"EGP",lines,status:"posted",createdAt:inv.createdAt,createdBy:inv.createdBy,approvedAt:now,approvedBy:claims.sub,postedAt:now,totals:tot};Object.assign(updates,journalUpdates(j));
-   for(const amountRow of invoiceAmounts.filter(function(row){return row.line.kind==="stock";})){const l=amountRow.line,warehouse=id(l.warehouseCode||"default"),code=id(l.itemCode),stock=bal[warehouse]&&bal[warehouse][code]||{quantity:0,value:0,averageCost:0},qty=num(l.quantity),gross=amountRow.amount,inward=purchase,oldQty=Number(stock.quantity||0),oldValue=Number(stock.value||0),cost=inward?gross:rnd(qty*Number(stock.averageCost||0)),nextQty=inward?oldQty+qty:oldQty-qty,nextValue=inward?oldValue+gross:oldValue-cost,mov=uid("MOV");updates["inventory/balances/"+warehouse+"/"+code]={quantity:rnd(nextQty),value:rnd(nextValue),averageCost:nextQty>0?rnd(nextValue/nextQty):0,updatedAt:now};updates["inventory/movements/"+mov]={id:mov,date:inv.date,invoiceId:doc.id,journalId:j.id,itemCode:code,warehouseCode:warehouse,kind:inward?"purchase":"sale",quantity:inward?qty:-qty,unitCost:inward?rnd(gross/qty):Number(stock.averageCost||0),value:inward?gross:-cost,createdAt:now,createdBy:claims.sub};}
+   let cogsJournal=null;
+   if(!purchase&&cogsLines.length){
+    const cogsId=uid("COGS"),cogsBalance=balance(cogsLines);
+    if(Math.abs(cogsBalance.difference)>0.01)throw new Error("قيد تكلفة البضاعة المباعة الناتج عن الفاتورة غير متوازن.");
+    cogsJournal={id:cogsId,number:journalNumberFor(inv.date,cogsId),type:"journal",sourceType:"salesInvoiceCogs",sourceId:doc.id,relatedJournalId:j.id,date:inv.date,description:"قيد تكلفة البضاعة المباعة — فاتورة "+inv.number,reference:inv.number,currency:inv.currency||"EGP",lines:cogsLines,status:"posted",balance:cogsBalance,createdAt:inv.createdAt,createdBy:inv.createdBy,approvedAt:now,approvedBy:claims.sub,postedAt:now,projectCode:resolvedInvoiceProjectCode||"",sourceSalesInvoiceId:doc.id};
+    Object.assign(updates,journalUpdates(cogsJournal));
+    updates["journals/"+j.id+"/relatedJournalId"]=cogsId;
+    updates["documents/"+doc.id+"/cogsJournalId"]=cogsId;
+    updates["documents/"+doc.id+"/cogsJournalNumber"]=cogsJournal.number;
+    updates["audit/"+uid("AUD")]={action:"create_sales_invoice_cogs_journal",documentId:doc.id,salesJournalId:j.id,cogsJournalId:cogsId,total:cogsBalance.debit,uid:claims.sub,createdAt:now};
+   }
+   const invoiceStockGroups=new Map();
+   for(const amountRow of invoiceAmounts.filter(row=>row.line.kind==="stock")){
+    const line=amountRow.line,warehouseCode=id(line.warehouseCode||"default"),itemCode=id(line.itemCode||""),key=warehouseCode+"|"+itemCode;
+    const group=invoiceStockGroups.get(key)||{warehouseCode,itemCode,rows:[]};
+    group.rows.push(amountRow);invoiceStockGroups.set(key,group);
+   }
+   for(const [key,group] of invoiceStockGroups){
+    const warehouse=group.warehouseCode,code=group.itemCode,stock=bal[warehouse]&&bal[warehouse][code]||{quantity:0,value:0,averageCost:0},inward=purchase;
+    const qty=rnd(group.rows.reduce((sum,row)=>sum+num(row.line.quantity),0)),gross=rnd(group.rows.reduce((sum,row)=>sum+Number(row.amount||0),0));
+    if(!inward&&qty>Number(stock.quantity||0)+0.005)throw new Error("إجمالي كمية الصنف "+code+" في الفاتورة أكبر من الرصيد المتاح بالمخزن "+warehouse+".");
+    const cogsRows=cogsStockRows.filter(row=>row.itemCode===code&&row.warehouseCode===warehouse),cost=inward?gross:rnd(cogsRows.reduce((sum,row)=>sum+Number(row.value||0),0)||qty*Number(stock.averageCost||0));
+    if(!inward&&cost>Number(stock.value||0)+0.01)throw new Error("إجمالي تكلفة الصنف "+code+" أكبر من قيمة رصيده المتاح بالمخزن "+warehouse+".");
+    const oldQty=Number(stock.quantity||0),oldValue=Number(stock.value||0),nextQty=inward?oldQty+qty:oldQty-qty,nextValue=inward?oldValue+gross:oldValue-cost;
+    if(nextQty< -0.005||nextValue< -0.01)throw new Error("الفاتورة ستؤدي إلى رصيد مخزون سالب للصنف "+code+".");
+    const mov=uid("MOV"),supplierAllocations=cogsRows.flatMap(row=>Array.isArray(row.supplierAllocations)?row.supplierAllocations.map(allocation=>({...allocation,itemCode:code})):[]),projectCode=String(inv.projectCode||group.rows.map(row=>row.line&&row.line.projectCode).find(Boolean)||group.rows.map(row=>row.line&&row.line.costCenterId).find(Boolean)||"");
+    const unitCost=qty>0?rnd((inward?gross:cost)/qty):0;
+    updates["inventory/balances/"+warehouse+"/"+code]={quantity:rnd(Math.max(0,nextQty)),value:rnd(Math.max(0,nextValue)),averageCost:nextQty>0.005?rnd(nextValue/nextQty):0,updatedAt:now};
+    updates["inventory/movements/"+mov]={
+     id:mov,date:inv.date,invoiceId:doc.id,journalId:j.id,invoiceJournalId:j.id,...(cogsJournal?{costOfGoodsSoldJournalId:cogsJournal.id}:{}),
+     itemCode:code,warehouseCode:warehouse,kind:inward?"purchase":"sale",quantity:inward?qty:-qty,unitCost,value:inward?gross:-cost,
+     createdAt:now,createdBy:claims.sub,projectCode,
+     ...(inward?{supplierId:partyId,supplierName:inv.partyName||"",sourcePurchaseInvoiceId:doc.id,sourcePurchaseInvoiceNumber:inv.number||""}:{
+      sourceSalesInvoiceId:doc.id,sourceSalesInvoiceNumber:inv.number||"",costOfGoodsSoldJournalId:cogsJournal&&cogsJournal.id||"",supplierAllocations
+     })
+    };
+   }
    updates["documentFingerprints/"+inv.fingerprint]={documentId:doc.id,createdAt:now};updates["documents/"+doc.id+"/totals"]=tot;
   }else throw new Error("نوع المستند غير مدعوم في الترحيل");
   if(j){if(!j.number)j.number=journalNumberFor(j.date,j.id);updates["documents/"+docId+"/journalNumber"]=j.number;if(String(j.id)===String(docId))updates["documents/"+docId+"/number"]=j.number;}
@@ -4276,6 +4643,19 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
    if(original.sourceType==="invoice"&&original.sourceId){
     const invoiceId=id(original.sourceId),invoice=await adminRead("documents/"+invoiceId);
     if(!invoice||invoice.type!=="invoice"||invoice.status!=="posted")throw new Error("فاتورة المصدر غير موجودة أو ليست مرحّلة؛ لم يتم عكس المخزون.");
+    const cogsJournalId=id(invoice.cogsJournalId||""),cogsOriginal=cogsJournalId?await adminRead("journals/"+cogsJournalId):null;
+    if(cogsOriginal&&cogsOriginal.status==="posted"&&!cogsOriginal.reversedByJournalId){
+     const cogsReversalId=uid("COGSREV"),cogsReversalLines=(cogsOriginal.lines||[]).map(line=>({...line,debit:Number(line.credit||0),credit:Number(line.debit||0),description:txt(line.description||cogsOriginal.description||"",250)+" — عكس قيد تكلفة المبيعات "+String(cogsOriginal.number||cogsOriginal.id)})),cogsReversalBalance=balance(cogsReversalLines);
+     if(Math.abs(cogsReversalBalance.difference)>0.01)throw new Error("قيد عكس تكلفة البضاعة المباعة غير متوازن؛ لم يتم عكس الفاتورة.");
+     const cogsReversal={id:cogsReversalId,number:journalNumberFor(j.date,cogsReversalId),type:"journal",sourceType:"salesInvoiceCogsReversal",sourceId:invoiceId,relatedJournalId:originalId,reversalOf:cogsOriginal.id,date:j.date,description:"عكس قيد تكلفة البضاعة المباعة — فاتورة "+String(invoice.number||invoiceId),reference:invoice.number||invoiceId,currency:"EGP",lines:cogsReversalLines,status:"posted",balance:cogsReversalBalance,createdAt:now,createdBy:claims.sub,approvedAt:now,approvedBy:claims.sub,postedAt:now};
+     Object.assign(updates,journalUpdates(cogsReversal));
+     updates["journals/"+cogsOriginal.id+"/reversedByJournalId"]=cogsReversalId;
+     updates["journals/"+cogsOriginal.id+"/reversedAt"]=now;
+     updates["journals/"+cogsOriginal.id+"/reversedBy"]=claims.sub;
+     updates["documents/"+invoiceId+"/cogsReversalJournalId"]=cogsReversalId;
+     updates["documents/"+invoiceId+"/cogsReversalJournalNumber"]=cogsReversal.number;
+     updates["audit/"+uid("AUD")]={action:"reverse_sales_invoice_cogs_journal",documentId:invoiceId,cogsJournalId:cogsOriginal.id,reversalJournalId:cogsReversalId,uid:claims.sub,createdAt:now};
+    }
     const allMovements=(await adminRead("inventory/movements"))||{};
     const originalMovements=Object.entries(allMovements).filter(([key,movement])=>
      movement&&String(movement.invoiceId||"")===invoiceId&&String(movement.journalId||"")===originalId&&!movement.reversedByJournalId
@@ -4311,6 +4691,46 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     updates["documents/"+invoiceId+"/reversedAt"]=now;
     updates["documents/"+invoiceId+"/reversedBy"]=claims.sub;
     updates["sourceLocks/invoice_"+invoiceId]=null;
+    const projectCode=String(invoice.projectCode||cogsOriginal&&cogsOriginal.projectCode||"");
+    if(projectCode&&adminReadRoot){
+     const project=await adminReadRoot("projects/"+id(projectCode)),events=project&&project.events||{},eventPatches={};
+     Object.entries(events).forEach(([eventId,event])=>{if(event&&[event.sourceDocumentId,event.sourceJournalId,event.accountingJournalId].some(value=>[invoiceId,originalId,cogsOriginal&&cogsOriginal.id].filter(Boolean).includes(String(value||""))))eventPatches[eventId]={...event,status:"reversed",accountingStatus:"reversed",accountingImpact:false,accountingReversedAt:now,accountingReversedBy:claims.sub};});
+     if(Object.keys(eventPatches).length){const existing=Array.isArray(sourceRootUpdate)?sourceRootUpdate:sourceRootUpdate?[sourceRootUpdate]:[];sourceRootUpdate=existing.concat([{path:"projects/"+id(projectCode)+"/events",value:eventPatches}]);}
+    }
+   }else if(original.relatedCogsJournalId||original.sourceType==="stockIssue"){
+    const cogsOriginalId=id(original.relatedCogsJournalId||original.id),cogsOriginal=await adminRead("journals/"+cogsOriginalId);
+    if(!cogsOriginal||cogsOriginal.status!=="posted"||cogsOriginal.sourceType!=="stockIssue")throw new Error("قيد تكلفة المبيعات أو الصرف المخزني المرتبط غير موجود أو غير مرحّل؛ لا يمكن عكس قيد البيع.");
+    if(cogsOriginal.reversedByJournalId)throw new Error("قيد تكلفة البضاعة المباعة مرتبط بقيد عكسي سابق. راجع السلسلة قبل إنشاء عكس جديد.");
+    const cogsReversalId=uid("COGSREV"),cogsReverseLines=(cogsOriginal.lines||[]).map(line=>({...line,debit:Number(line.credit||0),credit:Number(line.debit||0),description:txt(line.description||cogsOriginal.description||"",250)+" — عكس قيد تكلفة المبيعات "+String(cogsOriginal.number||cogsOriginal.id)})),cogsReverseBalance=balance(cogsReverseLines);
+    if(Math.abs(cogsReverseBalance.difference)>0.01)throw new Error("قيد عكس تكلفة المبيعات غير متوازن؛ لم يتم عكس قيد البيع.");
+    const cogsReversal={id:cogsReversalId,number:journalNumberFor(j.date,cogsReversalId),type:"journal",sourceType:"stockIssueReversal",sourceId:cogsOriginal.id,relatedJournalId:j.id,reversalOf:cogsOriginal.id,date:j.date,description:"عكس قيد تكلفة البضاعة المباعة المرتبط بقيد "+String(original.number||original.id),reference:original.reference||original.number||original.id,currency:"EGP",lines:cogsReverseLines,status:"posted",balance:cogsReverseBalance,createdAt:now,createdBy:claims.sub,approvedAt:now,approvedBy:claims.sub,postedAt:now};
+    Object.assign(updates,journalUpdates(cogsReversal));
+    updates["journals/"+cogsOriginal.id+"/reversedByJournalId"]=cogsReversalId;
+    updates["journals/"+cogsOriginal.id+"/reversedAt"]=now;
+    updates["journals/"+cogsOriginal.id+"/reversedBy"]=claims.sub;
+    updates["documents/"+cogsOriginal.id+"/status"]="reversed";
+    updates["documents/"+cogsOriginal.id+"/reversedByJournalId"]=cogsReversalId;
+    updates["audit/"+uid("AUD")]={action:"reverse_linked_stock_issue_cogs",originalJournalId:cogsOriginal.id,reversalJournalId:cogsReversalId,salesJournalId:original.id,uid:claims.sub,createdAt:now};
+    const issueId=id(cogsOriginal.stockIssueId||cogsOriginal.id),allMovements=(await adminRead("inventory/movements"))||{},linkedMovements=Object.entries(allMovements).filter(([key,movement])=>movement&&String(movement.stockIssueId||"")===issueId&&String(movement.journalId||"")===String(cogsOriginal.id)&&!movement.reversedByJournalId&&!movement.cancelledByJournalDeletion);
+    const grouped=new Map();
+    linkedMovements.forEach(([key,movement])=>{const warehouse=id(movement.warehouseCode||"default"),item=id(movement.itemCode||""),keyValue=warehouse+"|"+item,group=grouped.get(keyValue)||{warehouse,item,quantity:0,value:0,movements:[]};group.quantity+=Number(movement.quantity||0);group.value+=Number(movement.value||0);group.movements.push({key,movement});grouped.set(keyValue,group);});
+    for(const group of grouped.values()){
+     const laterMovement=Object.entries(allMovements).some(([key,movement])=>movement&&String(movement.warehouseCode||"default")===group.warehouse&&String(movement.itemCode||"")===group.item&&!group.movements.some(row=>String(row.key)===String(key))&&!movement.reversedByJournalId&&!movement.cancelledByJournalDeletion&&(String(movement.date||"")>String(cogsOriginal.date||"")||(String(movement.date||"")===String(cogsOriginal.date||"")&&Number(movement.createdAt||0)>Number(cogsOriginal.createdAt||0))));
+     if(laterMovement)throw new Error("لا يمكن عكس صرف الصنف "+group.item+" لأن له حركات مخزنية لاحقة. اعكس الحركات اللاحقة أولًا.");
+     const stock=(await adminRead("inventory/balances/"+group.warehouse+"/"+group.item))||{quantity:0,value:0,averageCost:0},nextQuantity=Number(stock.quantity||0)-group.quantity,nextValue=Number(stock.value||0)-group.value;
+     if(nextQuantity< -0.005||nextValue< -0.01)throw new Error("عكس قيد التكلفة سيؤدي إلى رصيد مخزون غير صالح للصنف "+group.item+".");
+     updates["inventory/balances/"+group.warehouse+"/"+group.item]={quantity:rnd(Math.max(0,nextQuantity)),value:rnd(Math.max(0,nextValue)),averageCost:nextQuantity>0.005?rnd(nextValue/nextQuantity):0,updatedAt:now,updatedBy:claims.sub};
+     group.movements.forEach(row=>{updates["inventory/movements/"+id(row.key)+"/reversedByJournalId"]=cogsReversalId;updates["inventory/movements/"+id(row.key)+"/reversedAt"]=now;});
+    }
+    const salesJournalId=id(cogsOriginal.stockIssueChange&&cogsOriginal.stockIssueChange.sourceSalesJournalId||original.id);
+    updates["documents/"+salesJournalId+"/cogsReversalJournalId"]=cogsReversalId;
+    updates["documents/"+salesJournalId+"/cogsReversalJournalNumber"]=cogsReversal.number;
+    const issueProjectCode=String(cogsOriginal.stockIssueChange&&cogsOriginal.stockIssueChange.projectCode||cogsOriginal.projectCode||"");
+    if(issueProjectCode&&adminReadRoot){
+     const project=await adminReadRoot("projects/"+id(issueProjectCode)),events=project&&project.events||{},eventPatches={};
+     Object.entries(events).forEach(([eventId,event])=>{if(event&&[event.sourceJournalId,event.accountingJournalId,event.sourceDocumentId].some(value=>[cogsOriginal.id,original.id].includes(String(value||""))))eventPatches[eventId]={...event,status:"reversed",accountingStatus:"reversed",accountingImpact:false,accountingReversedAt:now,accountingReversedBy:claims.sub};});
+     if(Object.keys(eventPatches).length){const existing=Array.isArray(sourceRootUpdate)?sourceRootUpdate:sourceRootUpdate?[sourceRootUpdate]:[];sourceRootUpdate=existing.concat([{path:"projects/"+id(issueProjectCode)+"/events",value:eventPatches}]);}
+    }
    }else if(original.sourceType==="cashCustody"&&original.sourceId&&adminPatchRootAt){
     const separator=String(original.sourceId).indexOf("--");
     if(separator<=0)throw new Error("مرجع حركة العهدة المصدرية غير صالح؛ لم يتم عكس الأثر الخارجي.");
@@ -4467,7 +4887,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
      ["partnerCurrentAccountTransferHistory/"+correctionId+"/approvedBy"]:claims.sub
     }};
    }
-  if(doc.type==="journal"&&j&&(!doc.sourceType||doc.sourceType==="manual")&&!doc.openingBalance&&adminReadRoot){
+  if(doc.type==="journal"&&j&&(!doc.sourceType||["manual","stockIssue","salesInvoiceCogs","salesInvoiceCogsReversal","stockIssueReversal"].includes(String(doc.sourceType)))&&!doc.openingBalance&&adminReadRoot){
     const projectCodes=new Map();
     (Array.isArray(doc.lines)?doc.lines:[]).forEach(line=>{
      const code=String(line&& (line.projectCode||line.costCenterId)||"").trim();
@@ -4483,10 +4903,13 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
      const events=project.events&&typeof project.events==="object"?project.events:{};
      const existingEntry=Object.entries(events).find(([,event])=>event&&String(event.sourceJournalId||"")===String(doc.id));
      const eventId=existingEntry?String(existingEntry[0]):"FINJRN_"+String(doc.id).replace(/[^A-Za-z0-9_-]/g,"_")+"_"+projectCode.replace(/[^A-Za-z0-9_-]/g,"_");
+     const isStockIssue=doc.sourceType==="stockIssue",isSalesCogs=doc.sourceType==="salesInvoiceCogs",isCogsReversal=doc.sourceType==="salesInvoiceCogsReversal"||doc.sourceType==="stockIssueReversal";
+     const isLinkedSalesCogs=Boolean(isStockIssue&&doc.stockIssueChange&&doc.stockIssueChange.sourceSalesJournalId);
+     const sourceCustomer=group.lines.find(line=>line.sourceCustomerId||line.sourceCustomerName)||{},sourceSupplier=group.lines.find(line=>line.supplierId||line.supplierName)||{};
      const event={
-      ...(existingEntry&&existingEntry[1]||{}),id:eventId,projectCode,type:"manual_journal",actionCode:"manual_journal",
-      actionName:doc.reversalOf?"قيد عكسي مرتبط بالمشروع":"قيد يومية مرتبط بالمشروع",
-      financialEffect:"none",partyType:"",partyCode:"",partyName:"",
+      ...(existingEntry&&existingEntry[1]||{}),id:eventId,projectCode,type:isStockIssue?(isLinkedSalesCogs?"sales_cogs":"stock_issue"):isSalesCogs?"sales_cogs":isCogsReversal?"sales_cogs_reversal":"manual_journal",actionCode:isStockIssue?(isLinkedSalesCogs?"sales_cogs":"stock_issue"):isSalesCogs?"sales_cogs":isCogsReversal?"sales_cogs_reversal":"manual_journal",
+      actionName:isLinkedSalesCogs?"تكلفة البضاعة المباعة — قيد مبيعات "+String(doc.stockIssueChange.sourceSalesJournalId):isStockIssue?"صرف مخزني للمشروع":isSalesCogs?"تكلفة البضاعة المباعة للمشروع":isCogsReversal?"عكس تكلفة البضاعة المباعة":doc.reversalOf?"قيد عكسي مرتبط بالمشروع":"قيد يومية مرتبط بالمشروع",
+      financialEffect:isStockIssue||isSalesCogs?"expense":"none",partyType:isSalesCogs||isLinkedSalesCogs?"client":isStockIssue&&sourceSupplier.supplierId?"vendor":"",partyCode:isSalesCogs?txt(sourceCustomer.sourceCustomerId||"",120):isLinkedSalesCogs?txt(sourceCustomer.sourceCustomerId||"",120):txt(sourceSupplier.supplierId||"",120),partyName:isSalesCogs?txt(sourceCustomer.sourceCustomerName||"",180):isLinkedSalesCogs?txt(sourceCustomer.sourceCustomerName||"",180):txt(sourceSupplier.supplierName||"",180),
       date:doc.date,referenceNo:txt(doc.reference||doc.number||doc.id,120),
       amount:rnd(Math.max(group.debit,group.credit)),settledAmount:0,currency:doc.currency||"EGP",
       status:"posted",accountingStatus:"posted",accountingImpact:true,accountingDocumentId:doc.id,
@@ -4541,6 +4964,13 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
       accountingApprovedAt:now,accountingApprovedBy:claims.sub
      };
      sourceRootUpdate={path:"projects/"+projectCode+"/events/"+eventId,value:event};
+     const cogsJournalId=String(j.relatedJournalId||""),cogsJournalRecord=cogsJournalId?updates["journals/"+cogsJournalId]:null;
+     if(cogsJournalRecord){
+      const cogsEvents=project.events&&typeof project.events==="object"?project.events:{},existingCogsEntry=Object.entries(cogsEvents).find(([,row])=>row&&String(row.sourceJournalId||"")===cogsJournalId),cogsEventId=existingCogsEntry?String(existingCogsEntry[0]):"FININV_COGS_"+String(doc.id).replace(/[^A-Za-z0-9_-]/g,"_");
+      const cogsEvent={...(existingCogsEntry&&existingCogsEntry[1]||{}),id:cogsEventId,projectCode,type:"sales_cogs",actionCode:"sales_cogs",actionName:"تكلفة البضاعة المباعة — فاتورة "+String(invoice.number||doc.id),financialEffect:"expense",partyType:"client",partyCode:id(invoice.partyId||""),partyName:txt(invoice.partyName||"",180),date:invoice.date,referenceNo:txt(invoice.number||doc.id,120),amount:Number(cogsJournalRecord.balance&&cogsJournalRecord.balance.debit||0),settledAmount:0,currency:invoice.currency||"EGP",status:"posted",accountingStatus:"posted",accountingImpact:true,accountingDocumentId:doc.id,accountingJournalId:cogsJournalId,sourceDocumentId:doc.id,sourceJournalId:cogsJournalId,relatedSalesJournalId:j.id,createdBy:invoice.createdBy||claims.sub,createdByName:invoice.createdByName||txt(profile.fullName||profile.username||profile.email,120),createdAt:existingCogsEntry&&existingCogsEntry[1].createdAt||invoice.createdAt||now,updatedAt:now};
+      const existingSecondary=Array.isArray(secondaryRootUpdate)?secondaryRootUpdate:secondaryRootUpdate?[secondaryRootUpdate]:[];
+      secondaryRootUpdate=existingSecondary.concat([{path:"projects/"+projectCode+"/events/"+cogsEventId,value:cogsEvent}]);
+     }
     }
    }
   if(doc.type==="invoice"&&j&&adminReadRoot){

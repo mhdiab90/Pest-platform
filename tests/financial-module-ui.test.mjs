@@ -846,7 +846,7 @@ test("refundable third-party deposits have a separate analytic registry, picker,
   assert.match(source, /value:"securityDepositParty",label:"تأمينات مستردة لدى الغير"/);
   assert.match(source, /securityDepositParty:"كشف حساب تأمينات مستردة لدى الغير"/);
   assert.match(source, /securityDepositParties:\{\}/);
-  assert.match(indexHtml, /20261205-vat-excel-standard-format-v2/);
+  assert.match(indexHtml, /20261206-stock-issue-statements-v1/);
 });
 
 test("refundable deposit quick coding works in journal entry, review editing, and legacy archive correction", () => {
@@ -961,7 +961,7 @@ test("journal register filters entries by account code or account name across al
   assert.ok(journal.includes("setJournalAccountSearch('')"));
   assert.ok(journal.includes("accountFilteredJournalRows.length"));
   assert.ok(journal.includes("accountFilteredJournalRows.map"));
-  assert.ok(indexHtml.includes("20261205-vat-excel-standard-format-v2"));
+  assert.ok(indexHtml.includes("20261206-stock-issue-statements-v1"));
 });
 
 test("financial attachment manager uses the financial API to unlink invoice metadata", () => {
@@ -1035,7 +1035,7 @@ test("comprehensive journal search includes hidden line-level account, party and
   assert.match(source, /journalPartyByCode\.get\(partyId\)/);
   assert.match(source, /journalCenterByCode\.get\(centerCode\)/);
   assert.match(source, /'data-search':journalRecordSearchText\(x\)/);
-  assert.match(indexHtml, /20261205-vat-excel-standard-format-v2/);
+  assert.match(indexHtml, /20261206-stock-issue-statements-v1/);
 });
 
 
@@ -1143,7 +1143,7 @@ test("financial project centers show posted revenue, expenses and net project re
   assert.match(source, /تحليل إيرادات ومصروفات المشروعات حسب مركز التكلفة/);
   assert.match(source, /const expenses=values\.expenseDebit-values\.expenseCredit,revenue=values\.revenueCredit-values\.revenueDebit,net=revenue-expenses/);
   assert.match(apiSource, /sourceJournalId:doc\.id/);
-  assert.match(apiSource, /doc\.sourceType==="manual"/);
+  assert.match(apiSource, /const isManualSalesJournal=!\["invoice","salesInvoiceCogs","salesInvoiceCogsReversal","stockIssue","stockIssueReversal","journalReversal","journalRevision"\]\.includes/);
 });
 
 test("custody financial movements cannot be deleted and must use reviewed reversal events", () => {
@@ -1172,7 +1172,7 @@ test("daily and review journal amount inputs automatically fill the remaining op
   assert.ok(source.includes("if(editingManaged)return {lines:nextLines,autoCell:null}"));
   assert.ok(source.includes('const side=difference>0?"credit":"debit"'));
   assert.ok(source.includes("يمكنك تعديل القيمة يدويًا"));
-  assert.ok(source.includes("20261205-vat-excel-standard-format-v2"));
+  assert.ok(source.includes("20261206-stock-issue-statements-v1"));
 });
 
 
@@ -1233,7 +1233,7 @@ test("invoice coding uses in-screen quick-add and closes only after the final un
   assert.ok(source.includes("if(!ocrSuggestions.party&&!remainingItems.length)setInvoiceCodingModalOpen(false)"));
   assert.ok(source.includes("partyId:code,partyName:partyName(saved),partyTaxNumber:partyTaxNumber(saved)"));
   assert.ok(source.includes("itemCode:code"));
-  assert.ok(source.includes('window.PEST_FINANCE_MODULE_VERSION="20261205-vat-excel-standard-format-v2"'));
+  assert.ok(source.includes('window.PEST_FINANCE_MODULE_VERSION="20261206-stock-issue-statements-v1"'));
 });
 
 
@@ -1277,7 +1277,7 @@ test("customer and supplier invoice journal preview displays the analytic party 
   assert.match(source,/invoiceAnalyticPartyControl\(accountCode,key,options\.partyType,options\.partyId\)/);
   assert.match(source,/analyticPickerWithAdd\('الطرف التحليلي'/);
   assert.match(source,/table\(\['الحساب المحاسبي','البيان','مركز التكلفة','الطرف التحليلي','مدين','دائن','إجراء'\]/);
-  assert.match(source,/20261205-vat-excel-standard-format-v2/);
+  assert.match(source,/20261206-stock-issue-statements-v1/);
 });
 
 test("invoice entry and reviewer correction expose warehouse selection and backend rejects unknown warehouse codes", () => {
@@ -1375,7 +1375,7 @@ test("personal custody workspace displays approved recoverable and expensed empl
   assert.match(indexHtml, /سجل السلف للموظف/);
   assert.match(indexHtml, /السلفة المستحقة قابلة للاسترداد/);
   assert.match(indexHtml, /employeeAdvanceExpenseTotal|cashCustodyAdvanceExpenseTotal/);
-  assert.match(indexHtml, /20261205-vat-excel-standard-format-v2/);
+  assert.match(indexHtml, /20261206-stock-issue-statements-v1/);
 });
 
 
@@ -1539,4 +1539,70 @@ test("dated finance tables show independent from/to date filters on every screen
   assert.ok(source.includes("rowDate<screenDateFilter.from"));
   assert.ok(source.includes("rowDate>screenDateFilter.to"));
   assert.ok(source.includes("مسح فترة التاريخ"));
+});
+
+
+test("stock issue creates editable review journal, traces project suppliers and updates inventory only on approval", () => {
+  assert.match(apiSource, /action==="submitStockIssue"/);
+  assert.match(apiSource, /sourceType:"stockIssue"/);
+  assert.match(apiSource, /stockIssueChange/);
+  assert.match(apiSource, /if\(doc\.stockIssueChange\)/);
+  assert.match(apiSource, /approve_stock_issue/);
+  assert.match(source, /const submitStockIssue=async/);
+  assert.match(source, /أمر صرف مخزني/);
+  assert.match(source, /إرفاق مستندات الصرف/);
+  assert.match(source, /بيان الصرف المخزني المرتبط بالقيد/);
+  assert.match(source, /openStockIssueDetails/);
+  assert.match(apiSource, /sourcePurchaseInvoiceId/);
+  assert.match(apiSource, /type:isStockIssue\?\(isLinkedSalesCogs\?"sales_cogs":"stock_issue"\)/);
+});
+
+test("account statements aggregate control accounts by analytical party, drill into party ledgers and export one sheet per party", () => {
+  assert.match(source, /const selectedAccountAnalyticType=/);
+  assert.match(source, /const accountAnalyticSummary=/);
+  assert.match(source, /accountAnalyticSummaryRows/);
+  assert.match(source, /setPartyStatement\(\{type:group\.type,id:group\.id\}\)/);
+  assert.match(source, /const exportStatementWorkbook=\(\)=>/);
+  assert.match(source, /appendSheet\("ملخص الحساب",summary\)/);
+  assert.match(source, /appendSheet\(group\.name\+" "\+group\.id,detail\)/);
+  assert.match(source, /cell\.t="n"/);
+  assert.match(source, /cell\.z=amountFormat/);
+  assert.match(source, /partnerCurrentAccount/);
+});
+
+
+test("sales invoice COGS is a separate linked journal with mandatory item cost selections and grouped inventory balances", () => {
+  assert.match(apiSource, /sourceType:"salesInvoiceCogs"/);
+  assert.match(apiSource, /updates\["documents\/"\+doc\.id\+"\/cogsJournalId"\]=cogsId/);
+  assert.match(apiSource, /updates\["journals\/"\+j\.id\+"\/relatedJournalId"\]=cogsId/);
+  assert.match(apiSource, /next\.cogsLines=await Promise\.all\(body\.cogsLines\.map\(async/);
+  assert.match(apiSource, /يجب تحديد تكلفة ومصدر الصرف لكل بند مخزني في فاتورة المبيعات/);
+  assert.match(apiSource, /const invoiceStockGroups=new Map\(\)/);
+  assert.match(apiSource, /costOfGoodsSoldJournalId:cogsJournal&&cogsJournal\.id/);
+  assert.match(apiSource, /salesInvoiceCogsReversal/);
+  assert.match(source, /const openSalesCogsModal=async invoice/);
+  assert.match(source, /await openSalesCogsModal\(selected\)/);
+  assert.match(source, /cogsLines:selected\.cogsLines/);
+  assert.match(source, /تحديد بنود المخزون وتكلفتها/);
+});
+
+test("manual sales journals are dependent on linked stock issue COGS and can drill to the sales and supplier journals", () => {
+  assert.match(apiSource, /const isManualSalesJournal=/);
+  assert.match(apiSource, /linkedCogs\.sourceType!=="stockIssue"/);
+  assert.match(apiSource, /sourceSalesJournalId:sourceSalesJournalId/);
+  assert.match(apiSource, /relatedCogsJournalId/);
+  assert.match(apiSource, /يجب اعتماد قيد المبيعات المرتبط أولًا/);
+  assert.match(source, /const openStockIssueFromSalesJournal=async salesJournal/);
+  assert.match(source, /فتح قيد المبيعات/);
+  assert.match(source, /فتح طلب تكلفة المبيعات/);
+  assert.match(source, /stockIssueDetail\.stockIssueChange\.sourceSalesJournalId/);
+});
+
+test("analytical account Excel summary splits opening and closing balances into debit and credit columns", () => {
+  assert.match(source, /افتتاحي مدين/);
+  assert.match(source, /افتتاحي دائن/);
+  assert.match(source, /ختامي مدين/);
+  assert.match(source, /ختامي دائن/);
+  assert.match(source, /appendSheet\("ملخص الحساب",summary\)/);
+  assert.match(source, /appendSheet\(group\.name\+" "\+group\.id,detail\)/);
 });
