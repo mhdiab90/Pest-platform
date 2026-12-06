@@ -2922,6 +2922,7 @@ export async function handleFinancialRequest(ctx){
    }
    const deletedJournalSummaries=[];
    family.forEach(({id:linkedId,record,posted:wasPosted})=>{
+    if(record.sourceType&&record.sourceId)updates["sourceLocks/"+String(record.sourceType)+"_"+id(record.sourceId)]=null;
     updates["documents/"+linkedId]=null;
     updates["reviewQueue/"+linkedId]=null;
     updates["journals/"+linkedId]=null;
