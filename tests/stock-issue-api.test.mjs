@@ -21,7 +21,7 @@ function harness(){
  const adminRead=async path=>readFrom(database,path);
  const adminPatch=async updates=>{for(const [path,value] of Object.entries(updates||{}))writeTo(database,path,value);return true;};
  const adminReadRoot=async path=>readFrom(root,path);
- const adminPatchRoot=async updates=>{for(const [path,value] of Object.entries(updates||{}))writeTo(root,path,value);return true;};
+ const adminPatchRoot=async updates=>{for(const [path,value] of Object.entries(updates||{})){if(String(path).startsWith("financial/"))writeTo(database,String(path).slice("financial/".length),value);else writeTo(root,path,value);}return true;};
  const adminPatchRootAt=async(path,updates)=>{for(const [key,value] of Object.entries(updates||{}))writeTo(root,String(path)+"/"+key,value);return true;};
  const adminPutRoot=async(path,value)=>{writeTo(root,path,value);return true;};
  const profile={uid:"stock-issue-admin",role:"admin",status:"active",fullName:"Stock Issue Test"};
