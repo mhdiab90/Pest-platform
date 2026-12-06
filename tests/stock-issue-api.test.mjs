@@ -158,35 +158,4 @@ test("stock issue is saved as an editable draft, then explicitly sent to review 
 });
 
 
-test("stock issue is saved as an editable draft, then explicitly sent to review without changing stock early",async()=>{
- const h=harness();
- h.write("costCenters/CC-01",{code:"CC-01",name:"Maintenance Center",active:true});
- const saved=await h.invoke({action:"submitStockIssue",saveAsDraft:true,scope:"internal",costCenterCode:"CC-01",expenseAccountCode:"6200",date:"2026-12-06",description:"Draft internal issue",lines:[{itemCode:"ITEM-01",warehouseCode:"MAIN",quantity:2,unitCost:100}]});
- assert.equal(saved.status,"draft");
- let draft=h.read("documents/"+saved.id);
- assert.equal(draft.sourceType,"stockIssue");
- assert.equal(draft.lines.find(line=>line.accountCode==="6200").costCenterId,"CC-01");
- assert.equal(h.read("reviewQueue/"+saved.id),null,"a draft must not appear in the review queue");
- assert.equal(h.read("inventory/balances/MAIN/ITEM-01").quantity,10,"saving the draft must not change inventory");
 
- const revisedLines=draft.lines.map(line=>({...line,debit:line.accountCode==="6200"?160:0,credit:line.accountCode==="1300"?160:0}));
- const edited=await h.invoke({action:"updateReviewJournal",id:saved.id,journal:{description:"Draft issue — edited"},lines:revisedLines});
- assert.equal(edited.status,"draft","editing must keep the document as a draft");
- draft=h.read("documents/"+saved.id);
- assert.equal(draft.stockIssueChange.lines[0].value,160);
- assert.equal(draft.stockIssueChange.lines[0].unitCost,80);
- assert.equal(h.read("reviewQueue/"+saved.id),null,"editing must not send the document to review");
-
- const submitted=await h.invoke({action:"submitStockIssueDraft",id:saved.id});
- assert.equal(submitted.status,"pending_review");
- assert.equal(h.read("reviewQueue/"+saved.id).status,"pending_review");
- assert.equal(h.read("inventory/balances/MAIN/ITEM-01").quantity,10,"sending to review must not change inventory");
-
- await h.invoke({action:"review",id:saved.id,decision:"approve"});
- assert.equal(h.read("inventory/balances/MAIN/ITEM-01").quantity,8);
- assert.equal(h.read("inventory/balances/MAIN/ITEM-01").value,840);
- assert.equal(h.read("ledger/6200/2026-12/"+saved.id+"_1").debit,160);
- assert.equal(h.read("costLedger/CC-01/2026-12/"+saved.id+"_1").debit,160);
- const movement=Object.values(h.read("inventory/movements")).find(row=>row.stockIssueId===saved.id);
- assert.equal(movement.costCenterId,"CC-01");
-});
