@@ -5193,7 +5193,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
   if(!projectCode&&centerCode)setNotice("مركز التكلفة "+centerCode+" غير مربوط حاليًا بمشروع في قائمة المشروعات؛ سيتم إنشاء قيد التكلفة كمصروف داخلي حتى يتم ربطه.");
  };
  const submitStockIssue=async(formOverride)=>{
-  const form=formOverride||stockIssueModal;if(!form||busy)return;
+  const form=formOverride&&Array.isArray(formOverride.lines)?formOverride:stockIssueModal;if(!form||!Array.isArray(form.lines)||busy)return;
   if(form.scope==="project"&&!form.projectCode){setError("اختر المشروع قبل حفظ أمر الصرف.");return;}
   if(!form.lines.length){setError("أضف صنفًا واحدًا على الأقل قبل حفظ أمر الصرف.");return;}
   const stockError=stockIssueAvailabilityError(form);if(stockError){setError(stockError);return;}
@@ -5361,7 +5361,7 @@ const submitStockIssueDraft=async(issueId)=>{
     })))),
     field("مرجع / رقم المستند",stockIssueModal.reference,value=>setStockIssueModal(old=>Object.assign({},old,{reference:value})),"text"),
     h("label",{className:"flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-blue-300 bg-blue-50 p-3 text-xs font-bold text-blue-800 cursor-pointer"},"＋ إرفاق مستندات الصرف",h("input",{type:"file",multiple:true,accept:"image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt",className:"hidden",onChange:event=>{setStockIssueFiles(Array.from(event.target.files||[]));event.target.value="";}}),stockIssueFiles.length?h("span",{className:"font-normal"},stockIssueFiles.map(file=>file.name).join("، ")):h("span",{className:"font-normal"},"لا توجد مرفقات محددة")),
-    h("div",{className:"sticky bottom-0 z-20 -mx-4 -mb-4 flex flex-wrap justify-end gap-2 border-t border-slate-200 bg-white/95 p-3 backdrop-blur"},button("إلغاء",()=>setStockIssueModal(null),"muted"),button(stockIssueModal.sourceSalesJournalId?"تأكيد وإرسال للمراجعة":stockIssueModal.bulkMode?"حفظ الإذن وفتح قيد اليومية":"إضافة البنود إلى إذن الصرف",stockIssueModal.sourceSalesJournalId||stockIssueModal.bulkMode?submitStockIssue:saveStockIssueBasketLines,"primary",busy||!stockIssueModal.lines.length||Boolean(stockIssueModalStockError)||stockIssueModal.lines.some(line=>!line.itemCode||!(Number(line.quantity)>0))||(stockIssueModal.scope==="project"&&!stockIssueModal.projectCode)))
+    h("div",{className:"sticky bottom-0 z-20 -mx-4 -mb-4 flex flex-wrap justify-end gap-2 border-t border-slate-200 bg-white/95 p-3 backdrop-blur"},button("إلغاء",()=>setStockIssueModal(null),"muted"),button(stockIssueModal.sourceSalesJournalId?"تأكيد وإرسال للمراجعة":stockIssueModal.bulkMode?"حفظ الإذن وفتح قيد اليومية":"إضافة البنود إلى إذن الصرف",stockIssueModal.sourceSalesJournalId||stockIssueModal.bulkMode?()=>void submitStockIssue():saveStockIssueBasketLines,"primary",busy||!stockIssueModal.lines.length||Boolean(stockIssueModalStockError)||stockIssueModal.lines.some(line=>!line.itemCode||!(Number(line.quantity)>0))||(stockIssueModal.scope==="project"&&!stockIssueModal.projectCode)))
    )
   ):null;
 
