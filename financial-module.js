@@ -435,7 +435,7 @@ function FinanceModule(props){
  const [master,setMaster]=React.useState({chartOfAccounts:{},costCenters:{},items:{},itemGroups:{},warehouses:{},bankAccounts:{},taxCodes:{},parties:{},financingParties:{},securityDepositParties:{},employeeAdvances:{},employeeCustodies:{},settings:{},inventory:{balances:{}}});
  const [inventoryMovements,setInventoryMovements]=React.useState([]),[inventoryMovementModal,setInventoryMovementModal]=React.useState(null);
  const [salesCogsModal,setSalesCogsModal]=React.useState(null);
- const [stockIssueModal,setStockIssueModal]=React.useState(null),[stockIssueFiles,setStockIssueFiles]=React.useState([]),[stockIssueDetail,setStockIssueDetail]=React.useState(null);
+ const [stockIssueModal,setStockIssueModal]=React.useState(null),[stockIssueBasket,setStockIssueBasket]=React.useState(null),[stockIssueFiles,setStockIssueFiles]=React.useState([]),[stockIssueDetail,setStockIssueDetail]=React.useState(null);
  const [documents,setDocuments]=React.useState([]),[journalRecords,setJournalRecords]=React.useState([]),[review,setReview]=React.useState([]),[periodJournals,setPeriodJournals]=React.useState([]),[balanceJournals,setBalanceJournals]=React.useState([]),[accountingStartMonth,setAccountingStartMonth]=React.useState('');
  const [legacyImportDocumentsLoading,setLegacyImportDocumentsLoading]=React.useState(false),[legacyImportDocumentsLoaded,setLegacyImportDocumentsLoaded]=React.useState(false);
  const legacyImportDocumentsRequestRef=React.useRef(0);
@@ -4975,11 +4975,32 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
   }catch(error){setError(error.message||String(error));}
   finally{setBusy(false);}
  };
- const openStockIssueForm=()=>{
-  const first=activeItems.find(item=>{const warehouse=item.warehouseCode||"default",stock=master.inventory&&master.inventory.balances&&master.inventory.balances[warehouse]&&master.inventory.balances[warehouse][item.code];return Number(stock&&stock.quantity||0)>0;});
-  const warehouse=first&&first.warehouseCode||"default",stock=first&&master.inventory&&master.inventory.balances&&master.inventory.balances[warehouse]&&master.inventory.balances[warehouse][first.code]||{};
-  setStockIssueFiles([]);
-  setStockIssueModal({scope:"project",projectCode:"",date:today(),description:"",reference:"",expenseAccountCode:"6100",lines:[{itemCode:first&&first.code||"",warehouseCode:warehouse,quantity:"1",unitCost:String(Number(stock.averageCost||0)),description:first&&first.name||""}]});
+ const openStockIssueForm=(movement)=>{
+  const basket=stockIssueBasket,base=basket?Object.assign({},basket,{lines:(basket.lines||[]).map(line=>Object.assign({},line))}):{scope:"project",projectCode:"",costCenterCode:"",date:today(),description:"",reference:"",expenseAccountCode:"6100",lines:[]};
+  const first=movement||(!base.lines.length?activeItems.find(item=>{const warehouse=item.warehouseCode||"default",stock=master.inventory&&master.inventory.balances&&master.inventory.balances[warehouse]&&master.inventory.balances[warehouse][item.code];return Number(stock&&stock.quantity||0)>0;}):null);
+  const itemCode=String(first&&(first.itemCode||first.code)||""),item=activeItems.find(row=>String(row.code)===itemCode),warehouse=String(first&&first.warehouseCode||item&&item.warehouseCode||"default");
+  const stock=master.inventory&&master.inventory.balances&&master.inventory.balances[warehouse]&&master.inventory.balances[warehouse][itemCode]||{};
+  const lines=base.lines.slice();
+  if(itemCode)lines.push({itemCode,warehouseCode:warehouse,quantity:"1",unitCost:String(Number(stock.averageCost||0)),description:item&&item.name||itemCode});
+  else if(!lines.length)lines.push({itemCode:"",warehouseCode:"default",quantity:"1",unitCost:"",description:""});
+  setStockIssueModal(Object.assign({},base,{lines}));
+ };
+ const updateStockIssueLine=(index,patch)=>{
+  setStockIssueModal(old=>old?Object.assign({},old,{lines:old.lines.map((line,i)=>i===index?Object.assign({},line,patch):line)}):old);
+ };
+ const saveStockIssueBasketLines=()=>{
+  const form=stockIssueModal;if(!form||busy)return;
+  if(form.sourceSalesJournalId){setError("هذا الطلب مرتبط بقيد مبيعات ويجب إرساله للمراجعة من نفس النافذة.");return;}
+  if(form.scope==="project"&&!form.projectCode){setError("اختر المشروع أو غيّر جهة الصرف إلى صرف داخلي.");return;}
+  if(!form.lines.length||form.lines.some(line=>!line.itemCode||!(Number(line.quantity)>0))){setError("حدد الصنف والكمية الصحيحة لكل بند قبل إضافته إلى إذن الصرف.");return;}
+  setStockIssueBasket(Object.assign({},form,{lines:form.lines.map(line=>Object.assign({},line))}));
+  setStockIssueModal(null);
+  setNotice("تمت إضافة "+form.lines.length+" بند إلى إذن الصرف الجاري. يمكنك اختيار أصناف أخرى من سجل حركة المخزون ثم حفظ الإذن والقيد.");
+  setError("");
+ };
+ const clearStockIssueBasket=()=>{
+  if(stockIssueBasket&&!window.confirm("إلغاء إذن الصرف الجاري وحذف الأصناف التي لم يتم حفظها؟"))return;
+  setStockIssueBasket(null);setStockIssueFiles([]);setNotice("تم إلغاء إذن الصرف الجاري.");setError("");
  };
  const updateStockIssueLine=(index,patch)=>{
   setStockIssueModal(old=>old?Object.assign({},old,{lines:old.lines.map((line,i)=>i===index?Object.assign({},line,patch):line)}):old);
@@ -4992,29 +5013,52 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
   if(salesJournal.relatedCogsJournalId){setError("تم إنشاء طلب تكلفة بضاعة مباعة مرتبط بهذا القيد بالفعل: "+salesJournal.relatedCogsJournalId);return;}
   const centerCode=(salesJournal.lines||[]).map(line=>String(line.projectCode||line.costCenterId||"")).find(Boolean)||"";
   const center=activeCenters.find(item=>String(item.code)===centerCode),project=projects.find(item=>String(item.code)===String(center&&(center.projectCode||center.code)||centerCode)),projectCode=String(project&&project.code||"");
-  setStockIssueFiles([]);
+  setStockIssueBasket(null);setStockIssueFiles([]);
   setStockIssueModal({
-   scope:projectCode?"project":"internal",projectCode:projectCode||"",sourceSalesJournalId:String(salesJournal.id),
+   scope:projectCode?"project":"internal",projectCode:projectCode||"",costCenterCode:projectCode||centerCode||"",sourceSalesJournalId:String(salesJournal.id),
    date:salesJournal.date||today(),description:"قيد تكلفة البضاعة المباعة المرتبط بقيد المبيعات "+String(salesJournal.number||salesJournal.id),
    reference:salesJournal.reference||salesJournal.number||salesJournal.id,expenseAccountCode:"5100",
    lines:[{itemCode:"",warehouseCode:"default",quantity:"1",unitCost:"",description:""}]
   });
   if(!projectCode&&centerCode)setNotice("مركز التكلفة "+centerCode+" غير مربوط حاليًا بمشروع في قائمة المشروعات؛ سيتم إنشاء قيد التكلفة كمصروف داخلي حتى يتم ربطه.");
  };
- const submitStockIssue=async()=>{
-  const form=stockIssueModal;if(!form||busy)return;
-  if(form.scope==="project"&&!form.projectCode){setError("اختر المشروع قبل إرسال أمر الصرف.");return;}
+ const submitStockIssue=async(formOverride)=>{
+  const form=formOverride||stockIssueModal;if(!form||busy)return;
+  if(form.scope==="project"&&!form.projectCode){setError("اختر المشروع قبل حفظ أمر الصرف.");return;}
   if(!form.lines.length||form.lines.some(line=>!line.itemCode||!(Number(line.quantity)>0))){setError("حدد الصنف والكمية الصحيحة لكل بند.");return;}
+  const saveAsDraft=!form.sourceSalesJournalId;
   setBusy(true);setError("");setNotice("");
   try{
-   const result=await api("","POST",{action:"submitStockIssue",scope:form.scope,projectCode:form.projectCode,sourceSalesJournalId:form.sourceSalesJournalId||"",date:form.date,description:form.description,reference:form.reference,expenseAccountCode:form.expenseAccountCode,lines:form.lines});
+   const result=await api("","POST",{action:"submitStockIssue",scope:form.scope,projectCode:form.projectCode,costCenterCode:form.costCenterCode||"",sourceSalesJournalId:form.sourceSalesJournalId||"",saveAsDraft,date:form.date,description:form.description,reference:form.reference,expenseAccountCode:form.expenseAccountCode,lines:form.lines});
    let attachmentResult={uploaded:0,failures:[]};
-   if(stockIssueFiles.length)attachmentResult=await uploadJournalAttachments(stockIssueFiles,{id:result.id,type:"stockIssue",status:"pending_review"},{keepBusy:true,quiet:true});
-   setStockIssueModal(null);setStockIssueFiles([]);
-   setNotice((form.sourceSalesJournalId?"تم إنشاء قيد تكلفة البضاعة المباعة المرتبط بقيد المبيعات ":"تم حفظ أمر الصرف المخزني وإرساله للمراجعة برقم ")+result.id+" بقيمة "+fmt(result.totalValue)+". لن يتغير رصيد المخزن قبل الاعتماد."+(attachmentResult.uploaded?" تم ربط "+attachmentResult.uploaded+" مرفق.":""));
-   if(attachmentResult.failures.length)setError("تم إرسال أمر الصرف لكن تعذر رفع بعض المرفقات: "+attachmentResult.failures.join(" · "));
+   if(stockIssueFiles.length)attachmentResult=await uploadJournalAttachments(stockIssueFiles,{id:result.id,type:"stockIssue",sourceType:"stockIssue",status:result.status||"draft"},{keepBusy:true,quiet:true});
+   setStockIssueModal(null);setStockIssueBasket(null);setStockIssueFiles([]);
+   setNotice((saveAsDraft?"تم حفظ إذن الصرف والقيد كمسودة برقم ":"تم إنشاء قيد تكلفة البضاعة المباعة المرتبط بقيد المبيعات برقم ")+result.id+" بقيمة "+fmt(result.totalValue)+(saveAsDraft?". راجع القيد من قسم الصرف المخزني ثم اضغط «ترحيل للمراجعة» عند الانتهاء.":". تم إرسال القيد للمراجعة.")+(attachmentResult.uploaded?" تم ربط "+attachmentResult.uploaded+" مرفق.":""));
+   if(attachmentResult.failures.length)setError("تم حفظ إذن الصرف لكن تعذر رفع بعض المرفقات: "+attachmentResult.failures.join(" · "));
    if(form.sourceSalesJournalId)setSelected(old=>old&&String(old.id)===String(form.sourceSalesJournalId)?Object.assign({},old,{relatedCogsJournalId:result.id}):old);
    await refresh();await loadInventoryMovements();
+  }catch(error){setError(error.message||String(error));}
+  finally{setBusy(false);}
+ };
+ const submitStockIssueDraft=async(issueId)=>{
+  if(!issueId||busy)return;
+  if(!window.confirm("ترحيل إذن الصرف "+issueId+" إلى المراجعة؟ لن يتغير رصيد المخزون إلا بعد اعتماد القيد."))return;
+  setBusy(true);setError("");setNotice("");
+  try{
+   const result=await api("","POST",{action:"submitStockIssueDraft",id:issueId});
+   setNotice("تم ترحيل إذن الصرف رقم "+(result.number||issueId)+" إلى المراجعة والاعتماد. لن يتغير رصيد المخزون قبل الاعتماد.");
+   await refresh();await loadInventoryMovements();
+  }catch(error){setError(error.message||String(error));}
+  finally{setBusy(false);}
+ };
+ const editStockIssueJournal=async issueId=>{
+  if(!issueId||busy)return;
+  setBusy(true);setError("");
+  try{
+   const result=await api("?resource=document&id="+encodeURIComponent(issueId));
+   if(!result||!result.item)throw new Error("تعذر تحميل قيد إذن الصرف.");
+   if(result.item.status!=="draft")throw new Error("لا يمكن تعديل قيد الصرف بعد إرساله للمراجعة؛ استخدم شاشة المراجعة.");
+   setStockIssueDetail(null);setTab("inventory");openJournalModal(result.item);
   }catch(error){setError(error.message||String(error));}
   finally{setBusy(false);}
  };
@@ -5059,6 +5103,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
     h("td",{className:"p-2"},item.journalId||"—"),
     h("td",{className:"p-2"},h("span",{className:"text-xs "+(inactive?"text-slate-400":"text-slate-600")},stateLabel)),
     h("td",{className:"p-2"},h("div",{className:"flex flex-wrap gap-1"},
+     canFinance("inventory","add")?button("صرف",()=>openStockIssueForm(item),"primary",busy||inactive||Number(master.inventory&&master.inventory.balances&&master.inventory.balances[item.warehouseCode||"default"]&&master.inventory.balances[item.warehouseCode||"default"][item.itemCode]&&master.inventory.balances[item.warehouseCode||"default"][item.itemCode].quantity||0)<=0):null,
      canFinance("inventory","edit")?button("تعديل",()=>openInventoryMovementEditor(item),"muted",busy||inactive):null,
      canFinance("inventory","delete")?button("حذف",()=>void deleteInventoryMovement(item),"danger",busy||(inactive&&!item.cancelledByJournalDeletion)):null
     ))
@@ -5100,8 +5145,8 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
     h("div",{className:"flex flex-wrap items-center justify-between gap-2"},h("h3",{className:"text-lg font-extrabold"},stockIssueModal.sourceSalesJournalId?"قيد تكلفة البضاعة المباعة — قيد "+stockIssueModal.sourceSalesJournalId:"أمر صرف مخزني"),button("إغلاق",()=>setStockIssueModal(null),"muted")),
     stockIssueModal.sourceSalesJournalId?h("div",{className:"rounded-lg border border-indigo-200 bg-indigo-50 p-2 text-xs text-indigo-900"},"هذا الطلب مرتبط بقيد المبيعات "+stockIssueModal.sourceSalesJournalId+". يجب اعتماد قيد المبيعات أولًا، ثم اعتماد قيد تكلفة البضاعة المباعة لتحديث المخزون."):null,
     h("div",{className:"grid grid-cols-1 md:grid-cols-4 gap-2"},
-     select("جهة الصرف",stockIssueModal.scope,value=>setStockIssueModal(old=>Object.assign({},old,{scope:value,projectCode:value==="project"?old.projectCode:""})),[{value:"project",label:"صرف على مشروع"},{value:"internal",label:"صرف داخلي للشركة"}]),
-     stockIssueModal.scope==="project"?select("المشروع",stockIssueModal.projectCode,value=>setStockIssueModal(old=>Object.assign({},old,{projectCode:value})),projectOptions):null,
+     select("جهة الصرف",stockIssueModal.scope,value=>setStockIssueModal(old=>Object.assign({},old,{scope:value,projectCode:value==="project"?old.projectCode:"",costCenterCode:value==="project"?old.projectCode:old.costCenterCode||""})),[{value:"project",label:"صرف على مشروع"},{value:"internal",label:"صرف داخلي للشركة"}]),
+     stockIssueModal.scope==="project"?select("المشروع / مركز التكلفة",stockIssueModal.projectCode,value=>setStockIssueModal(old=>Object.assign({},old,{projectCode:value,costCenterCode:value})),projectOptions):select("مركز التكلفة",stockIssueModal.costCenterCode||"",value=>setStockIssueModal(old=>Object.assign({},old,{costCenterCode:value})),[{value:"",label:"بدون مركز تكلفة"},...activeCenters.map(center=>({value:String(center.code||center.id),label:String(center.code||center.id)+" — "+String(center.name||"")}))]),
      field("التاريخ",stockIssueModal.date,value=>setStockIssueModal(old=>Object.assign({},old,{date:value})),"date"),
      stockIssueModal.scope==="internal"?select("حساب المصروف",stockIssueModal.expenseAccountCode,value=>setStockIssueModal(old=>Object.assign({},old,{expenseAccountCode:value})),posting.filter(account=>account.type==="expense"&&!account.isGroup&&account.active!==false).map(account=>({value:String(account.code),label:String(account.code)+" — "+account.name}))):h("div",{className:"rounded-lg bg-slate-50 p-2 text-xs text-slate-600"},"سيُحمّل الصرف على حساب تكلفة المبيعات 5100 ومركز تكلفة المشروع.")
     ),
@@ -5122,14 +5167,16 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
     })))),
     field("مرجع / رقم المستند",stockIssueModal.reference,value=>setStockIssueModal(old=>Object.assign({},old,{reference:value})),"text"),
     h("label",{className:"flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-blue-300 bg-blue-50 p-3 text-xs font-bold text-blue-800 cursor-pointer"},"＋ إرفاق مستندات الصرف",h("input",{type:"file",multiple:true,accept:"image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt",className:"hidden",onChange:event=>{setStockIssueFiles(Array.from(event.target.files||[]));event.target.value="";}}),stockIssueFiles.length?h("span",{className:"font-normal"},stockIssueFiles.map(file=>file.name).join("، ")):h("span",{className:"font-normal"},"لا توجد مرفقات محددة")),
-    h("div",{className:"flex flex-wrap justify-end gap-2"},button("إلغاء",()=>setStockIssueModal(null),"muted"),button("تأكيد وإرسال للمراجعة",submitStockIssue,"primary",busy||!stockIssueModal.lines.length||stockIssueModal.lines.some(line=>!line.itemCode||!(Number(line.quantity)>0))))
+    h("div",{className:"flex flex-wrap justify-end gap-2"},button("إلغاء",()=>setStockIssueModal(null),"muted"),button(stockIssueModal.sourceSalesJournalId?"تأكيد وإرسال للمراجعة":"إضافة البنود إلى إذن الصرف",stockIssueModal.sourceSalesJournalId?submitStockIssue:saveStockIssueBasketLines,"primary",busy||!stockIssueModal.lines.length||stockIssueModal.lines.some(line=>!line.itemCode||!(Number(line.quantity)>0))))
    )
   ):null;
 
   const stockIssueRecords=documents.filter(item=>item&&(item.stockIssueChange||item.sourceType==="stockIssue"||item.type==="stock_issue")).slice().sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")));
-  const stockIssueRows=stockIssueRecords.map(item=>{const change=item.stockIssueChange||{},isProject=change.scope==="project";return h("tr",{key:item.id,className:"border-t"},h("td",{className:"p-2 whitespace-nowrap"},item.date||"—"),h("td",{className:"p-2"},item.number||item.id||"—"),h("td",{className:"p-2"},isProject?"على مشروع":"داخلي للشركة"),h("td",{className:"p-2"},change.projectName||change.projectCode||"—"),h("td",{className:"p-2"},item.description||change.description||"—"),h("td",{className:"p-2 text-end"},fmt(item.stockIssueTotal||item.total||item.balance&&item.balance.debit||0)),h("td",{className:"p-2"},status(item.status)),h("td",{className:"p-2"},button("عرض التفاصيل",()=>void openStockIssueDetails(item.id),"muted",busy)));});
-  const stockIssueEmptyRows=[h("tr",{key:"empty-stock-issue-list"},h("td",{colSpan:8,className:"p-4 text-center text-slate-400"},"لا توجد أوامر صرف مخزني مسجلة."))];
-  const stockIssuePanel=panel("الصرف المخزني","إصدار أوامر صرف للمشروعات أو للاستخدام الداخلي بالشركة، مع إرفاق المستندات وإرسال القيد للمراجعة والاعتماد.",h("div",{className:"space-y-3"},h("div",{className:"flex flex-wrap items-center justify-between gap-2"},h("p",{className:"text-xs text-slate-500"},"لا يتغير رصيد المخزن إلا بعد اعتماد قيد الصرف."),button("＋ أمر صرف مخزني جديد",openStockIssueForm,"primary",!canFinance("inventory","add")||busy)),table(["التاريخ","رقم الأمر","جهة الصرف","المشروع","البيان","القيمة","الحالة","التفاصيل"],stockIssueRows.length?stockIssueRows:stockIssueEmptyRows)));
+  const stockIssueRows=stockIssueRecords.map(item=>{const change=item.stockIssueChange||{},isProject=change.scope==="project";return h("tr",{key:item.id,className:"border-t"},h("td",{className:"p-2 whitespace-nowrap"},item.date||"—"),h("td",{className:"p-2"},item.number||item.id||"—"),h("td",{className:"p-2"},isProject?"على مشروع":"داخلي للشركة"),h("td",{className:"p-2"},change.projectName||change.projectCode||change.costCenterCode||"—"),h("td",{className:"p-2"},item.description||change.description||"—"),h("td",{className:"p-2 text-end"},fmt(item.stockIssueTotal||item.total||item.balance&&item.balance.debit||0)),h("td",{className:"p-2"},item.number||item.id||"—"),h("td",{className:"p-2"},status(item.status)),h("td",{className:"p-2"},h("div",{className:"flex flex-wrap gap-1"},button("عرض التفاصيل",()=>void openStockIssueDetails(item.id),"muted",busy),item.status==="draft"?button("تعديل القيد",()=>void editStockIssueJournal(item.id),"muted",busy):button("فتح القيد",()=>void openStatementJournal(item.id),"muted",busy),item.status==="draft"?button("ترحيل للمراجعة",()=>void submitStockIssueDraft(item.id),"primary",busy):null)));});
+  const stockIssueEmptyRows=[h("tr",{key:"empty-stock-issue-list"},h("td",{colSpan:9,className:"p-4 text-center text-slate-400"},"لا توجد أوامر صرف مخزني مسجلة."))];
+  const stockIssueBasketRows=(stockIssueBasket&&stockIssueBasket.lines||[]).map((line,index)=>{const item=activeItems.find(row=>String(row.code)===String(line.itemCode)),stock=master.inventory&&master.inventory.balances&&master.inventory.balances[line.warehouseCode||"default"]&&master.inventory.balances[line.warehouseCode||"default"][line.itemCode]||{};return h("tr",{key:index,className:"border-t"},h("td",{className:"p-2"},line.itemCode||"—"),h("td",{className:"p-2"},item&&item.name||line.description||"—"),h("td",{className:"p-2"},line.warehouseCode||"—"),h("td",{className:"p-2 text-end"},fmt(line.quantity)),h("td",{className:"p-2 text-end"},fmt(line.unitCost===""?stock.averageCost:line.unitCost)),h("td",{className:"p-2 text-end font-bold"},fmt(Number(line.quantity||0)*Number(line.unitCost===""?stock.averageCost:line.unitCost||0))));});
+  const stockIssueBasketPanel=stockIssueBasket?panel("إذن صرف قيد التجهيز","تم تجميع الأصناف المختارة من سجل حركة المخزون. لم يُحفظ الإذن على الخادم ولم يتغير رصيد المخزون بعد.",h("div",{className:"space-y-2"},h("div",{className:"flex flex-wrap justify-between items-center gap-2"},h("div",{className:"text-xs text-slate-600"},(stockIssueBasket.scope==="project"?"مشروع: "+(projects.find(project=>String(project.code)===String(stockIssueBasket.projectCode))?.name||stockIssueBasket.projectCode):"صرف داخلي")+(stockIssueBasket.costCenterCode?" — مركز التكلفة: "+stockIssueBasket.costCenterCode:"")+" — عدد البنود: "+stockIssueBasket.lines.length),h("div",{className:"flex flex-wrap gap-2"},button("متابعة / تعديل الأصناف",()=>openStockIssueForm(),"muted",busy),button("حفظ إذن الصرف والقيد",()=>void submitStockIssue(stockIssueBasket),"primary",busy||!stockIssueBasket.lines.length),button("إلغاء الإذن",clearStockIssueBasket,"danger",busy))),table(["كود الصنف","اسم الصنف","المخزن","الكمية","تكلفة الوحدة","القيمة التقديرية"],stockIssueBasketRows)));
+  const stockIssuePanel=panel("الصرف المخزني","اختر «صرف» بجوار أي حركة لإضافة الصنف إلى إذن صرف واحد. بعد تجميع كل الأصناف احفظ الإذن والقيد، ثم راجع القيد وعدّله أو رحّله للمراجعة.",h("div",{className:"space-y-3"},stockIssueBasketPanel,h("div",{className:"flex flex-wrap items-center justify-between gap-2"},h("p",{className:"text-xs text-slate-500"},"لا يتغير رصيد المخزن إلا بعد اعتماد قيد الصرف."),button("＋ أمر صرف مخزني جديد",openStockIssueForm,"primary",!canFinance("inventory","add")||busy)),table(["التاريخ","رقم الأمر","جهة الصرف","المشروع / المركز","البيان","القيمة","رقم القيد","الحالة","الإجراء"],stockIssueRows.length?stockIssueRows:stockIssueEmptyRows)));
   const stockIssueDetailLines=stockIssueDetail&&stockIssueDetail.stockIssueChange&&Array.isArray(stockIssueDetail.stockIssueChange.lines)?stockIssueDetail.stockIssueChange.lines:[];
   const stockIssueDetailRows=stockIssueDetailLines.map((line,index)=>{
    const sources=Array.isArray(line.supplierAllocations)?line.supplierAllocations:[];
@@ -5161,7 +5208,8 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
      metric("قيمة الصرف",fmt(stockIssueDetail.stockIssueTotal||stockIssueDetail.balance&&stockIssueDetail.balance.debit||0))
     ),
     h("div",{className:"flex flex-wrap gap-2"},
-     button("فتح قيد اليومية",()=>void openStatementJournal(stockIssueDetail.id),"primary"),
+     button(stockIssueDetail.status==="draft"?"تعديل قيد اليومية":"فتح قيد اليومية",()=>stockIssueDetail.status==="draft"?void editStockIssueJournal(stockIssueDetail.id):void openStatementJournal(stockIssueDetail.id),"primary"),
+     stockIssueDetail.status==="draft"?button("ترحيل للمراجعة",()=>void submitStockIssueDraft(stockIssueDetail.id),"primary",busy):null,
      stockIssueDetail.stockIssueChange&&stockIssueDetail.stockIssueChange.sourceSalesJournalId?button("فتح قيد المبيعات",()=>void openStatementJournal(stockIssueDetail.stockIssueChange.sourceSalesJournalId),"muted"):null,
      journalAttachmentUploadControl(stockIssueDetail),
      statementAttachmentAction(stockIssueDetail)
