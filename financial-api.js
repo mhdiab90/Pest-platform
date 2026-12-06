@@ -3998,6 +3998,13 @@ if(action==="submitStockIssue"){
     u["journals/"+id(doc.revisionOf)+"/revisionRejectedAt"]=now;
     u["journals/"+id(doc.revisionOf)+"/revisionRejectedBy"]=claims.sub;
    }
+   if(doc.type==="journal"&&doc.sourceType==="stockIssue"&&doc.stockIssueChange&&doc.stockIssueChange.sourceSalesJournalId){
+    const salesId=id(doc.stockIssueChange.sourceSalesJournalId),sales=await adminRead("documents/"+salesId);
+    if(sales&&String(sales.relatedCogsJournalId||"")===String(docId)){
+     u["documents/"+salesId+"/relatedCogsJournalId"]=null;u["journals/"+salesId+"/relatedCogsJournalId"]=null;
+     u["documents/"+salesId+"/cogsJournalPostedAt"]=null;u["journals/"+salesId+"/cogsJournalPostedAt"]=null;
+    }
+   }
    if(doc.type==="journal"&&doc.reversalOf&&decision==="reject"){
     const originalId=id(doc.reversalOf);
     if(String(await adminRead("journals/"+originalId+"/reversalJournalId")||"")===String(docId)){
@@ -4133,6 +4140,13 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     }
     if(doc.stockIssueChange){
       const change=doc.stockIssueChange,items=(await adminRead("items"))||{},balances=(await adminRead("inventory/balances"))||{};
+      if(change.sourceSalesJournalId){
+       const saleId=id(change.sourceSalesJournalId),sale=(await adminRead("documents/"+saleId))||(await adminRead("journals/"+saleId));
+       if(!sale||sale.type!=="journal"||sale.status!=="posted")throw new Error("يجب اعتماد قيد المبيعات المرتبط أولًا قبل اعتماد قيد تكلفة البضاعة المباعة.");
+       if(String(sale.relatedCogsJournalId||"")!==String(docId))throw new Error("رابط قيد تكلفة المبيعات لا يطابق القيد البيعي المرتبط.");
+       updates["documents/"+saleId+"/cogsJournalPostedAt"]=now;updates["documents/"+saleId+"/cogsJournalPostedBy"]=claims.sub;
+       updates["journals/"+saleId+"/cogsJournalPostedAt"]=now;updates["journals/"+saleId+"/cogsJournalPostedBy"]=claims.sub;
+      }
       if(change.scope==="project"){
        const project=adminReadRoot?await adminReadRoot("projects/"+id(change.projectCode||"")):null;
        if(!project)throw new Error("المشروع المرتبط بأمر الصرف لم يعد موجودًا.");
