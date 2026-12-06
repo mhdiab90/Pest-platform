@@ -234,3 +234,28 @@ test("stock issue is saved as an editable draft, then explicitly sent to review 
 
 
 
+
+test("internal stock issue on the COGS account debits 5100 and credits inventory 1300 only after approval",async()=>{
+ const h=harness();
+ const saved=await h.invoke({action:"submitStockIssue",saveAsDraft:true,scope:"internal",expenseAccountCode:"5100",date:"2026-12-06",description:"Issue from current warehouse balances",lines:[{itemCode:"ITEM-01",warehouseCode:"MAIN",quantity:3,unitCost:100}]});
+ assert.equal(saved.status,"draft");
+ const draft=h.read("documents/"+saved.id);
+ assert.equal(draft.lines.find(line=>line.accountCode==="5100").debit,300);
+ assert.equal(draft.lines.find(line=>line.accountCode==="5100").credit,0);
+ assert.equal(draft.lines.find(line=>line.accountCode==="1300").debit,0);
+ assert.equal(draft.lines.find(line=>line.accountCode==="1300").credit,300);
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-01").quantity,10,"creating the editable journal must not change stock");
+ const submitted=await h.invoke({action:"submitStockIssueDraft",id:saved.id});
+ assert.equal(submitted.status,"pending_review");
+ assert.equal(h.read("reviewQueue/"+saved.id).status,"pending_review");
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-01").quantity,10,"sending to review must not change stock");
+ const approved=await h.invoke({action:"review",id:saved.id,decision:"approve",reason:"Approve COGS stock issue"});
+ assert.equal(approved.status,"posted");
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-01").quantity,7);
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-01").value,700);
+ assert.equal(h.read("ledger/5100/2026-12/"+saved.id+"_1").debit,300);
+ assert.equal(h.read("ledger/1300/2026-12/"+saved.id+"_2").credit,300);
+ const movement=Object.values(h.read("inventory/movements")).find(row=>row.stockIssueId===saved.id);
+ assert.equal(movement.quantity,-3);
+ assert.equal(movement.value,-300);
+});

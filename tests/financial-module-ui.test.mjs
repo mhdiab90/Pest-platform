@@ -1680,7 +1680,7 @@ test("finance module cache version is synchronized between the loader and module
   const moduleVersion=source.match(/window\.PEST_FINANCE_MODULE_VERSION="([^"]+)"/);
   assert.ok(loader&&moduleVersion,"both finance module cache version declarations must exist");
   assert.equal(loader[1],moduleVersion[1],"the loader must request the exact module build being served");
-  assert.equal(loader[1],"20261206-balance-only-stock-issue-v1");
+  assert.equal(loader[1],"20261206-current-balance-cogs-issue-v1");
 });
 
 test("bulk stock issue button ignores the React click event and submits the selected issue form",()=>{
@@ -1761,3 +1761,21 @@ test("stock issue modal shows server-side permission and API errors instead of h
   assert.match(issueModal,/financial_inventory\.add/);
 });
 
+
+test("current warehouse balances create an editable COGS stock issue journal",()=>{
+  const inventoryStart=source.indexOf("const renderInventory=()=>{");
+  const inventoryEnd=source.indexOf("const masterPermissionModule=",inventoryStart);
+  const inventoryScreen=source.slice(inventoryStart,inventoryEnd);
+  assert.match(inventoryScreen,/button\("صرف \/ قيد يومية",\(\)=>openStockIssueForm\(\{itemCode,warehouseCode\},\{balanceAction:true,directJournal:true,scope:"internal",expenseAccountCode:"5100",openJournalAfterCreate:true/);
+  const openerStart=source.indexOf("const openStockIssueForm=");
+  const openerEnd=source.indexOf("const updateStockIssueLine=",openerStart);
+  const opener=source.slice(openerStart,openerEnd);
+  assert.match(opener,/const basket=settings\.balanceAction\?null:stockIssueBasket/);
+  assert.match(opener,/Object\.assign\(\{\},base,settings,\{lines\}\)/);
+  assert.match(source,/stockIssueModal\.directJournal\?h\("p"/);
+  assert.match(source,/مدين 5100 تكلفة البضاعة المباعة، ودائن 1300 المخزون/);
+  assert.match(source,/stockIssueModal\.directJournal\?"حفظ الإذن وفتح قيد اليومية"/);
+  assert.match(source,/filesToUpload=form\.balanceAction\?\[\]:stockIssueFiles\.slice\(\)/);
+  assert.match(source,/if\(!form\.balanceAction\)\{setStockIssueBasket\(null\);setStockIssueFiles\(\);\}/);
+  assert.match(source,/const clearInventoryBalance=async\(itemCode,warehouseCode\)=>\{[\s\S]*?mode:"setBalance"[,\s\S]*?quantity:"0",value:"0"/);
+});
