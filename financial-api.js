@@ -4459,7 +4459,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
    const invoiceProjectCode=String(invoiceProjectCenter&&(invoiceProjectCenter.projectCode||invoiceProjectCenter.code)||invoiceProjectCandidate||"");
    const invoiceProjectRecord=invoiceProjectCode&&adminReadRoot?await adminReadRoot("projects/"+id(invoiceProjectCode)):null;
    const resolvedInvoiceProjectCode=invoiceProjectRecord?invoiceProjectCode:"";
-   if(resolvedInvoiceProjectCode&&!inv.projectCode)inv.projectCode=resolvedInvoiceProjectCode;
+   if(resolvedInvoiceProjectCode)inv.projectCode=resolvedInvoiceProjectCode;
    const projectCenter=invoiceProjectCenter|| (resolvedInvoiceProjectCode?{code:resolvedInvoiceProjectCode,projectCode:resolvedInvoiceProjectCode}:null);
 
    const fingerprintMatch=await resolveInvoiceFingerprintDuplicate(inv.fingerprint,doc.id);
@@ -4486,7 +4486,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
      const override=invoiceJournalOverrideRow(inv,"invoiceLine:"+lineIndex),expectedType=purchase?"expense":"revenue",accountCode=txt(override&&override.accountCode||(purchase?(l.accountCode||"6100"):(l.incomeAccountCode||"4200")),32),account=chart[accountCode];
      if(!account||account.isGroup||account.active===false)throw new Error("حساب بند الفاتورة غير صالح: "+accountCode);
     }
-    const generated=purchase?{accountCode:l.kind==="stock"?"1300":txt(l.accountCode||"6100",32),debit:value,credit:0,description:l.description,costCenterId:l.costCenterId||(projectCenter&&projectCenter.code)||"",projectCode:resolvedInvoiceProjectCode||l.projectCode||l.costCenterId||"",itemCode:l.kind==="stock"?l.itemCode:"",quantity:num(l.quantity),warehouseCode:l.warehouseCode||"default"}:{accountCode:l.kind==="stock"?"4100":txt(l.incomeAccountCode||"4200",32),debit:0,credit:value,description:l.description,costCenterId:l.costCenterId||(projectCenter&&projectCenter.code)||"",projectCode:inv.projectCode||"",itemCode:l.kind==="stock"?l.itemCode:"",quantity:num(l.quantity),warehouseCode:l.warehouseCode||"default"};
+    const generated=purchase?{accountCode:l.kind==="stock"?"1300":txt(l.accountCode||"6100",32),debit:value,credit:0,description:l.description,costCenterId:l.costCenterId||(projectCenter&&projectCenter.code)||"",projectCode:resolvedInvoiceProjectCode||l.projectCode||l.costCenterId||"",itemCode:l.kind==="stock"?l.itemCode:"",quantity:num(l.quantity),warehouseCode:l.warehouseCode||"default"}:{accountCode:l.kind==="stock"?"4100":txt(l.incomeAccountCode||"4200",32),debit:0,credit:value,description:l.description,costCenterId:l.costCenterId||(projectCenter&&projectCenter.code)||"",projectCode:resolvedInvoiceProjectCode||l.projectCode||"",itemCode:l.kind==="stock"?l.itemCode:"",quantity:num(l.quantity),warehouseCode:l.warehouseCode||"default"};
     const overridden=applyInvoiceJournalOverride(inv,"invoiceLine:"+lineIndex,generated);if(overridden)lines.push(overridden);}
    if(purchase&&tot.vat){const row=applyInvoiceJournalOverride(inv,"primaryVat",{accountCode:"1410",debit:tot.vat,credit:0,description:"ضريبة مدخلات 14%",taxCode:inv.taxCode||"VAT-IN-14",taxType:inv.taxType||"vat_input"});if(row)lines.push(row);}
    if(!purchase&&tot.vat){const row=applyInvoiceJournalOverride(inv,"primaryVat",{accountCode:"2110",debit:0,credit:tot.vat,description:"ضريبة مخرجات 14%",taxCode:inv.taxCode||"VAT-OUT-14",taxType:inv.taxType||"vat_output"});if(row)lines.push(row);}
