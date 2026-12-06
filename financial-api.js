@@ -386,7 +386,8 @@ function replayInventoryMovements(allMovements,warehouseCode,itemCode,change){
   quantity=rnd(quantity+movementQuantity);value=rnd(value+movementValue);
   if(quantity< -0.005)throw new Error("التعديل سيؤدي إلى رصيد كمية سالب للصنف "+itemCode+" في المخزن "+warehouseCode+" عند تاريخ "+(movement.date||"غير محدد")+". راجع الحركات اللاحقة أولًا.");
   if(value< -0.01)throw new Error("التعديل سيؤدي إلى قيمة مخزون سالبة للصنف "+itemCode+" في المخزن "+warehouseCode+".");
-  if(quantity<=0.005&&Math.abs(value)>0.01)throw new Error("كمية الصنف "+itemCode+" ستصبح صفرًا مع بقاء قيمة مخزون غير موزعة. راجع تسوية القيمة.");
+  const isPermittedRoundingResidual=Boolean(change&&change.allowZeroQuantityRoundingResidual===true&&value>0.01&&value<=0.02+0.000001);
+  if(quantity<=0.005&&value>0.01&&!isPermittedRoundingResidual)throw new Error("كمية الصنف "+itemCode+" ستصبح صفرًا مع بقاء قيمة مخزون غير موزعة. راجع تسوية القيمة.");
  }
  return {entries,signature,balance:{quantity:rnd(Math.max(0,quantity)),value:rnd(Math.max(0,value)),averageCost:quantity>0.005?rnd(value/quantity):0}};
 }
@@ -2303,26 +2304,33 @@ export async function handleFinancialRequest(ctx){
    afterMovement={...beforeMovement,date:movementDate,kind,quantity:kind==="purchase"?quantity:-quantity,value:kind==="purchase"?value:-value,unitCost:rnd(value/quantity),updatedAt:now,updatedBy:claims.sub};
   }else if(mode==="setBalance"){
    const targetQuantity=num(body.quantity),targetValue=num(body.value),movementDate=date(body.date||new Date(now).toISOString().slice(0,10));
-   const currentReplay=replayInventoryMovements(allMovements,warehouseCode,itemCode,null);
+   const allowZeroQuantityRoundingResidual=targetQuantity<=0.005&&targetValue<=0.01;
+   const currentReplay=replayInventoryMovements(allMovements,warehouseCode,itemCode,{mode:"setBalance",allowZeroQuantityRoundingResidual});
    const quantityDelta=rnd(targetQuantity-currentReplay.balance.quantity),valueDelta=rnd(targetValue-currentReplay.balance.value);
    if(Math.abs(quantityDelta)>0.005||Math.abs(valueDelta)>0.01)afterMovement={id:movementId,date:movementDate,itemCode,warehouseCode,kind:"adjustment",quantity:quantityDelta,value:valueDelta,
     unitCost:Math.abs(quantityDelta)>0.005?rnd(Math.abs(valueDelta/quantityDelta)):0,description:txt(body.description||"تسوية رصيد مخزون",250),
     manualAdjustment:true,createdAt:now,createdBy:claims.sub,updatedAt:now,updatedBy:claims.sub};
   }
-  const replay=replayInventoryMovements(allMovements,warehouseCode,itemCode,{mode,movementId,afterMovement});
+  const allowZeroQuantityRoundingResidual=mode==="setBalance"&&num(body.quantity)<=0.005&&num(body.value)<=0.01;
+  const replay=replayInventoryMovements(allMovements,warehouseCode,itemCode,{mode,movementId,afterMovement,allowZeroQuantityRoundingResidual});
   const currentTotal=inventorySubledgerTotal(balances);
   const proposedTotal=rnd(currentTotal.value-Number(oldStoredBalance.value||0)+Number(replay.balance.value||0));
   const ledgerValue=inventoryLedgerControlValue(allJournals),deltaValue=rnd(proposedTotal-ledgerValue),journalDate=new Date(now).toISOString().slice(0,10);
   const changeRecord={mode,movementId,itemCode,warehouseCode,beforeMovement:beforeMovement?{...beforeMovement}:null,afterMovement:afterMovement?{...afterMovement}:null,
    movementSignature:signature,balanceSnapshot:{quantity:Number(oldStoredBalance.quantity||0),value:Number(oldStoredBalance.value||0),averageCost:Number(oldStoredBalance.averageCost||0)},
-   totalStockValueSnapshot:currentTotal.value,inventoryLedgerValueSnapshot:ledgerValue,resultBalance:replay.balance,createdAt:now,createdBy:claims.sub};
+   totalStockValueSnapshot:currentTotal.value,inventoryLedgerValueSnapshot:ledgerValue,resultBalance:replay.balance,
+   allowZeroQuantityRoundingResidual,createdAt:now,createdBy:claims.sub};
   if(Math.abs(deltaValue)>0.01){
    const journalId=uid("JRN"),description=mode==="deleteMovement"?"حذف حركة مخزون":mode==="setBalance"?"تسوية رصيد مخزون":"تعديل حركة مخزون";
+   const roundingAdjustment=allowZeroQuantityRoundingResidual&&Math.abs(deltaValue)<=0.02+0.000001;
+   const increaseOffsetAccount=roundingAdjustment?"4302":"3100",decreaseOffsetAccount=roundingAdjustment?"7902":"3100";
+   const chart=(await adminRead("chartOfAccounts"))||{};
+   if(roundingAdjustment&&(!chart[increaseOffsetAccount]||chart[increaseOffsetAccount].active===false||!chart[decreaseOffsetAccount]||chart[decreaseOffsetAccount].active===false))throw new Error("لا يمكن تسوية فرق التقريب 0.02 قبل تفعيل حسابي فروق التقريب 7902 و4302.");
    const lines=deltaValue>0?[
     {accountCode:"1300",description:"تسوية قيمة المخزون — "+itemCode,debit:deltaValue,credit:0,itemCode,warehouseCode},
-    {accountCode:"3100",description:"مقابل تسوية قيمة المخزون",debit:0,credit:deltaValue}
+    {accountCode:increaseOffsetAccount,description:roundingAdjustment?"فروق تقريب دائنة لتسوية قيمة المخزون":"مقابل تسوية قيمة المخزون",debit:0,credit:deltaValue}
    ]:[
-    {accountCode:"3100",description:"مقابل تسوية قيمة المخزون",debit:Math.abs(deltaValue),credit:0},
+    {accountCode:decreaseOffsetAccount,description:roundingAdjustment?"فروق تقريب مدينة لتسوية قيمة المخزون":"مقابل تسوية قيمة المخزون",debit:Math.abs(deltaValue),credit:0},
     {accountCode:"1300",description:"تسوية قيمة المخزون — "+itemCode,debit:0,credit:Math.abs(deltaValue),itemCode,warehouseCode}
    ];
    const journal={id:journalId,number:journalNumberFor(journalDate,journalId),type:"journal",sourceType:"manual",date:journalDate,
@@ -4348,7 +4356,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
      if(Math.abs(totalStock.value-Number(change.totalStockValueSnapshot||0))>0.01)throw new Error("إجمالي قيمة المخزون تغير بعد إرسال الطلب. أعد مطابقة الأرصدة قبل الاعتماد.");
      const currentLedger=inventoryLedgerControlValue(allJournals||{});
      if(Math.abs(currentLedger-Number(change.inventoryLedgerValueSnapshot||0))>0.01)throw new Error("حساب المخزون 1300 تغير بعد إرسال الطلب. أعد طلب التسوية حتى لا ينشأ فرق محاسبي.");
-     const replay=replayInventoryMovements(allMovements||{},warehouseCode,itemCode,{mode:change.mode,movementId,afterMovement:change.afterMovement});
+     const replay=replayInventoryMovements(allMovements||{},warehouseCode,itemCode,{mode:change.mode,movementId,afterMovement:change.afterMovement,allowZeroQuantityRoundingResidual:change.allowZeroQuantityRoundingResidual===true});
      const proposedTotal=rnd(totalStock.value-Number(stored.value||0)+Number(replay.balance.value||0)),expectedDelta=rnd(proposedTotal-currentLedger);
      const lineDebit=(doc.lines||[]).filter(line=>String(line.accountCode)==="1300").reduce((sum,line)=>sum+Number(line.debit||0),0);
      const lineCredit=(doc.lines||[]).filter(line=>String(line.accountCode)==="1300").reduce((sum,line)=>sum+Number(line.credit||0),0);

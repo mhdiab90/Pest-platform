@@ -96,3 +96,39 @@ test("inventory replay refuses a deletion that would make historical issue quant
  h.database.inventory.movements.SALE=sale;
  await assert.rejects(()=>h.invoke({action:"changeInventoryMovement",mode:"deleteMovement",movementId:"PUR",itemCode:"ITEM-1",warehouseCode:"MAIN"}),/رصيد كمية سالب/);
 });
+
+test("zeroing a stock item can clear an exact two-piastre rounding residual through a reviewable rounding journal",async()=>{
+ const purchase={id:"PUR-ROUND",date:"2025-12-01",itemCode:"ITEM-1",warehouseCode:"MAIN",kind:"purchase",quantity:1,value:1,unitCost:1,createdAt:1};
+ const issue={id:"ISSUE-ROUND",date:"2025-12-02",itemCode:"ITEM-1",warehouseCode:"MAIN",kind:"sale",quantity:-1,value:-0.98,unitCost:0.98,createdAt:2};
+ const h=makeHarness({movement:purchase,stock:{quantity:0,value:0.02,averageCost:0},journals:{"OPEN-GL":{id:"OPEN-GL",status:"posted",type:"journal",date:"2025-12-02",lines:[{accountCode:"1300",debit:0.02,credit:0},{accountCode:"3100",debit:0,credit:0.02}]}}});
+ h.database.inventory.movements[issue.id]=issue;
+ const result=await h.invoke({action:"changeInventoryMovement",mode:"setBalance",itemCode:"ITEM-1",warehouseCode:"MAIN",date:"2025-12-03",quantity:0,value:0,description:"إقفال فرق تقريب مخزون 0.02"});
+ assert.equal(result.pendingReview,true);
+ assert.equal(result.deltaValue,-0.02);
+ assert.equal(result.resultBalance.quantity,0);
+ assert.equal(result.resultBalance.value,0);
+ const pending=h.read("documents/"+result.id);
+ assert.equal(pending.status,"pending_review");
+ assert.equal(pending.lines.find(line=>line.accountCode==="7902").debit,0.02);
+ assert.equal(pending.lines.find(line=>line.accountCode==="1300").credit,0.02);
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-1").value,0.02,"the stock value is unchanged until the journal is approved");
+ const approved=await h.invoke({action:"review",id:result.id,decision:"approve",reason:"Approve rounding difference"});
+ assert.equal(approved.status,"posted");
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-1").quantity,0);
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-1").value,0);
+ assert.equal(h.read("journals/"+result.id).status,"posted");
+ assert.equal(h.read("ledger/7902/2025-12/"+result.id+"_1").debit,0.02);
+ assert.equal(h.read("ledger/1300/2025-12/"+result.id+"_2").credit,0.02);
+ const adjustment=Object.values(h.read("inventory/movements")).find(row=>row.id===pending.inventoryMovementChange.movementId);
+ assert.equal(adjustment.quantity,0);
+ assert.equal(adjustment.value,-0.02);
+});
+
+test("zeroing a stock item does not bypass the undistributed-value guard for a residual above two piastres",async()=>{
+ const purchase={id:"PUR-ROUND-LARGE",date:"2025-12-01",itemCode:"ITEM-1",warehouseCode:"MAIN",kind:"purchase",quantity:1,value:1,unitCost:1,createdAt:1};
+ const issue={id:"ISSUE-ROUND-LARGE",date:"2025-12-02",itemCode:"ITEM-1",warehouseCode:"MAIN",kind:"sale",quantity:-1,value:-0.97,unitCost:0.97,createdAt:2};
+ const h=makeHarness({movement:purchase,stock:{quantity:0,value:0.03,averageCost:0}});
+ h.database.inventory.movements[issue.id]=issue;
+ await assert.rejects(()=>h.invoke({action:"changeInventoryMovement",mode:"setBalance",itemCode:"ITEM-1",warehouseCode:"MAIN",date:"2025-12-03",quantity:0,value:0}),/كمية الصنف ITEM-1 ستصبح صفرًا مع بقاء قيمة مخزون غير موزعة/);
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-1").value,0.03);
+});
