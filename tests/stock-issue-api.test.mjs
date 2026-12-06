@@ -129,9 +129,9 @@ test("stock issue approval identifies an oversized account code before the gener
 
 test("stock issue approval keeps chart account metadata length separate from journal field validation",async()=>{
  const h=harness();
+ const submitted=await h.invoke({action:"submitStockIssue",scope:"internal",expenseAccountCode:"6100",date:"2026-12-06",description:"Chart metadata validation",lines:[{itemCode:"ITEM-01",warehouseCode:"MAIN",quantity:2,unitCost:100}]});
  const account=h.read("chartOfAccounts/6100");
  h.write("chartOfAccounts/6100",{...account,code:"6100-ACCOUNT-CODE-METADATA-IS-OVER-32-CHARS",name:"مصروفات تشغيلية",subledgerType:"vendor"});
- const submitted=await h.invoke({action:"submitStockIssue",scope:"internal",expenseAccountCode:"6100",date:"2026-12-06",description:"Chart metadata validation",lines:[{itemCode:"ITEM-01",warehouseCode:"MAIN",quantity:2,unitCost:100}]});
  await assert.rejects(()=>h.invoke({action:"review",id:submitted.id,decision:"approve"}),/يجب اختيار الطرف التحليلي/);
  assert.equal(h.read("documents/"+submitted.id).status,"pending_review");
  assert.equal(h.read("inventory/balances/MAIN/ITEM-01").quantity,10);
