@@ -3512,3 +3512,89 @@ test("supplier and customer refunds cannot exceed their available advance balanc
   const excessiveCustomerRefund=await invoke("POST","",{action:"submitCash",movementType:"customer_refund",date:"2026-11-20",amount:25,currency:"EGP",partyId:customer,cashAccountCode:"1110",description:"Excess customer refund"});
   await assert.rejects(invoke("POST","",{action:"review",id:excessiveCustomerRefund.id,decision:"approve",reason:"must not exceed customer advance"}),/أكبر من رصيد الدفعات المقدمة/);
 });
+
+
+test("project stock issues create a review journal, trace linked supplier purchases and change stock only after approval", async () => {
+  await invoke("GET","?resource=bootstrap");
+  const projectCode="PRJ-STOCK-ISSUE-20261206";
+  const costCenterCode="CC-STOCK-ISSUE-20261206";
+  const supplierId="VENDOR-STOCK-ISSUE-20261206";
+  const itemCode="ITEM-STOCK-ISSUE-20261206";
+  const warehouseCode="WH-STOCK-ISSUE-20261206";
+  write("projects/"+projectCode,{code:projectCode,name:"Project stock issue test",vendorCodes:[supplierId],clientCodes:[]});
+  write("costCenters/"+costCenterCode,{code:costCenterCode,name:"Project stock issue cost center",projectCode,isProjectCenter:true,active:true});
+  write("items/"+itemCode,{code:itemCode,name:"Project material",active:true,unit:"piece"});
+  write("warehouses/"+warehouseCode,{code:warehouseCode,name:"Project warehouse",active:true});
+  write("inventory/balances/"+warehouseCode+"/"+itemCode,{quantity:10,value:1000,averageCost:100});
+  write("documents/PUR-STOCK-ISSUE-SOURCE",{id:"PUR-STOCK-ISSUE-SOURCE",type:"invoice",invoiceType:"purchase",status:"posted",number:"PUR-STOCK-ISSUE-SOURCE",date:"2026-12-01",partyId:supplierId,partyName:"Project linked supplier",journalId:"JRN-STOCK-ISSUE-SOURCE",lines:[{kind:"stock",itemCode,quantity:10,unitPrice:100,warehouseCode}]});
+  write("journals/JRN-STOCK-ISSUE-SOURCE",{id:"JRN-STOCK-ISSUE-SOURCE",type:"journal",status:"posted",number:"JRN-STOCK-ISSUE-SOURCE",date:"2026-12-01",lines:[]});
+
+  const request=await invoke("POST","",{action:"submitStockIssue",scope:"project",projectCode,date:"2026-12-06",description:"Issue project material",lines:[{itemCode,warehouseCode,quantity:2,unitCost:100,description:"Project material"}]});
+  assert.equal(request.status,"pending_review");
+  const issue=read("documents/"+request.id);
+  assert.equal(issue.type,"journal");
+  assert.equal(issue.sourceType,"stockIssue");
+  assert.equal(issue.stockIssueChange.scope,"project");
+  assert.equal(issue.stockIssueChange.projectCode,projectCode);
+  assert.equal(issue.stockIssueChange.lines[0].supplierAllocations[0].supplierId,supplierId);
+  assert.equal(issue.stockIssueChange.lines[0].supplierAllocations[0].sourcePurchaseInvoiceId,"PUR-STOCK-ISSUE-SOURCE");
+  assert.equal(issue.lines.some(line=>line.accountCode==="5100"&&line.debit===200),true);
+  assert.equal(issue.lines.some(line=>line.accountCode==="1300"&&line.credit===200),true);
+  assert.equal(read("inventory/balances/"+warehouseCode+"/"+itemCode).quantity,10,"stock must remain unchanged while the issue is waiting for review");
+  assert.equal(read("inventory/balances/"+warehouseCode+"/"+itemCode).value,1000);
+
+  const approved=await invoke("POST","",{action:"review",id:request.id,decision:"approve",reason:"Approve project issue"});
+  assert.equal(approved.status,"posted");
+  assert.equal(read("journals/"+request.id).status,"posted");
+  assert.equal(read("inventory/balances/"+warehouseCode+"/"+itemCode).quantity,8);
+  assert.equal(read("inventory/balances/"+warehouseCode+"/"+itemCode).value,800);
+  const movement=Object.values(read("inventory/movements")||{}).find(row=>row&&row.stockIssueId===request.id);
+  assert.ok(movement,"the stock issue must create a movement linked to its journal document");
+  assert.equal(movement.journalId,request.id);
+  assert.equal(movement.sourcePurchaseInvoices[0],"PUR-STOCK-ISSUE-SOURCE");
+  assert.ok(read("ledger/5100/2026-12/"+request.id+"_1"),"the issue expense must be posted to the GL ledger");
+  assert.ok(read("costLedger/"+projectCode+"/2026-12/"+request.id+"_1"),"the issue must be included in the project cost ledger");
+});
+
+test("manual sales journals cannot be approved before a linked stock issue and COGS journal are created", async () => {
+  await invoke("GET","?resource=bootstrap");
+  const projectCode="PRJ-MANUAL-SALE-COGS-20261206";
+  const costCenterCode="CC-MANUAL-SALE-COGS-20261206";
+  const supplierId="VENDOR-MANUAL-SALE-COGS-20261206";
+  const customerId="CUSTOMER-MANUAL-SALE-COGS-20261206";
+  const itemCode="ITEM-MANUAL-SALE-COGS-20261206";
+  const warehouseCode="WH-MANUAL-SALE-COGS-20261206";
+  write("projects/"+projectCode,{code:projectCode,name:"Manual sales project",vendorCodes:[supplierId],clientCodes:[customerId]});
+  write("costCenters/"+costCenterCode,{code:costCenterCode,name:"Manual sales project center",projectCode,isProjectCenter:true,active:true});
+  write("parties/"+customerId,{code:customerId,name:"Manual sale customer",partyType:"customer",active:true});
+  write("items/"+itemCode,{code:itemCode,name:"Manual sale material",active:true,unit:"piece"});
+  write("warehouses/"+warehouseCode,{code:warehouseCode,name:"Manual sale warehouse",active:true});
+  write("inventory/balances/"+warehouseCode+"/"+itemCode,{quantity:5,value:500,averageCost:100});
+  write("documents/PUR-MANUAL-SALE-SOURCE",{id:"PUR-MANUAL-SALE-SOURCE",type:"invoice",invoiceType:"purchase",status:"posted",number:"PUR-MANUAL-SALE-SOURCE",date:"2026-12-01",partyId:supplierId,partyName:"Manual sale supplier",journalId:"JRN-MANUAL-SALE-SOURCE",lines:[{kind:"stock",itemCode,quantity:5,unitPrice:100,warehouseCode}]});
+
+  const sale=await invoke("POST","",{action:"submitJournal",date:"2026-12-06",description:"Manual project sale",reference:"MANUAL-SALE-COGS",lines:[
+    {accountCode:"1210",debit:228,credit:0,partyType:"customer",partyId:customerId,partyName:"Manual sale customer",costCenterId:costCenterCode},
+    {accountCode:"4100",debit:0,credit:200,costCenterId:costCenterCode,description:"Manual sale revenue"},
+    {accountCode:"2110",debit:0,credit:28,description:"Output VAT"}
+  ]});
+  assert.equal(sale.status,"pending_review");
+  const saleJournal=read("documents/"+sale.id);
+  assert.equal(saleJournal.lines.find(line=>line.accountCode==="4100").projectCode,projectCode,"the project must be inferred from the selected cost center");
+  await assert.rejects(
+    invoke("POST","",{action:"review",id:sale.id,decision:"approve",reason:"Should require COGS"}),
+    /لا يمكن اعتماد قيد المبيعات اليدوي قبل إنشاء قيد تكلفة/
+  );
+
+  const cogs=await invoke("POST","",{action:"submitStockIssue",scope:"project",projectCode,sourceSalesJournalId:sale.id,date:"2026-12-06",description:"COGS for manual sales journal",lines:[{itemCode,warehouseCode,quantity:2,unitCost:100,description:"Sold material"}]});
+  assert.equal(cogs.status,"pending_review");
+  assert.equal(read("documents/"+sale.id+"/relatedCogsJournalId"),cogs.id);
+  assert.equal(read("inventory/balances/"+warehouseCode+"/"+itemCode).quantity,5);
+  const postedSale=await invoke("POST","",{action:"review",id:sale.id,decision:"approve",reason:"Approve sale after linking COGS"});
+  assert.equal(postedSale.status,"posted");
+  const postedCogs=await invoke("POST","",{action:"review",id:cogs.id,decision:"approve",reason:"Approve COGS"});
+  assert.equal(postedCogs.status,"posted");
+  assert.equal(read("documents/"+sale.id+"/cogsJournalPostedAt")>0,true);
+  assert.equal(read("inventory/balances/"+warehouseCode+"/"+itemCode).quantity,3);
+  assert.ok(read("ledger/5100/2026-12/"+cogs.id+"_1"));
+  assert.ok(read("costLedger/"+projectCode+"/2026-12/"+cogs.id+"_1"));
+});
