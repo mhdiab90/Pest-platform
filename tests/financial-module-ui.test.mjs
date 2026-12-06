@@ -1626,6 +1626,18 @@ test("manual sales journals are dependent on linked stock issue COGS and can dri
 
 test("inventory work is unified into one warehouse screen with stock issue, grouped balances and movement history", () => {
   assert.match(source, /const renderInventory=\(\)=>\{/);
+  assert.match(source, /const getInventoryIssueRows=\(\)=>\{/);
+  const issueRowsStart=source.indexOf("const getInventoryIssueRows=()=>{");
+  const issueRowsEnd=source.indexOf("const openStockIssueBulkForm=",issueRowsStart);
+  const issueRowsHelper=source.slice(issueRowsStart,issueRowsEnd);
+  assert.match(issueRowsHelper, /Object\.entries\(balanceTree\)/);
+  assert.match(issueRowsHelper, /activeMovementKeys\.has\(key\)/);
+  assert.match(issueRowsHelper, /balanceOnly:true/);
+  assert.match(source, /getInventoryIssueRows\(\)\.filter\(row=>selected\.has\(String\(row\.id\)\)/);
+  assert.match(source, /رصيد قائم بدون سجل حركة/);
+  assert.match(source, /رصيد بدون حركة مسجلة/);
+  assert.match(source, /!item\.balanceOnly\?button\("تعديل"/);
+  assert.match(source, /!item\.balanceOnly\?button\("حذف"/);
   assert.match(source, /const stockIssuePanel=panel\("الصرف المخزني"/);
   assert.match(source, /＋ أمر صرف مخزني جديد/);
   assert.match(source, /const stockIssueRows=stockIssueRecords\.map/);
@@ -1668,7 +1680,7 @@ test("finance module cache version is synchronized between the loader and module
   const moduleVersion=source.match(/window\.PEST_FINANCE_MODULE_VERSION="([^"]+)"/);
   assert.ok(loader&&moduleVersion,"both finance module cache version declarations must exist");
   assert.equal(loader[1],moduleVersion[1],"the loader must request the exact module build being served");
-  assert.equal(loader[1],"20261206-stock-issue-error-highlight-v2");
+  assert.equal(loader[1],"20261206-balance-only-stock-issue-v1");
 });
 
 test("bulk stock issue button ignores the React click event and submits the selected issue form",()=>{

@@ -5133,8 +5133,18 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
   }
   return "";
  };
+ const getInventoryIssueRows=()=>{
+  const rows=inventoryMovements.filter(row=>row&&typeof row==="object"),activeMovementKeys=new Set(rows.filter(row=>!row.cancelledByJournalDeletion&&!row.cancelledByJournalUnpost&&!row.reversedByJournalId).map(row=>String(row.warehouseCode||"default")+"|"+String(row.itemCode||"")));
+  const balanceTree=master.inventory&&master.inventory.balances||{},balanceOnlyRows=[];
+  Object.entries(balanceTree).forEach(([warehouseCode,warehouseRows])=>Object.entries(warehouseRows||{}).forEach(([itemCode,stock])=>{
+   const key=String(warehouseCode||"default")+"|"+String(itemCode||""),quantity=Number(stock&&stock.quantity||0);
+   if(!itemCode||!Number.isFinite(quantity)||quantity<=0.005||activeMovementKeys.has(key))return;
+   balanceOnlyRows.push({id:"BALANCE_ONLY:"+encodeURIComponent(warehouseCode)+":"+encodeURIComponent(itemCode),itemCode:String(itemCode),warehouseCode:String(warehouseCode||"default"),date:"",kind:"balance_only",quantity,unitCost:Number(stock.averageCost||0),value:Number(stock.value||0),balanceOnly:true});
+  }));
+  return balanceOnlyRows.concat(rows);
+ };
  const openStockIssueBulkForm=()=>{
-  const selected=new Set(selectedInventoryMovementIds.map(String)),picked=inventoryMovements.filter(row=>selected.has(String(row.id))&&!row.cancelledByJournalDeletion&&!row.cancelledByJournalUnpost&&!row.reversedByJournalId),unique=new Map();
+  const selected=new Set(selectedInventoryMovementIds.map(String)),picked=getInventoryIssueRows().filter(row=>selected.has(String(row.id))&&!row.cancelledByJournalDeletion&&!row.cancelledByJournalUnpost&&!row.reversedByJournalId),unique=new Map();
   picked.forEach(row=>{
    const itemCode=String(row.itemCode||""),warehouseCode=String(row.warehouseCode||"default"),key=warehouseCode+"|"+itemCode;
    if(!itemCode||unique.has(key))return;
@@ -5153,7 +5163,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
   setSelectedInventoryMovementIds(old=>checked?(old.includes(key)?old:old.concat(key)):old.filter(value=>value!==key));
  };
  const selectAllInventoryMovements=()=>{
-  const eligible=inventoryMovements.filter(row=>{
+  const eligible=getInventoryIssueRows().filter(row=>{
    if(!row||row.cancelledByJournalDeletion||row.cancelledByJournalUnpost||row.reversedByJournalId)return false;
    const warehouseCode=String(row.warehouseCode||"default"),itemCode=String(row.itemCode||""),stock=master.inventory&&master.inventory.balances&&master.inventory.balances[warehouseCode]&&master.inventory.balances[warehouseCode][itemCode]||{};
    return Boolean(itemCode&&Number(stock.quantity||0)>0.005);
@@ -5269,15 +5279,16 @@ const submitStockIssueDraft=async(issueId)=>{
   const outboundQty=outbound.reduce((sum,item)=>sum+Math.abs(n(item.quantity)),0);
   const netValue=activeMovements.reduce((sum,item)=>sum+n(item.value),0);
   const itemNames=new Map(items.map(item=>[String(item.code),item.name]));
-  const movementRows=inventoryMovements.map(item=>{
+  const issueInventoryRows=getInventoryIssueRows();
+  const movementRows=issueInventoryRows.map(item=>{
    const inactive=Boolean(item.cancelledByJournalDeletion||item.cancelledByJournalUnpost||item.reversedByJournalId);
-   const stateLabel=item.cancelledByJournalDeletion?"ملغي بحذف القيد":item.cancelledByJournalUnpost?"مفكوك الترحيل":item.reversedByJournalId?"معكوس":item.journalId?"مرتبط بقيد":"حركة غير مرتبطة بقيد";
+   const stateLabel=item.balanceOnly?"رصيد قائم بدون سجل حركة":item.cancelledByJournalDeletion?"ملغي بحذف القيد":item.cancelledByJournalUnpost?"مفكوك الترحيل":item.reversedByJournalId?"معكوس":item.journalId?"مرتبط بقيد":"حركة غير مرتبطة بقيد";
    const movementStock=master.inventory&&master.inventory.balances&&master.inventory.balances[item.warehouseCode||"default"]&&master.inventory.balances[item.warehouseCode||"default"][item.itemCode]||{},movementAvailable=Number(movementStock.quantity||0),movementSelectable=!inactive&&movementAvailable>0.005;
    const movementItemName=itemNames.get(String(item.itemCode))||"صنف غير موجود بالدليل";
-   return h("tr",{key:item.id,className:"border-t hover:bg-slate-50 align-middle"},
+   return h("tr",{key:item.id,className:"border-t hover:bg-slate-50 align-middle "+(item.balanceOnly?"bg-amber-50":"")},
     h("td",{className:"px-2 py-1 text-center whitespace-nowrap"},h("input",{type:"checkbox",checked:selectedInventoryMovementIds.includes(String(item.id)),disabled:!canFinance("inventory","add")||!movementSelectable,onChange:event=>toggleInventoryMovementSelection(item.id,event.target.checked),"aria-label":"تحديد الصنف "+String(item.itemCode||"")})),
-    h("td",{className:"px-2 py-1 text-xs whitespace-nowrap"},item.date||"—"),
-    h("td",{className:"px-2 py-1 text-xs whitespace-nowrap"},item.kind==="purchase"?"إضافة / وارد":item.kind==="sale"?"صرف / صادر":item.kind==="adjustment"?"تسوية يدوية":item.kind||"حركة"),
+    h("td",{className:"px-2 py-1 text-xs whitespace-nowrap"},item.balanceOnly?"—":item.date||"—"),
+    h("td",{className:"px-2 py-1 text-xs whitespace-nowrap"},item.balanceOnly?"رصيد بدون حركة مسجلة":item.kind==="purchase"?"إضافة / وارد":item.kind==="sale"?"صرف / صادر":item.kind==="adjustment"?"تسوية يدوية":item.kind||"حركة"),
     h("td",{className:"px-2 py-1 text-xs whitespace-nowrap"},item.itemCode||"—"),
     h("td",{className:"px-2 py-1 text-xs"},h("span",{className:"block max-w-[150px] truncate",title:movementItemName},movementItemName)),
     h("td",{className:"px-2 py-1 text-xs whitespace-nowrap"},h("span",{className:"block max-w-[90px] truncate",title:String(item.warehouseCode||"—")},item.warehouseCode||"—")),
@@ -5290,8 +5301,8 @@ const submitStockIssueDraft=async(issueId)=>{
     h("td",{className:"px-2 py-1 text-xs"},h("span",{className:"block max-w-[100px] truncate "+(inactive?"text-slate-400":"text-slate-600"),title:stateLabel},stateLabel)),
     h("td",{className:"px-2 py-1 whitespace-nowrap"},h("div",{className:"flex flex-nowrap items-center gap-1 whitespace-nowrap"},
      canFinance("inventory","add")?button("صرف",()=>openStockIssueForm(item),"primary",busy||inactive||Number(master.inventory&&master.inventory.balances&&master.inventory.balances[item.warehouseCode||"default"]&&master.inventory.balances[item.warehouseCode||"default"][item.itemCode]&&master.inventory.balances[item.warehouseCode||"default"][item.itemCode].quantity||0)<=0,true):null,
-     canFinance("inventory","edit")?button("تعديل",()=>openInventoryMovementEditor(item),"muted",busy||inactive,true):null,
-     canFinance("inventory","delete")?button("حذف",()=>void deleteInventoryMovement(item),"danger",busy||(inactive&&!item.cancelledByJournalDeletion),true):null
+     canFinance("inventory","edit")&&!item.balanceOnly?button("تعديل",()=>openInventoryMovementEditor(item),"muted",busy||inactive,true):null,
+     canFinance("inventory","delete")&&!item.balanceOnly?button("حذف",()=>void deleteInventoryMovement(item),"danger",busy||(inactive&&!item.cancelledByJournalDeletion),true):null
     ))
    );
   });
@@ -5456,9 +5467,9 @@ const submitStockIssueDraft=async(issueId)=>{
    h("div",{className:"flex flex-wrap gap-2"},button("تحديث بيانات المخزن",loadInventoryMovements,"muted",busy)),
    stockIssuePanel,
    panel("إجمالي المخزون حسب المجموعة والمخزن","ملخص كميات وقيم الأرصدة الفعلية لكل مجموعة ومخزن.",table(["المجموعة","المخزن","إجمالي الكمية","متوسط التكلفة","القيمة"],groupRows)),
-   panel("سجل حركة المخزن","يمكن تحديد الحركات التي تخص الأصناف المطلوب صرفها، ثم اختيار صرف المحدد لإظهار كامل الرصيد المتاح لكل صنف في إذن صرف واحد. لا يسمح النظام بصرف كمية تتجاوز الرصيد المتاح.",h("div",{className:"space-y-2"},
+   panel("سجل حركة المخزن","يعرض الحركات المسجلة، ويُظهر كذلك أي صنف له رصيد موجب دون حركة نشطة كسطر رصيد مستقل حتى يمكن صرفه. اختر صرف بجوار الصنف أو حدّد عدة أصناف؛ الكمية الافتراضية هي الرصيد المتاح ولا يسمح النظام بتجاوزها.",h("div",{className:"space-y-2"},
     h("div",{className:"flex flex-wrap items-center justify-between gap-2"},
-     h("div",{className:"flex items-center gap-2 text-xs text-slate-600"},h("span",{className:"font-bold"},"التاريخ"),h("span",null,"المحدد: "+selectedInventoryMovementIds.length+" حركة")),
+     h("div",{className:"flex items-center gap-2 text-xs text-slate-600"},h("span",{className:"font-bold"},"التحديد"),h("span",null,"المحدد: "+selectedInventoryMovementIds.length+" بند")),
      h("div",{className:"flex flex-wrap gap-2"},
       button("تحديد الكل",selectAllInventoryMovements,"muted",busy||!canFinance("inventory","add")),
       button("إلغاء التحديد",()=>setSelectedInventoryMovementIds([]),"muted",busy||!selectedInventoryMovementIds.length),
@@ -7916,5 +7927,5 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   h('p',{className:'text-xs text-slate-400'},'الأرصدة القديمة في متابعة المشروعات والعهد لا تُنقل تلقائيًا إلى الحسابات. يلزم إعداد واعتماد الأرصدة الافتتاحية.'))
 }
 window.PEST_FINANCE_MODULE=FinanceModule;
- window.PEST_FINANCE_MODULE_VERSION="20261206-stock-issue-error-highlight-v2";
+ window.PEST_FINANCE_MODULE_VERSION="20261206-balance-only-stock-issue-v1";
 })();
