@@ -3941,6 +3941,20 @@ if(action==="submitStockIssue"){
      return result;
     }));
     if(seen.size!==salesStockLines.length)throw new Error("حدد تكلفة ومصدر كل بند مخزني في فاتورة المبيعات قبل الاعتماد.");
+    const sourceAllocationGroups=new Map();
+    next.cogsLines.filter(row=>row.sourcePurchaseInvoiceId).forEach(row=>{
+     const key=String(row.sourcePurchaseInvoiceId)+"|"+String(row.itemCode),group=sourceAllocationGroups.get(key)||{purchaseId:String(row.sourcePurchaseInvoiceId),itemCode:String(row.itemCode),quantity:0};
+     group.quantity+=Number(row.quantity||0);sourceAllocationGroups.set(key,group);
+    });
+    if(sourceAllocationGroups.size){
+     const allMovements=(await adminRead("inventory/movements"))||{};
+     for(const group of sourceAllocationGroups.values()){
+      const purchase=await adminRead("documents/"+id(group.purchaseId));
+      const purchaseQuantity=(purchase&&purchase.lines||[]).filter(line=>line&&line.kind==="stock"&&String(line.itemCode||"")===group.itemCode).reduce((sum,line)=>sum+Number(line.quantity||0),0);
+      const alreadyAllocated=Object.values(allMovements).reduce((sum,movement)=>sum+(Array.isArray(movement&&movement.supplierAllocations)?movement.supplierAllocations.filter(row=>String(row.sourcePurchaseInvoiceId||"")===group.purchaseId&&String(row.itemCode||group.itemCode)===group.itemCode).reduce((part,row)=>part+Number(row.quantity||0),0):0),0);
+      if(group.quantity+alreadyAllocated>purchaseQuantity+0.0005)throw new Error("إجمالي الكمية المخصصة من فاتورة الشراء "+String(purchase&&purchase.number||group.purchaseId)+" للصنف "+group.itemCode+" يتجاوز الكمية المشتراة بعد خصم ما سبق صرفه.");
+     }
+    }
    }
    if(Object.prototype.hasOwnProperty.call(body,"manualJournalLines")){
     if(!Array.isArray(body.manualJournalLines)||body.manualJournalLines.length>50)throw new Error("عدد الأسطر الإضافية في القيد غير صحيح.");
