@@ -33,6 +33,19 @@ function harness(){
  return {database,root,read:path=>readFrom(database,path),readRoot:path=>readFrom(root,path),write:(path,value)=>writeTo(database,path,value),invoke};
 }
 
+test("saved stock issue drafts return the full journal for immediate editor opening",async()=>{
+ const h=harness();
+ const saved=await h.invoke({action:"submitStockIssue",scope:"internal",saveAsDraft:true,date:"2026-12-06",description:"Draft for immediate edit",lines:[{itemCode:"ITEM-01",warehouseCode:"MAIN",quantity:2,unitCost:100}]});
+ assert.equal(saved.status,"draft");
+ assert.equal(saved.item.id,saved.id);
+ assert.equal(saved.item.type,"journal");
+ assert.equal(saved.item.sourceType,"stockIssue");
+ assert.equal(saved.item.status,"draft");
+ assert.equal(saved.item.lines.length,2);
+ assert.equal(saved.item.stockIssueChange.lines[0].quantity,2);
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-01").quantity,10);
+});
+
 test("project stock issue creates an editable review journal and posts stock, COGS, cost-center ledger and supplier trace only after approval",async()=>{
  const h=harness();
  h.write("documents/PUR-01",{id:"PUR-01",type:"invoice",invoiceType:"purchase",status:"posted",partyId:"VENDOR-01",partyName:"Project Supplier",number:"P-100",date:"2026-11-01",journalId:"PUR-JRN-01",lines:[{kind:"stock",itemCode:"ITEM-01",quantity:5,unitPrice:90}]});
