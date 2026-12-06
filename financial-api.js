@@ -2325,7 +2325,8 @@ export async function handleFinancialRequest(ctx){
    const roundingAdjustment=allowZeroQuantityRoundingResidual&&Math.abs(deltaValue)<=0.02+0.000001;
    const increaseOffsetAccount=roundingAdjustment?"4302":"3100",decreaseOffsetAccount=roundingAdjustment?"7902":"3100";
    const chart=(await adminRead("chartOfAccounts"))||{};
-   if(roundingAdjustment&&(!chart[increaseOffsetAccount]||chart[increaseOffsetAccount].active===false||!chart[decreaseOffsetAccount]||chart[decreaseOffsetAccount].active===false))throw new Error("لا يمكن تسوية فرق التقريب 0.02 قبل تفعيل حسابي فروق التقريب 7902 و4302.");
+   const requiredRoundingOffset=deltaValue>0?increaseOffsetAccount:decreaseOffsetAccount;
+   if(roundingAdjustment&&(!chart[requiredRoundingOffset]||chart[requiredRoundingOffset].active===false))throw new Error("لا يمكن تسوية فرق التقريب قبل تفعيل حساب "+requiredRoundingOffset+".");
    const lines=deltaValue>0?[
     {accountCode:"1300",description:"تسوية قيمة المخزون — "+itemCode,debit:deltaValue,credit:0,itemCode,warehouseCode},
     {accountCode:increaseOffsetAccount,description:roundingAdjustment?"فروق تقريب دائنة لتسوية قيمة المخزون":"مقابل تسوية قيمة المخزون",debit:0,credit:deltaValue}

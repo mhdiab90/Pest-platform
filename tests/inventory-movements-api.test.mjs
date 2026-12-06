@@ -101,6 +101,7 @@ test("zeroing a stock item can clear an exact two-piastre rounding residual thro
  const purchase={id:"PUR-ROUND",date:"2025-12-01",itemCode:"ITEM-1",warehouseCode:"MAIN",kind:"purchase",quantity:1,value:1,unitCost:1,createdAt:1};
  const issue={id:"ISSUE-ROUND",date:"2025-12-02",itemCode:"ITEM-1",warehouseCode:"MAIN",kind:"sale",quantity:-1,value:-0.98,unitCost:0.98,createdAt:2};
  const h=makeHarness({movement:purchase,stock:{quantity:0,value:0.02,averageCost:0},journals:{"OPEN-GL":{id:"OPEN-GL",status:"posted",type:"journal",date:"2025-12-02",lines:[{accountCode:"1300",debit:0.02,credit:0},{accountCode:"3100",debit:0,credit:0.02}]}}});
+ h.database.chartOfAccounts["7902"]={code:"7902",name:"فروق تقريب مدينة",type:"expense",nature:"debit",active:true};
  h.database.inventory.movements[issue.id]=issue;
  const result=await h.invoke({action:"changeInventoryMovement",mode:"setBalance",itemCode:"ITEM-1",warehouseCode:"MAIN",date:"2025-12-03",quantity:0,value:0,description:"إقفال فرق تقريب مخزون 0.02"});
  assert.equal(result.pendingReview,true);
