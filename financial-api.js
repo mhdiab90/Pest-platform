@@ -4533,27 +4533,6 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
      cogsStockRows.push({itemCode:code,warehouseCode:warehouse,quantity:qty,unitCost,value:cost,projectCode,supplierAllocations,description:txt(l.description||"",250)});
     }
    }
-     const l=amountRow.line,warehouse=id(l.warehouseCode||"default"),code=id(l.itemCode),stock=bal[warehouse]&&bal[warehouse][code]||{quantity:0,value:0,averageCost:0},qty=num(l.quantity);
-     if(Number(stock.quantity||0)<qty)throw new Error("الرصيد غير كافٍ للصنف "+l.itemCode+" في المخزن "+warehouse);
-     const cost=rnd(qty*Number(stock.averageCost||0)),supplierAllocations=[];
-     if(cogsProject){
-      const linkedSuppliers=Array.isArray(cogsProject.vendorCodes)?cogsProject.vendorCodes.map(String):[];
-      cogsSupplierInvoices.filter(purchaseInvoice=>linkedSuppliers.includes(String(purchaseInvoice.partyId||""))).forEach(purchaseInvoice=>{
-       (purchaseInvoice.lines||[]).forEach(purchaseLine=>{
-        if(purchaseLine&&purchaseLine.kind==="stock"&&String(purchaseLine.itemCode||"")===code){
-         supplierAllocations.push({supplierId:String(purchaseInvoice.partyId||""),supplierName:txt(purchaseInvoice.partyName||"",180),sourcePurchaseInvoiceId:String(purchaseInvoice.id||""),sourcePurchaseInvoiceNumber:txt(purchaseInvoice.number||"",120),sourcePurchaseJournalId:String(purchaseInvoice.journalId||""),purchaseDate:purchaseInvoice.date||"",quantity:Number(purchaseLine.quantity||0),unitCost:rnd(Number(purchaseLine.unitPrice||purchaseLine.amount||0)),description:txt(purchaseLine.description||"",180)});
-        }
-       });
-      });
-      supplierAllocations.sort((a,b)=>String(a.purchaseDate).localeCompare(String(b.purchaseDate)));
-     }
-     const projectCode=String(l.projectCode||inv.projectCode||projectCenter&&projectCenter.projectCode||projectCenter&&projectCenter.code||"");
-     const common={itemCode:code,quantity:qty,warehouseCode:warehouse,unitCost:Number(stock.averageCost||0),costCenterId:l.costCenterId||(projectCenter&&projectCenter.code)||projectCode,projectCode,sourceSalesInvoiceId:doc.id,sourceSalesInvoiceNumber:inv.number||"",sourceCustomerId:partyId,sourceCustomerName:inv.partyName||"",supplierId:supplierAllocations[0]&&supplierAllocations[0].supplierId||"",supplierName:supplierAllocations[0]&&supplierAllocations[0].supplierName||"",sourcePurchaseInvoiceId:supplierAllocations[0]&&supplierAllocations[0].sourcePurchaseInvoiceId||"",sourcePurchaseInvoiceNumber:supplierAllocations[0]&&supplierAllocations[0].sourcePurchaseInvoiceNumber||"",stockLotAllocations:supplierAllocations};
-     cogsLines.push({...common,accountCode:"5100",debit:cost,credit:0,description:"تكلفة مبيعات "+l.description});
-     cogsLines.push({...common,accountCode:"1300",debit:0,credit:cost,description:"صرف مخزون "+l.description,stockIssueInventory:true});
-     cogsStockRows.push({itemCode:code,warehouseCode:warehouse,quantity:qty,unitCost:Number(stock.averageCost||0),value:cost,projectCode,supplierAllocations,description:txt(l.description||"",250)});
-    }
-   }
    const manualLines=normalizeJournalAnalyticLines(Array.isArray(inv.manualJournalLines)?inv.manualJournalLines:[],chart);
    manualLines.forEach((line,index)=>{
     const account=chart[String(line.accountCode||"")],debit=Number(line.debit||0),credit=Number(line.credit||0);
