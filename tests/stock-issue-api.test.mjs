@@ -79,6 +79,29 @@ test("reviewer can edit the expense and inventory value together before approvin
  assert.equal(h.read("ledger/6200/2026-12/"+submitted.id+"_1").debit,160);
 });
 
+test("stock issue draft journal edits reject quantities above the stock balance before review",async()=>{
+ const h=harness();
+ const saved=await h.invoke({action:"submitStockIssue",saveAsDraft:true,scope:"internal",expenseAccountCode:"6100",date:"2026-12-06",lines:[{itemCode:"ITEM-01",warehouseCode:"MAIN",quantity:2,unitCost:100}]});
+ const draft=h.read("documents/"+saved.id);
+ const revisedLines=draft.lines.map(line=>({...line,quantity:11,debit:line.accountCode==="6100"?1100:0,credit:line.accountCode==="1300"?1100:0}));
+ await assert.rejects(()=>h.invoke({action:"updateReviewJournal",id:saved.id,journal:{description:"Over-issue attempt"},lines:revisedLines}),/تتجاوز الكمية الإجمالية المتاحة بالمخزن/);
+ assert.equal(h.read("documents/"+saved.id).status,"draft");
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-01").quantity,10);
+});
+
+test("submitting a tampered stock issue draft to review rechecks current available quantity",async()=>{
+ const h=harness();
+ const saved=await h.invoke({action:"submitStockIssue",saveAsDraft:true,scope:"internal",expenseAccountCode:"6100",date:"2026-12-06",lines:[{itemCode:"ITEM-01",warehouseCode:"MAIN",quantity:2,unitCost:100}]});
+ const draft=h.read("documents/"+saved.id);
+ draft.stockIssueChange.lines[0].quantity=11;
+ draft.lines=draft.lines.map(line=>({...line,quantity:11}));
+ h.write("documents/"+saved.id,draft);
+ await assert.rejects(()=>h.invoke({action:"submitStockIssueDraft",id:saved.id}),/تتجاوز الرصيد المتاح بالمخزن/);
+ assert.equal(h.read("documents/"+saved.id).status,"draft");
+ assert.equal(h.read("reviewQueue/"+saved.id),null);
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-01").quantity,10);
+});
+
 test("stock issue approval refuses stock changed after the request reached review",async()=>{
  const h=harness();
  const submitted=await h.invoke({action:"submitStockIssue",scope:"internal",expenseAccountCode:"6100",date:"2026-12-06",lines:[{itemCode:"ITEM-01",warehouseCode:"MAIN",quantity:2,unitCost:100}]});

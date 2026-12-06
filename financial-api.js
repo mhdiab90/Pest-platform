@@ -2170,6 +2170,16 @@ export async function handleFinancialRequest(ctx){
     return Object.assign({},row,{quantity:Number(source.quantity||0),unitCost:Number(source.unitCost||0)});
    });
    next.stockIssueTotal=rnd(adjustedLines.reduce((sum,line)=>sum+Number(line.value||0),0));
+   const editedStockTotals=new Map();
+   adjustedLines.forEach(line=>{
+    const key=String(line.warehouseCode||"default")+"|"+String(line.itemCode||""),totals=editedStockTotals.get(key)||{quantity:0,value:0,itemCode:String(line.itemCode||"")};
+    totals.quantity+=Number(line.quantity||0);totals.value+=Number(line.value||0);editedStockTotals.set(key,totals);
+   });
+   for(const [key,totals] of editedStockTotals){
+    const snapshot=previous.stockIssueChange.stockSnapshots&&previous.stockIssueChange.stockSnapshots[key]||{quantity:0,value:0};
+    if(totals.quantity>Number(snapshot.quantity||0)+0.005)throw new Error("الكمية المطلوبة للصنف "+totals.itemCode+" تتجاوز الكمية الإجمالية المتاحة بالمخزن عند إنشاء إذن الصرف. المتاح: "+Number(snapshot.quantity||0).toFixed(3));
+    if(totals.value>Number(snapshot.value||0)+0.01)throw new Error("قيمة صرف الصنف "+totals.itemCode+" تتجاوز القيمة المتاحة بالمخزن عند إنشاء إذن الصرف.");
+   }
   }
   const validation=validateJournal(next,chart,centers);
   validation.errors.push(...await financingPartyRegistryErrors(next.lines,adminRead));
@@ -3612,9 +3622,16 @@ if(action==="submitStockIssue"){
     const project=adminReadRoot?await adminReadRoot("projects/"+id(change.projectCode||"")):null;
     if(!project)throw new Error("المشروع المرتبط بأمر الصرف لم يعد موجودًا.");
    }
+   const draftStockTotals=new Map();
+   change.lines.forEach(line=>{
+    const key=String(line.warehouseCode||"default")+"|"+String(line.itemCode||""),totals=draftStockTotals.get(key)||{quantity:0,value:0};
+    totals.quantity+=Number(line.quantity||0);totals.value+=Number(line.value||0);draftStockTotals.set(key,totals);
+   });
    for(const [key,snapshot] of Object.entries(change.stockSnapshots||{})){
-    const [warehouseCode,itemCode]=key.split("|"),stock=balances&&balances[warehouseCode]&&balances[warehouseCode][itemCode]||{};
+    const [warehouseCode,itemCode]=key.split("|"),stock=balances&&balances[warehouseCode]&&balances[warehouseCode][itemCode]||{},totals=draftStockTotals.get(key)||{quantity:0,value:0};
     if(Math.abs(Number(stock.quantity||0)-Number(snapshot.quantity||0))>0.005||Math.abs(Number(stock.value||0)-Number(snapshot.value||0))>0.01)throw new Error("رصيد الصنف "+itemCode+" تغير أثناء تجهيز إذن الصرف. حدّث المخزون ثم أعد إنشاء الإذن.");
+    if(totals.quantity>Number(stock.quantity||0)+0.005)throw new Error("الكمية المطلوبة للصنف "+itemCode+" تتجاوز الرصيد المتاح بالمخزن. المتاح: "+Number(stock.quantity||0).toFixed(3));
+    if(totals.value>Number(stock.value||0)+0.01)throw new Error("قيمة الصرف للصنف "+itemCode+" تتجاوز قيمة رصيده المتاح بالمخزن.");
    }
    const validation=validateJournal(previous,chart||{},centers||{});
    if(validation.errors.length)throw new Error(validation.errors.join("؛ "));
