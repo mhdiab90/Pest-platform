@@ -1776,6 +1776,6 @@ test("current warehouse balances create an editable COGS stock issue journal",()
   assert.match(source,/مدين 5100 تكلفة البضاعة المباعة، ودائن 1300 المخزون/);
   assert.match(source,/stockIssueModal\.directJournal\?"حفظ الإذن وفتح قيد اليومية"/);
   assert.match(source,/filesToUpload=form\.balanceAction\?\[\]:stockIssueFiles\.slice\(\)/);
-  assert.match(source,/if\(!form\.balanceAction\)\{setStockIssueBasket\(null\);setStockIssueFiles\(\);\}/);
+  assert.match(source,/if\(!form\.balanceAction\)\{setStockIssueBasket\(null\);setStockIssueFiles\(\[\]\);\}/);
   assert.match(source,/const clearInventoryBalance=async\(itemCode,warehouseCode\)=>\{[\s\S]*?mode:"setBalance"[,\s\S]*?quantity:"0",value:"0"/);
 });
