@@ -4050,6 +4050,16 @@ if(action==="submitStockIssue"){
     u["journals/"+id(doc.revisionOf)+"/revisionRejectedAt"]=now;
     u["journals/"+id(doc.revisionOf)+"/revisionRejectedBy"]=claims.sub;
    }
+   if(doc.type==="journal"&&(!doc.sourceType||doc.sourceType==="manual")&&doc.relatedCogsJournalId){
+    const cogsId=id(doc.relatedCogsJournalId),cogs=await adminRead("documents/"+cogsId);
+    if(cogs&&cogs.type==="journal"&&cogs.sourceType==="stockIssue"&&["pending_review","needs_correction"].includes(String(cogs.status||""))){
+     u["documents/"+cogsId+"/status"]=decision==="reject"?"rejected":"needs_correction";
+     u["documents/"+cogsId+"/reviewReason"]="تم "+(decision==="reject"?"رفض":"إعادة") +" قيد المبيعات المرتبط؛ لا يمكن اعتماد تكلفة بضاعة مباعة دون قيد بيع معتمد.";
+     u["documents/"+cogsId+"/reviewedBy"]=claims.sub;u["documents/"+cogsId+"/reviewedAt"]=now;u["reviewQueue/"+cogsId]=null;
+     u["documents/"+docId+"/relatedCogsJournalId"]=null;u["journals/"+docId+"/relatedCogsJournalId"]=null;
+     u["audit/"+uid("AUD")]={action:"close_linked_cogs_after_sales_rejection",salesJournalId:docId,cogsJournalId:cogsId,status:decision==="reject"?"rejected":"needs_correction",uid:claims.sub,createdAt:now};
+    }
+   }
    if(doc.type==="journal"&&doc.sourceType==="stockIssue"&&doc.stockIssueChange&&doc.stockIssueChange.sourceSalesJournalId){
     const salesId=id(doc.stockIssueChange.sourceSalesJournalId),sales=await adminRead("documents/"+salesId);
     if(sales&&String(sales.relatedCogsJournalId||"")===String(docId)){
