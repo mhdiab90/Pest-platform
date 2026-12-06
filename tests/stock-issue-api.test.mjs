@@ -87,3 +87,38 @@ test("stock issue approval refuses stock changed after the request reached revie
  assert.equal(h.read("inventory/movements")&&Object.keys(h.read("inventory/movements")).length,0);
  assert.equal(h.read("documents/"+submitted.id).status,"pending_review");
 });
+
+
+test("a manual sales journal must have a linked stock issue COGS journal before approval",async()=>{
+ const h=harness();
+ const salesJournal={id:"SALE-JRN-01",number:"SALE-100",type:"journal",date:"2026-12-06",description:"Manual goods sale",status:"pending_review",lines:[
+  {accountCode:"1210",debit:200,credit:0,partyType:"customer",partyId:"CUSTOMER-01",costCenterId:"PRJ-01",projectCode:"PRJ-01"},
+  {accountCode:"4100",debit:0,credit:200,costCenterId:"PRJ-01",projectCode:"PRJ-01"}
+ ]};
+ h.write("costCenters/PRJ-01",{code:"PRJ-01",name:"Project Alpha",projectCode:"PRJ-01",isProjectCenter:true,active:true});
+ h.write("documents/SALE-JRN-01",salesJournal);
+ await assert.rejects(()=>h.invoke({action:"review",id:"SALE-JRN-01",decision:"approve"}),/قيد تكلفة بضاعة مباعة مرتبط به/);
+ const cogs=await h.invoke({action:"submitStockIssue",scope:"project",projectCode:"PRJ-01",sourceSalesJournalId:"SALE-JRN-01",date:"2026-12-06",description:"COGS for manual sale",lines:[{itemCode:"ITEM-01",warehouseCode:"MAIN",quantity:2,unitCost:100}]});
+ assert.equal(h.read("documents/SALE-JRN-01/relatedCogsJournalId"),cogs.id);
+ await h.invoke({action:"review",id:"SALE-JRN-01",decision:"approve"});
+ await assert.rejects(()=>h.invoke({action:"review",id:cogs.id,decision:"approve"}),/يجب اعتماد قيد المبيعات المرتبط أولًا/);
+ await h.invoke({action:"review",id:cogs.id,decision:"approve"});
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-01").quantity,8);
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-01").value,800);
+ assert.equal(h.read("ledger/5100/2026-12/"+cogs.id+"_1").debit,200);
+ assert.equal(h.read("documents/SALE-JRN-01/relatedCogsJournalId"),cogs.id);
+});
+
+test("rejecting a manual sales COGS request clears the sales journal dependency so it can be recreated",async()=>{
+ const h=harness();
+ const salesJournal={id:"SALE-JRN-02",number:"SALE-101",type:"journal",date:"2026-12-06",description:"Manual goods sale",status:"pending_review",lines:[
+  {accountCode:"1210",debit:100,credit:0,partyType:"customer",partyId:"CUSTOMER-01",costCenterId:"PRJ-01",projectCode:"PRJ-01"},
+  {accountCode:"4100",debit:0,credit:100,costCenterId:"PRJ-01",projectCode:"PRJ-01"}
+ ]};
+ h.write("costCenters/PRJ-01",{code:"PRJ-01",name:"Project Alpha",projectCode:"PRJ-01",isProjectCenter:true,active:true});
+ h.write("documents/SALE-JRN-02",salesJournal);
+ const cogs=await h.invoke({action:"submitStockIssue",scope:"project",projectCode:"PRJ-01",sourceSalesJournalId:"SALE-JRN-02",date:"2026-12-06",lines:[{itemCode:"ITEM-01",warehouseCode:"MAIN",quantity:1,unitCost:100}]});
+ await h.invoke({action:"review",id:cogs.id,decision:"reject",reason:"Wrong item"});
+ assert.equal(h.read("documents/SALE-JRN-02/relatedCogsJournalId"),null);
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-01").quantity,10);
+});
