@@ -1663,6 +1663,20 @@ test("stock issue save closes the form and opens one journal editor before backg
   assert.ok(source.includes('!(stockIssueDraft&&(tab==="inventory"||tab==="journal"))'));
 });
 
+test("bulk stock issue button ignores the React click event and submits the selected issue form",()=>{
+  const submit=source.indexOf('const submitStockIssue=async(formOverride)=>{');
+  const submitEnd=source.indexOf('const submitStockIssueDraft=async',submit);
+  const modal=source.indexOf('const issueModal=stockIssueModal?h("div"');
+  const modalEnd=source.indexOf('const stockIssueRecords=',modal);
+  assert.ok(submit>=0&&submitEnd>submit&&modal>=0&&modalEnd>modal);
+  const flow=source.slice(submit,submitEnd);
+  assert.match(flow,/const form=formOverride&&Array\.isArray\(formOverride\.lines\)\?formOverride:stockIssueModal/);
+  assert.match(flow,/if\(!form\|\|!Array\.isArray\(form\.lines\)\|\|busy\)return/);
+  const issueModal=source.slice(modal,modalEnd);
+  assert.match(issueModal,/stockIssueModal\.sourceSalesJournalId\|\|stockIssueModal\.bulkMode\?\(\)=>void submitStockIssue\(\):saveStockIssueBasketLines/);
+  assert.doesNotMatch(issueModal,/stockIssueModal\.sourceSalesJournalId\|\|stockIssueModal\.bulkMode\?submitStockIssue:saveStockIssueBasketLines/);
+});
+
 test("inventory movement report keeps the three actions inline and uses compact single-line rows",()=>{
   const start=source.indexOf("const renderInventory=()=>{");
   const end=source.indexOf("const masterPermissionModule=",start);
