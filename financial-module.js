@@ -3044,6 +3044,7 @@ const submitJournal=async()=>{
    if(!canFinance("review","approve")){setError("ليس لديك صلاحية اعتماد أو رفض مستندات المراجعة.");return;}
   }else if(!canFinance("review","edit")){setError("ليس لديك صلاحية إعادة المستند للتصحيح.");return;}
   const documentId=selected.id;
+  if((decision==="approve"||decision==="approveDuplicate")&&selected.type==="journal"&&selected.sourceType!=="stockIssue"&&selected.sourceType!=="salesInvoiceCogs"&&(selected.lines||[]).some(line=>String(line.accountCode)==="1210"&&String(line.partyType||"")==="customer"&&n(line.debit)>0)&&(selected.lines||[]).some(line=>String(line.accountCode)==="4100"&&n(line.credit)>0)&&!selected.relatedCogsJournalId){setError("لا يمكن اعتماد قيد المبيعات قبل إنشاء قيد تكلفة البضاعة المباعة وتحديد الأصناف التي خرجت من المخزن.");return;}
   setBusy(true);setError('');
   try{
    if((decision==="approve"||decision==="approveDuplicate")&&selected.type==="invoice"&&canFinance("review","edit")){
@@ -4482,6 +4483,8 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
    h('p',{className:'text-sm font-bold'},t('قيمة القيد / المستند: ','Journal / Document Amount: ')+moneyLabel(selected.total||selected.amount||(selected.type==='journal'?(selected.lines||[]).reduce((sum,line)=>sum+n(line.debit),0):0))),
    selected.type==='journal'&&selected.stockIssueChange?panel('بيان الصرف المخزني المرتبط بالقيد','يمكن مراجعة البنود وتكلفة كل صنف ومصدر التوريد قبل الاعتماد. تعديل القيد متاح من زر تعديل القيد.',table(['الصنف','المخزن','الكمية','تكلفة الوحدة','القيمة','مورد التوريد / فاتورة الشراء'],(selected.stockIssueChange.lines||[]).map((line,index)=>h('tr',{key:index,className:'border-t'},h('td',{className:'p-2'},String(line.itemCode||'')+' — '+String(line.itemName||'')),h('td',{className:'p-2'},line.warehouseCode||'—'),h('td',{className:'p-2 text-end'},fmt(line.quantity)),h('td',{className:'p-2 text-end'},fmt(line.unitCost)),h('td',{className:'p-2 text-end font-bold'},fmt(line.value)),h('td',{className:'p-2'},(line.supplierAllocations||[]).map(source=>[source.supplierName||source.supplierId,source.sourcePurchaseInvoiceNumber||source.sourcePurchaseInvoiceId].filter(Boolean).join(' — ')).join('، ')||'لا توجد فاتورة شراء من مورد مرتبط بالمشروع'))))):null,
    selected.type==='journal'?renderReviewJournalDetails():null,
+   selected.type==='journal'&&selected.sourceType!=="stockIssue"&&selected.sourceType!=="salesInvoiceCogs"&&(selected.lines||[]).some(line=>String(line.accountCode)==="1210"&&String(line.partyType||"")==="customer"&&n(line.debit)>0)&&(selected.lines||[]).some(line=>String(line.accountCode)==="4100"&&n(line.credit)>0)?panel("قيد تكلفة البضاعة المباعة المرتبط بقيد البيع","حدد الأصناف التي خرجت من المخزن وتكلفة كل صنف. يجب إنشاء طلب التكلفة قبل اعتماد قيد المبيعات اليدوي.",h("div",{className:"flex flex-wrap items-center justify-between gap-2"},h("div",{className:"text-xs text-slate-600"},selected.relatedCogsJournalId?"تم إنشاء طلب تكلفة مرتبط رقم "+selected.relatedCogsJournalId:"لم يتم إنشاء طلب تكلفة بعد."),selected.relatedCogsJournalId?button("فتح طلب تكلفة المبيعات",()=>void openReviewItem({id:selected.relatedCogsJournalId}),"muted"):button("تحديد الأصناف وإنشاء قيد التكلفة",()=>void openStockIssueFromSalesJournal(selected),"primary",busy))):null,
+
     selected.type==='journal'&&canFinance('review','edit')&&['pending_review','needs_correction'].includes(selected.status)?button('تعديل القيد',()=>openJournalModal(selected),'primary',busy):null,
     (selected.reviewReason||'')?h('p',{className:'rounded-lg border border-amber-200 bg-amber-50 p-2 text-sm text-amber-900'},'ملاحظة المراجعة السابقة: '+selected.reviewReason):null,
    (selected.errors||[]).length?h('ul',{className:'list-disc pr-5 text-rose-700'},selected.errors.map((x,i)=>h('li',{key:i},x))):null,
@@ -5133,6 +5136,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
    setStockIssueModal(null);setStockIssueFiles([]);
    setNotice((form.sourceSalesJournalId?"تم إنشاء قيد تكلفة البضاعة المباعة المرتبط بقيد المبيعات ":"تم حفظ أمر الصرف المخزني وإرساله للمراجعة برقم ")+result.id+" بقيمة "+fmt(result.totalValue)+". لن يتغير رصيد المخزن قبل الاعتماد."+(attachmentResult.uploaded?" تم ربط "+attachmentResult.uploaded+" مرفق.":""));
    if(attachmentResult.failures.length)setError("تم إرسال أمر الصرف لكن تعذر رفع بعض المرفقات: "+attachmentResult.failures.join(" · "));
+   if(form.sourceSalesJournalId)setSelected(old=>old&&String(old.id)===String(form.sourceSalesJournalId)?Object.assign({},old,{relatedCogsJournalId:result.id}):old);
    await refresh();await loadInventoryMovements();
   }catch(error){setError(error.message||String(error));}
   finally{setBusy(false);}
