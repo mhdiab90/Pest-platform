@@ -4067,9 +4067,9 @@ const renderJournal = function() {
     };
     if(accountHasAnalytics){
      const totalDebit=accountAnalyticSummary.reduce((sum,group)=>sum+group.debit,0),totalCredit=accountAnalyticSummary.reduce((sum,group)=>sum+group.credit,0);
-     const summary=[["ملخص رصيد الحساب حسب الأطراف التحليلية"],["الحساب",entitySummary],["الفترة",period.from+" إلى "+period.to],[],["الطرف التحليلي","نوع التحليل","كود التحليل","الرصيد الافتتاحي","إجمالي المدين","إجمالي الدائن","الرصيد الختامي"]];
-     accountAnalyticSummary.forEach(group=>summary.push([group.name,group.type,group.id,group.opening,group.debit,group.credit,group.closing]));
-     summary.push(["الإجمالي","","",accountAnalyticSummary.reduce((sum,group)=>sum+group.opening,0),totalDebit,totalCredit,accountAnalyticSummary.reduce((sum,group)=>sum+group.closing,0)]);
+     const summary=[["ملخص رصيد الحساب حسب الأطراف التحليلية"],["الحساب",entitySummary],["الفترة",period.from+" إلى "+period.to],[],["الطرف التحليلي","نوع التحليل","كود التحليل","افتتاحي مدين","افتتاحي دائن","حركة مدين","حركة دائن","ختامي مدين","ختامي دائن"]];
+     accountAnalyticSummary.forEach(group=>summary.push([group.name,group.type,group.id,Math.max(group.opening,0),Math.max(-group.opening,0),group.debit,group.credit,Math.max(group.closing,0),Math.max(-group.closing,0)]));
+     summary.push(["الإجمالي","","",accountAnalyticSummary.reduce((sum,group)=>sum+Math.max(group.opening,0),0),accountAnalyticSummary.reduce((sum,group)=>sum+Math.max(-group.opening,0),0),totalDebit,totalCredit,accountAnalyticSummary.reduce((sum,group)=>sum+Math.max(group.closing,0),0),accountAnalyticSummary.reduce((sum,group)=>sum+Math.max(-group.closing,0),0)]);
      appendSheet("ملخص الحساب",summary);
      accountAnalyticSummary.forEach(group=>{
       const rowsForParty=orderedRows.filter(line=>String(line.partyType||selectedAccountAnalyticType)===group.type&&String(line.partyId||"")===group.id),opening=rowsForParty.filter(line=>String(line.date||"").slice(0,7)<(period.from||"0000-00")).reduce((sum,line)=>sum+(normalSide==="credit"?n(line.credit)-n(line.debit):n(line.debit)-n(line.credit)),0);
