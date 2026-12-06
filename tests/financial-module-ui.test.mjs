@@ -1643,21 +1643,24 @@ test("inventory work is unified into one warehouse screen with stock issue, grou
 });
 
 
-test("stock issue draft refreshes first and mounts its editable journal modal on the journal screen",()=>{
+test("stock issue save closes the form and opens one journal editor before background refresh",()=>{
   const open=source.indexOf('const openJournalModal=doc=>{');
   const submit=source.indexOf('const submitStockIssue=async(formOverride)=>{');
   const submitEnd=source.indexOf('const submitStockIssueDraft=async',submit);
-  assert.ok(open>=0&&submit>=0&&submitEnd>submit);
-  assert.match(source.slice(open,open+220),/setTab\("journal"\)/);
-  const flow=source.slice(submit,submitEnd);
-  assert.ok(flow.indexOf('Promise.allSettled([refresh(),loadInventoryMovements()])')<flow.indexOf('api("?resource=document&id="+encodeURIComponent(result.id))'));
-  assert.match(flow,/openJournalModal\(journalResult\.item\)/);
-  assert.match(flow,/تم حفظ إذن الصرف والقيد كمسودة/);
-  assert.ok(source.includes('!(stockIssueDraft&&(tab==="inventory"||tab==="journal"))'));
   const journalStart=source.indexOf("const renderJournal = function()");
   const journalEnd=source.indexOf("const renderInvoices = function()",journalStart);
-  assert.ok(journalStart>=0&&journalEnd>journalStart);
-  assert.match(source.slice(journalStart,journalEnd),/renderReviewJournalEditor\(\)/);
+  assert.ok(open>=0&&submit>=0&&submitEnd>submit&&journalStart>=0&&journalEnd>journalStart);
+  assert.match(source.slice(open,open+220),/setTab\("journal"\)/);
+  const flow=source.slice(submit,submitEnd);
+  assert.ok(flow.indexOf('setStockIssueModal(null)')<flow.indexOf('openJournalModal(savedJournal)'));
+  assert.match(flow,/const savedJournal=result\.item\|\|\(await api\("\?resource=document&id="\+encodeURIComponent\(result\.id\)\)\)\.item/);
+  assert.ok(flow.indexOf('openJournalModal(savedJournal)')<flow.indexOf('void Promise.allSettled([refresh(),loadInventoryMovements()])'));
+  assert.doesNotMatch(flow,/await Promise\.allSettled\(\[refresh\(\),loadInventoryMovements\(\)\]\)/);
+  assert.match(flow,/تم حفظ إذن الصرف والقيد كمسودة رقم/);
+  const journal=source.slice(journalStart,journalEnd);
+  assert.match(journal,/const modal=journalModal&&journalModalDraft&&!\(journalModalDraft\.type==="journal"&&journalModalDraft\.sourceType==="stockIssue"&&journalModalDraft\.status==="draft"\)/);
+  assert.match(journal,/renderReviewJournalEditor\(\)/);
+  assert.ok(source.includes('!(stockIssueDraft&&(tab==="inventory"||tab==="journal"))'));
 });
 
 test("inventory movement report keeps the three actions inline and uses compact single-line rows",()=>{
