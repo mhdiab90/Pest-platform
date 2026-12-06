@@ -2873,6 +2873,41 @@ export async function handleFinancialRequest(ctx){
       if(fingerprintRecord&&String(fingerprintRecord.documentId||"")===sourceId)updates["documentFingerprints/"+id(sourceInvoice.fingerprint)]=null;
      }
     }else inventoryWarnings.push("مستند الفاتورة المصدر غير موجود؛ تم حذف القيد وتسجيل التنبيه للمراجعة.");
+   }else if(isPosted&&family.some(item=>item.record&&item.record.stockIssueChange)){
+    const issueRecords=family.filter(item=>item.record&&item.record.stockIssueChange&&item.posted);
+    for(const issueRecord of issueRecords){
+     const issueId=id(issueRecord.id),change=issueRecord.record.stockIssueChange,allMovements=(await adminRead("inventory/movements"))||{};
+     const linked=Object.entries(allMovements).filter(([key,movement])=>movement&&String(movement.stockIssueId||"")===issueId&&String(movement.journalId||"")===issueId&&!movement.cancelledByJournalDeletion);
+     const alreadyReversed=Boolean(issueRecord.record.reversedByJournalId&&deleteRecords.has(String(issueRecord.record.reversedByJournalId))||family.some(candidate=>String(candidate.record.reversalOf||"")===issueId&&candidate.posted));
+     if(alreadyReversed){
+      linked.forEach(([movementKey])=>{updates["inventory/movements/"+id(movementKey)+"/cancelledByJournalDeletion"]=true;updates["inventory/movements/"+id(movementKey)+"/cancellationReason"]=reason;});
+      continue;
+     }
+     const groups=new Map();
+     linked.filter(([key,movement])=>!movement.reversedByJournalId&&!movement.cancelledByJournalUnpost).forEach(([movementKey,movement])=>{
+      const warehouse=id(movement.warehouseCode||"default"),item=id(movement.itemCode||"");
+      if(!item){inventoryWarnings.push("أمر الصرف "+issueId+" يحتوي على حركة بلا كود صنف؛ لم يتم تعديل رصيدها آليًا.");return;}
+      const groupKey=warehouse+"|"+item,group=groups.get(groupKey)||{warehouse,item,quantity:0,value:0,movements:[]};
+      group.quantity+=Number(movement.quantity||0);group.value+=Number(movement.value||0);group.movements.push({key:movementKey,movement});groups.set(groupKey,group);
+     });
+     for(const group of groups.values()){
+      const laterMovement=Object.entries(allMovements).some(([key,movement])=>movement&&String(movement.warehouseCode||"default")===group.warehouse&&String(movement.itemCode||"")===group.item&&!group.movements.some(row=>String(row.key)===String(key))&&!movement.reversedByJournalId&&!movement.cancelledByJournalDeletion&&(String(movement.date||"")>String(issueRecord.record.date||"")||(String(movement.date||"")===String(issueRecord.record.date||"")&&Number(movement.createdAt||0)>Number(issueRecord.record.createdAt||0))));
+      if(laterMovement)throw new Error("لا يمكن حذف قيد صرف الصنف "+group.item+" لأن له حركات مخزنية لاحقة. احذف أو اعكس الحركات اللاحقة أولًا.");
+      const stock=(await adminRead("inventory/balances/"+group.warehouse+"/"+group.item))||{quantity:0,value:0,averageCost:0},nextQuantity=Number(stock.quantity||0)-group.quantity,nextValue=Number(stock.value||0)-group.value;
+      if(nextQuantity< -0.005||nextValue< -0.01)throw new Error("حذف قيد الصرف سيؤدي إلى رصيد مخزني غير صالح للصنف "+group.item+".");
+      updates["inventory/balances/"+group.warehouse+"/"+group.item]={quantity:rnd(Math.max(0,nextQuantity)),value:rnd(Math.max(0,nextValue)),averageCost:nextQuantity>0.005?rnd(nextValue/nextQuantity):0,updatedAt:now,updatedBy:claims.sub};
+      group.movements.forEach(row=>{updates["inventory/movements/"+id(row.key)+"/cancelledByJournalDeletion"]=true;updates["inventory/movements/"+id(row.key)+"/cancellationReason"]=reason;});
+      stockEffects.push({itemCode:group.item,warehouseCode:group.warehouse,quantityRestored:-group.quantity,valueRestored:-group.value});
+     }
+     if(change.sourceSalesJournalId){
+      const saleId=id(change.sourceSalesJournalId);
+      updates["documents/"+saleId+"/relatedCogsJournalId"]=null;updates["journals/"+saleId+"/relatedCogsJournalId"]=null;
+     }
+     if(change.projectCode&&adminPatchRootAt){
+      const eventId="STOCKISSUE_"+String(issueId).replace(/[^A-Za-z0-9_-]/g,"_");
+      await adminPatchRootAt("projects/"+id(change.projectCode)+"/events",{[eventId]:{accountingStatus:"cancelled",accountingImpact:false,status:"cancelled",accountingCancelledAt:now,accountingCancelledBy:claims.sub}});
+     }
+    }
    }else if(isPosted&&(sourceType==="cash"||sourceType==="bankLine")&&sourceId){
     const sourceDocument=await adminRead("documents/"+sourceId);
     if(sourceDocument){
