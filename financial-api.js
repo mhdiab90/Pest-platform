@@ -3498,7 +3498,7 @@ if(action==="submitStockIssue"){
     if(!project)throw new Error("المشروع المحدد غير موجود في قائمة المشروعات.");
     if(!centers[projectCode]){const projectCenter={code:projectCode,name:txt(project.name||project.projectName||projectCode,180),projectCode,isProjectCenter:true,active:true,createdAt:now,createdBy:claims.sub};await adminPatch({["costCenters/"+projectCode]:projectCenter});centers[projectCode]=projectCenter;}
    }
-   const expenseAccountCode=scope==="project"?"5100":id(body.expenseAccountCode||"6100"),expenseAccount=(chart||{})[expenseAccountCode],inventoryAccount=(chart||{})["1300"];
+   const expenseAccountCode=sourceSalesJournalId?"5100":scope==="project"?"5100":id(body.expenseAccountCode||"6100"),expenseAccount=(chart||{})[expenseAccountCode],inventoryAccount=(chart||{})["1300"];
    if(!expenseAccount||expenseAccount.isGroup||expenseAccount.active===false||expenseAccount.type!=="expense")throw new Error("حساب المصروف / تكلفة الصرف غير صالح أو غير نشط.");
    if(!inventoryAccount||inventoryAccount.isGroup||inventoryAccount.active===false||inventoryAccount.type!=="asset")throw new Error("حساب المخزون 1300 غير موجود أو غير صالح.");
    const sourceSalesJournalId=id(body.sourceSalesJournalId||"");
