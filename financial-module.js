@@ -5042,7 +5042,8 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
   const projectOptions=projects.filter(project=>project&&project.code).map(project=>({value:String(project.code),label:String(project.name||project.projectName||project.code)}));
   const issueModal=stockIssueModal?h("div",{className:"fixed inset-0 z-[190] flex items-center justify-center bg-slate-950/60 p-3",onClick:()=>setStockIssueModal(null)},
    h("section",{className:"w-full max-w-5xl max-h-[92vh] overflow-auto rounded-2xl bg-white p-4 shadow-2xl space-y-3",onClick:event=>event.stopPropagation()},
-    h("div",{className:"flex flex-wrap items-center justify-between gap-2"},h("h3",{className:"text-lg font-extrabold"},"أمر صرف مخزني"),button("إغلاق",()=>setStockIssueModal(null),"muted")),
+    h("div",{className:"flex flex-wrap items-center justify-between gap-2"},h("h3",{className:"text-lg font-extrabold"},stockIssueModal.sourceSalesJournalId?"قيد تكلفة البضاعة المباعة — قيد "+stockIssueModal.sourceSalesJournalId:"أمر صرف مخزني"),button("إغلاق",()=>setStockIssueModal(null),"muted")),
+    stockIssueModal.sourceSalesJournalId?h("div",{className:"rounded-lg border border-indigo-200 bg-indigo-50 p-2 text-xs text-indigo-900"},"هذا الطلب مرتبط بقيد المبيعات "+stockIssueModal.sourceSalesJournalId+". يجب اعتماد قيد المبيعات أولًا، ثم اعتماد قيد تكلفة البضاعة المباعة لتحديث المخزون."):null,
     h("div",{className:"grid grid-cols-1 md:grid-cols-4 gap-2"},
      select("جهة الصرف",stockIssueModal.scope,value=>setStockIssueModal(old=>Object.assign({},old,{scope:value,projectCode:value==="project"?old.projectCode:""})),[{value:"project",label:"صرف على مشروع"},{value:"internal",label:"صرف داخلي للشركة"}]),
      stockIssueModal.scope==="project"?select("المشروع",stockIssueModal.projectCode,value=>setStockIssueModal(old=>Object.assign({},old,{projectCode:value})),projectOptions):null,
@@ -5102,17 +5103,35 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
  const updateStockIssueLine=(index,patch)=>{
   setStockIssueModal(old=>old?Object.assign({},old,{lines:old.lines.map((line,i)=>i===index?Object.assign({},line,patch):line)}):old);
  };
+ const openStockIssueFromSalesJournal=async salesJournal=>{
+  if(!salesJournal||salesJournal.type!=="journal")return;
+  const customerSale=(salesJournal.lines||[]).some(line=>String(line.accountCode)==="1210"&&String(line.partyType||"")==="customer"&&n(line.debit)>0);
+  const revenueSale=(salesJournal.lines||[]).some(line=>{const account=posting.find(item=>String(item.code)===String(line.accountCode));return account&&account.type==="revenue"&&n(line.credit)>0;});
+  if(!customerSale||!revenueSale){setError("القيد لا يحتوي على عميل تحليلي وإيراد مبيعات؛ لا يمكن إنشاء قيد تكلفة له.");return;}
+  if(salesJournal.relatedCogsJournalId){setError("تم إنشاء طلب تكلفة بضاعة مباعة مرتبط بهذا القيد بالفعل: "+salesJournal.relatedCogsJournalId);return;}
+  const centerCode=(salesJournal.lines||[]).map(line=>String(line.projectCode||line.costCenterId||"")).find(Boolean)||"";
+  const center=activeCenters.find(item=>String(item.code)===centerCode),projectCode=String(center&&(center.projectCode||center.code)||projects.find(item=>String(item.code)===centerCode)?.code||"");
+  const project=projects.find(item=>String(item.code)===projectCode);
+  setStockIssueFiles([]);
+  setStockIssueModal({
+   scope:projectCode?"project":"internal",projectCode:projectCode||"",sourceSalesJournalId:String(salesJournal.id),
+   date:salesJournal.date||today(),description:"قيد تكلفة البضاعة المباعة المرتبط بقيد المبيعات "+String(salesJournal.number||salesJournal.id),
+   reference:salesJournal.reference||salesJournal.number||salesJournal.id,expenseAccountCode:"5100",
+   lines:[{itemCode:"",warehouseCode:"default",quantity:"1",unitCost:"",description:""}]
+  });
+  if(!projectCode&&centerCode)setNotice("مركز التكلفة "+centerCode+" غير مربوط حاليًا بمشروع في قائمة المشروعات؛ سيتم إنشاء قيد التكلفة كمصروف داخلي حتى يتم ربطه.");
+ };
  const submitStockIssue=async()=>{
   const form=stockIssueModal;if(!form||busy)return;
   if(form.scope==="project"&&!form.projectCode){setError("اختر المشروع قبل إرسال أمر الصرف.");return;}
   if(!form.lines.length||form.lines.some(line=>!line.itemCode||!(Number(line.quantity)>0))){setError("حدد الصنف والكمية الصحيحة لكل بند.");return;}
   setBusy(true);setError("");setNotice("");
   try{
-   const result=await api("","POST",{action:"submitStockIssue",scope:form.scope,projectCode:form.projectCode,date:form.date,description:form.description,reference:form.reference,expenseAccountCode:form.expenseAccountCode,lines:form.lines});
+   const result=await api("","POST",{action:"submitStockIssue",scope:form.scope,projectCode:form.projectCode,sourceSalesJournalId:form.sourceSalesJournalId||"",date:form.date,description:form.description,reference:form.reference,expenseAccountCode:form.expenseAccountCode,lines:form.lines});
    let attachmentResult={uploaded:0,failures:[]};
    if(stockIssueFiles.length)attachmentResult=await uploadJournalAttachments(stockIssueFiles,{id:result.id,type:"stockIssue",status:"pending_review"},{keepBusy:true,quiet:true});
    setStockIssueModal(null);setStockIssueFiles([]);
-   setNotice("تم حفظ أمر الصرف المخزني وإرساله إلى المراجعة والاعتماد برقم "+result.id+" بقيمة "+fmt(result.totalValue)+". لن يتغير رصيد المخزن قبل الاعتماد."+(attachmentResult.uploaded?" تم ربط "+attachmentResult.uploaded+" مرفق.":""));
+   setNotice((form.sourceSalesJournalId?"تم إنشاء قيد تكلفة البضاعة المباعة المرتبط بقيد المبيعات ":"تم حفظ أمر الصرف المخزني وإرساله للمراجعة برقم ")+result.id+" بقيمة "+fmt(result.totalValue)+". لن يتغير رصيد المخزن قبل الاعتماد."+(attachmentResult.uploaded?" تم ربط "+attachmentResult.uploaded+" مرفق.":""));
    if(attachmentResult.failures.length)setError("تم إرسال أمر الصرف لكن تعذر رفع بعض المرفقات: "+attachmentResult.failures.join(" · "));
    await refresh();await loadInventoryMovements();
   }catch(error){setError(error.message||String(error));}
