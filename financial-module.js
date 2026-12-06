@@ -5217,14 +5217,43 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
     ))
    ));
   }));
+  const stockIssueDetailLines=stockIssueDetail&&stockIssueDetail.stockIssueChange&&Array.isArray(stockIssueDetail.stockIssueChange.lines)?stockIssueDetail.stockIssueChange.lines:[];
+  const stockIssueDetailRows=stockIssueDetailLines.map((line,index)=>{
+   const sources=Array.isArray(line.supplierAllocations)?line.supplierAllocations:[];
+   const sourceContent=sources.length?h("div",{className:"space-y-1"},...sources.map((source,sourceIndex)=>h("div",{key:String(source.sourcePurchaseInvoiceId||sourceIndex),className:"flex flex-wrap items-center gap-1"},
+    h("span",null,[source.supplierName||source.supplierId,source.sourcePurchaseInvoiceNumber||source.sourcePurchaseInvoiceId].filter(Boolean).join(" — ")),
+    source.sourcePurchaseJournalId?button("قيد المورد",()=>void openStatementJournal(source.sourcePurchaseJournalId),"muted"):null,
+    source.sourcePurchaseInvoiceId?button("فاتورة المورد",()=>{setStockIssueDetail(null);setTab("review");void openReviewItem({id:source.sourcePurchaseInvoiceId});},"muted"):null
+   ))):"—";
+   return h("tr",{key:index,className:"border-t"},
+    h("td",{className:"p-2"},line.itemCode||"—"),
+    h("td",{className:"p-2"},line.itemName||line.description||"—"),
+    h("td",{className:"p-2"},line.warehouseCode||"—"),
+    h("td",{className:"p-2 text-end"},fmt(line.quantity)),
+    h("td",{className:"p-2 text-end"},fmt(line.unitCost)),
+    h("td",{className:"p-2 text-end font-bold"},fmt(line.value)),
+    h("td",{className:"p-2 min-w-[230px]"},sourceContent)
+   );
+  });
   const stockIssueDetailModal=stockIssueDetail?h("div",{className:"fixed inset-0 z-[200] flex items-center justify-center bg-slate-950/60 p-3",onClick:()=>setStockIssueDetail(null)},
    h("section",{className:"w-full max-w-5xl max-h-[92vh] overflow-auto rounded-2xl bg-white p-4 shadow-2xl space-y-3",onClick:event=>event.stopPropagation()},
-    h("div",{className:"flex flex-wrap justify-between items-center gap-2"},h("h3",{className:"text-lg font-extrabold"},"بيان الصرف المخزني — "+(stockIssueDetail.number||stockIssueDetail.id)),button("إغلاق",()=>setStockIssueDetail(null),"muted")),
-    h("div",{className:"grid grid-cols-2 md:grid-cols-4 gap-2"},
-     metric("التاريخ",stockIssueDetail.date||"—"),metric("الجهة",stockIssueDetail.stockIssueChange&&stockIssueDetail.stockIssueChange.scope==="project"?"مشروع":"داخلي"),metric("المشروع",stockIssueDetail.stockIssueChange&&stockIssueDetail.stockIssueChange.projectName||stockIssueDetail.stockIssueChange&&stockIssueDetail.stockIssueChange.projectCode||"—"),metric("قيمة الصرف",fmt(stockIssueDetail.stockIssueTotal||stockIssueDetail.balance&&stockIssueDetail.balance.debit||0))
+    h("div",{className:"flex flex-wrap justify-between items-center gap-2"},
+     h("h3",{className:"text-lg font-extrabold"},"بيان الصرف المخزني — "+(stockIssueDetail.number||stockIssueDetail.id)),
+     button("إغلاق",()=>setStockIssueDetail(null),"muted")
     ),
-    h("div",{className:"flex flex-wrap gap-2"},button("فتح قيد اليومية",()=>void openStatementJournal(stockIssueDetail.id),"primary"),stockIssueDetail.stockIssueChange&&stockIssueDetail.stockIssueChange.sourceSalesJournalId?button("فتح قيد المبيعات",()=>void openStatementJournal(stockIssueDetail.stockIssueChange.sourceSalesJournalId),"muted"):null,journalAttachmentUploadControl(stockIssueDetail),statementAttachmentAction(stockIssueDetail)),
-    panel("الأصناف المنصرفة","تفاصيل الكميات والتكاليف ومصدر كل صنف من فواتير شراء الموردين المرتبطين بالمشروع.",table(["كود الصنف","الصنف","المخزن","الكمية","تكلفة الوحدة","القيمة","مصدر التوريد"],(stockIssueDetail.stockIssueChange&&stockIssueDetail.stockIssueChange.lines||[]).map((line,index)=>h("tr",{key:index,className:"border-t"},h("td",{className:"p-2"},line.itemCode||"—"),h("td",{className:"p-2"},line.itemName||line.description||"—"),h("td",{className:"p-2"},line.warehouseCode||"—"),h("td",{className:"p-2 text-end"},fmt(line.quantity)),h("td",{className:"p-2 text-end"},fmt(line.unitCost)),h("td",{className:"p-2 text-end font-bold"},fmt(line.value)),h("td",{className:"p-2"},(line.supplierAllocations||[]).map(source=>h("div",{className:"flex flex-wrap gap-1 items-center"},h("span",null,[source.supplierName||source.supplierId,source.sourcePurchaseInvoiceNumber||source.sourcePurchaseInvoiceId].filter(Boolean).join(" — ")),source.sourcePurchaseJournalId?button("قيد المورد",()=>void openStatementJournal(source.sourcePurchaseJournalId),"muted"):null,source.sourcePurchaseInvoiceId?button("فاتورة المورد",()=>{setStockIssueDetail(null);setTab("review");void openReviewItem({id:source.sourcePurchaseInvoiceId});},"muted"):null)).length?(line.supplierAllocations||[]).map((source,i)=>h("div",{key:i,className:"flex flex-wrap gap-1 items-center"},h("span",null,[source.supplierName||source.supplierId,source.sourcePurchaseInvoiceNumber||source.sourcePurchaseInvoiceId].filter(Boolean).join(" — ")),source.sourcePurchaseJournalId?button("قيد المورد",()=>void openStatementJournal(source.sourcePurchaseJournalId),"muted"):null)):"—"))))
+    h("div",{className:"grid grid-cols-2 md:grid-cols-4 gap-2"},
+     metric("التاريخ",stockIssueDetail.date||"—"),
+     metric("الجهة",stockIssueDetail.stockIssueChange&&stockIssueDetail.stockIssueChange.scope==="project"?"مشروع":"داخلي"),
+     metric("المشروع",stockIssueDetail.stockIssueChange&&(stockIssueDetail.stockIssueChange.projectName||stockIssueDetail.stockIssueChange.projectCode)||"—"),
+     metric("قيمة الصرف",fmt(stockIssueDetail.stockIssueTotal||stockIssueDetail.balance&&stockIssueDetail.balance.debit||0))
+    ),
+    h("div",{className:"flex flex-wrap gap-2"},
+     button("فتح قيد اليومية",()=>void openStatementJournal(stockIssueDetail.id),"primary"),
+     stockIssueDetail.stockIssueChange&&stockIssueDetail.stockIssueChange.sourceSalesJournalId?button("فتح قيد المبيعات",()=>void openStatementJournal(stockIssueDetail.stockIssueChange.sourceSalesJournalId),"muted"):null,
+     journalAttachmentUploadControl(stockIssueDetail),
+     statementAttachmentAction(stockIssueDetail)
+    ),
+    panel("الأصناف المنصرفة","تفاصيل الكميات والتكاليف ومصدر كل صنف من فواتير شراء الموردين المرتبطين بالمشروع.",table(["كود الصنف","الصنف","المخزن","الكمية","تكلفة الوحدة","القيمة","مصدر التوريد"],stockIssueDetailRows))
    )
   ):null;
   const modal=inventoryMovementModal?h("div",{className:"fixed inset-0 z-[180] flex items-center justify-center bg-slate-950/60 p-3",onClick:()=>setInventoryMovementModal(null)},
