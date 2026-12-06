@@ -1741,7 +1741,7 @@ test("stock issue modal shows server-side permission and API errors instead of h
   const modalEnd=source.indexOf('const stockIssueRecords=',modal);
   assert.ok(modal>=0&&modalEnd>modal);
   const issueModal=source.slice(modal,modalEnd);
-  assert.match(issueModal,/error\?h\("p",\{role:"alert"/);
+  assert.match(issueModal,/error\?h\("div",\{role:"alert"/);
   assert.match(issueModal,/تعذر حفظ إذن الصرف: /);
   assert.match(issueModal,/notice\?h\("p",\{role:"status"/);
   assert.match(source,/const stockIssueCanSubmit=Boolean\(stockIssueModal&&\(stockIssueModal\.sourceSalesJournalId\?\(canFinance\("inventory","add"\)\|\|canFinance\("review","edit"\)\):canFinance\("inventory","add"\)\)\)/);
