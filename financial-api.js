@@ -4943,6 +4943,13 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
       accountingApprovedAt:now,accountingApprovedBy:claims.sub
      };
      sourceRootUpdate={path:"projects/"+projectCode+"/events/"+eventId,value:event};
+     const cogsJournalId=String(j.relatedJournalId||""),cogsJournalRecord=cogsJournalId?updates["journals/"+cogsJournalId]:null;
+     if(cogsJournalRecord){
+      const cogsEvents=project.events&&typeof project.events==="object"?project.events:{},existingCogsEntry=Object.entries(cogsEvents).find(([,row])=>row&&String(row.sourceJournalId||"")===cogsJournalId),cogsEventId=existingCogsEntry?String(existingCogsEntry[0]):"FININV_COGS_"+String(doc.id).replace(/[^A-Za-z0-9_-]/g,"_");
+      const cogsEvent={...(existingCogsEntry&&existingCogsEntry[1]||{}),id:cogsEventId,projectCode,type:"sales_cogs",actionCode:"sales_cogs",actionName:"تكلفة البضاعة المباعة — فاتورة "+String(invoice.number||doc.id),financialEffect:"expense",partyType:"client",partyCode:id(invoice.partyId||""),partyName:txt(invoice.partyName||"",180),date:invoice.date,referenceNo:txt(invoice.number||doc.id,120),amount:Number(cogsJournalRecord.balance&&cogsJournalRecord.balance.debit||0),settledAmount:0,currency:invoice.currency||"EGP",status:"posted",accountingStatus:"posted",accountingImpact:true,accountingDocumentId:doc.id,accountingJournalId:cogsJournalId,sourceDocumentId:doc.id,sourceJournalId:cogsJournalId,relatedSalesJournalId:j.id,createdBy:invoice.createdBy||claims.sub,createdByName:invoice.createdByName||txt(profile.fullName||profile.username||profile.email,120),createdAt:existingCogsEntry&&existingCogsEntry[1].createdAt||invoice.createdAt||now,updatedAt:now};
+      const existingSecondary=Array.isArray(secondaryRootUpdate)?secondaryRootUpdate:secondaryRootUpdate?[secondaryRootUpdate]:[];
+      secondaryRootUpdate=existingSecondary.concat([{path:"projects/"+projectCode+"/events/"+cogsEventId,value:cogsEvent}]);
+     }
     }
    }
   if(doc.type==="invoice"&&j&&adminReadRoot){
