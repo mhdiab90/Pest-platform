@@ -118,8 +118,9 @@ test("zeroing a stock item can clear an exact two-piastre rounding residual thro
  assert.equal(h.read("inventory/balances/MAIN/ITEM-1").quantity,0);
  assert.equal(h.read("inventory/balances/MAIN/ITEM-1").value,0);
  assert.equal(h.read("journals/"+result.id).status,"posted");
- assert.equal(h.read("ledger/7902/2025-12/"+result.id+"_1").debit,0.02);
- assert.equal(h.read("ledger/1300/2025-12/"+result.id+"_2").credit,0.02);
+ const journalMonth=pending.date.slice(0,7);
+ assert.equal(h.read("ledger/7902/"+journalMonth+"/"+result.id+"_1").debit,0.02);
+ assert.equal(h.read("ledger/1300/"+journalMonth+"/"+result.id+"_2").credit,0.02);
  const adjustment=Object.values(h.read("inventory/movements")).find(row=>row.id===pending.inventoryMovementChange.movementId);
  assert.equal(adjustment.quantity,0);
  assert.equal(adjustment.value,-0.02);
