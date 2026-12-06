@@ -5128,7 +5128,8 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
 
   const stockIssueRecords=documents.filter(item=>item&&(item.stockIssueChange||item.sourceType==="stockIssue"||item.type==="stock_issue")).slice().sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")));
   const stockIssueRows=stockIssueRecords.map(item=>{const change=item.stockIssueChange||{},isProject=change.scope==="project";return h("tr",{key:item.id,className:"border-t"},h("td",{className:"p-2 whitespace-nowrap"},item.date||"—"),h("td",{className:"p-2"},item.number||item.id||"—"),h("td",{className:"p-2"},isProject?"على مشروع":"داخلي للشركة"),h("td",{className:"p-2"},change.projectName||change.projectCode||"—"),h("td",{className:"p-2"},item.description||change.description||"—"),h("td",{className:"p-2 text-end"},fmt(item.stockIssueTotal||item.total||item.balance&&item.balance.debit||0)),h("td",{className:"p-2"},status(item.status)),h("td",{className:"p-2"},button("عرض التفاصيل",()=>void openStockIssueDetails(item.id),"muted",busy)));});
-  const stockIssuePanel=panel("الصرف المخزني","إصدار أوامر صرف للمشروعات أو للاستخدام الداخلي بالشركة، مع إرفاق المستندات وإرسال القيد للمراجعة والاعتماد.",h("div",{className:"space-y-3"},h("div",{className:"flex flex-wrap items-center justify-between gap-2"},h("p",{className:"text-xs text-slate-500"},"لا يتغير رصيد المخزن إلا بعد اعتماد قيد الصرف."),button("＋ أمر صرف مخزني جديد",openStockIssueForm,"primary",!canFinance("inventory","add")||busy)),table(["التاريخ","رقم الأمر","جهة الصرف","المشروع","البيان","القيمة","الحالة","التفاصيل"],stockIssueRows.length?stockIssueRows:emptyRows("لا توجد أوامر صرف مخزني مسجلة."))));
+  const stockIssueEmptyRows=[h("tr",{key:"empty-stock-issue-list"},h("td",{colSpan:8,className:"p-4 text-center text-slate-400"},"لا توجد أوامر صرف مخزني مسجلة."))];
+  const stockIssuePanel=panel("الصرف المخزني","إصدار أوامر صرف للمشروعات أو للاستخدام الداخلي بالشركة، مع إرفاق المستندات وإرسال القيد للمراجعة والاعتماد.",h("div",{className:"space-y-3"},h("div",{className:"flex flex-wrap items-center justify-between gap-2"},h("p",{className:"text-xs text-slate-500"},"لا يتغير رصيد المخزن إلا بعد اعتماد قيد الصرف."),button("＋ أمر صرف مخزني جديد",openStockIssueForm,"primary",!canFinance("inventory","add")||busy)),table(["التاريخ","رقم الأمر","جهة الصرف","المشروع","البيان","القيمة","الحالة","التفاصيل"],stockIssueRows.length?stockIssueRows:stockIssueEmptyRows)));
   const stockIssueDetailLines=stockIssueDetail&&stockIssueDetail.stockIssueChange&&Array.isArray(stockIssueDetail.stockIssueChange.lines)?stockIssueDetail.stockIssueChange.lines:[];
   const stockIssueDetailRows=stockIssueDetailLines.map((line,index)=>{
    const sources=Array.isArray(line.supplierAllocations)?line.supplierAllocations:[];
@@ -7646,5 +7647,5 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   h('p',{className:'text-xs text-slate-400'},'الأرصدة القديمة في متابعة المشروعات والعهد لا تُنقل تلقائيًا إلى الحسابات. يلزم إعداد واعتماد الأرصدة الافتتاحية.'))
 }
 window.PEST_FINANCE_MODULE=FinanceModule;
- window.PEST_FINANCE_MODULE_VERSION="20261206-account-statement-inventory-unified-v2";
+ window.PEST_FINANCE_MODULE_VERSION="20261206-stock-empty-state-fix-v3";
 })();
