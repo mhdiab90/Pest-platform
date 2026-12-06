@@ -4557,7 +4557,32 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     updates["documents/"+doc.id+"/cogsJournalNumber"]=cogsJournal.number;
     updates["audit/"+uid("AUD")]={action:"create_sales_invoice_cogs_journal",documentId:doc.id,salesJournalId:j.id,cogsJournalId:cogsId,total:cogsBalance.debit,uid:claims.sub,createdAt:now};
    }
-   for(const amountRow of invoiceAmounts.filter(function(row){return row.line.kind==="stock";})){const l=amountRow.line,warehouse=id(l.warehouseCode||"default"),code=id(l.itemCode),stock=bal[warehouse]&&bal[warehouse][code]||{quantity:0,value:0,averageCost:0},qty=num(l.quantity),gross=amountRow.amount,inward=purchase,oldQty=Number(stock.quantity||0),oldValue=Number(stock.value||0),mov=uid("MOV"),cogsRow=cogsStockRows.find(row=>row.itemCode===code&&row.warehouseCode===warehouse&&Math.abs(row.quantity-qty)<0.0005),cost=inward?gross:cogsRow?Number(cogsRow.value||0):rnd(qty*Number(stock.averageCost||0)),nextQty=inward?oldQty+qty:oldQty-qty,nextValue=inward?oldValue+gross:oldValue-cost;updates["inventory/balances/"+warehouse+"/"+code]={quantity:rnd(nextQty),value:rnd(nextValue),averageCost:nextQty>0?rnd(nextValue/nextQty):0,updatedAt:now};updates["inventory/movements/"+mov]={id:mov,date:inv.date,invoiceId:doc.id,journalId:j.id,invoiceJournalId:j.id,...(cogsJournal?{costOfGoodsSoldJournalId:cogsJournal.id}:{}),itemCode:code,warehouseCode:warehouse,kind:inward?"purchase":"sale",quantity:inward?qty:-qty,unitCost:inward?rnd(gross/qty):cogsRow?Number(cogsRow.unitCost||0):Number(stock.averageCost||0),value:inward?gross:-cost,createdAt:now,createdBy:claims.sub,projectCode:inv.projectCode||l.projectCode||"",...(inward?{supplierId:partyId,supplierName:inv.partyName||"",sourcePurchaseInvoiceId:doc.id,sourcePurchaseInvoiceNumber:inv.number||""}:{sourceSalesInvoiceId:doc.id,sourceSalesInvoiceNumber:inv.number||"",costOfGoodsSoldJournalId:cogsJournal&&cogsJournal.id||"",supplierAllocations:cogsRow&&cogsRow.supplierAllocations||[]})};}
+   const invoiceStockGroups=new Map();
+   for(const amountRow of invoiceAmounts.filter(row=>row.line.kind==="stock")){
+    const line=amountRow.line,warehouseCode=id(line.warehouseCode||"default"),itemCode=id(line.itemCode||""),key=warehouseCode+"|"+itemCode;
+    const group=invoiceStockGroups.get(key)||{warehouseCode,itemCode,rows:[]};
+    group.rows.push(amountRow);invoiceStockGroups.set(key,group);
+   }
+   for(const [key,group] of invoiceStockGroups){
+    const warehouse=group.warehouseCode,code=group.itemCode,stock=bal[warehouse]&&bal[warehouse][code]||{quantity:0,value:0,averageCost:0},inward=purchase;
+    const qty=rnd(group.rows.reduce((sum,row)=>sum+num(row.line.quantity),0)),gross=rnd(group.rows.reduce((sum,row)=>sum+Number(row.amount||0),0));
+    if(!inward&&qty>Number(stock.quantity||0)+0.005)throw new Error("إجمالي كمية الصنف "+code+" في الفاتورة أكبر من الرصيد المتاح بالمخزن "+warehouse+".");
+    const cogsRows=cogsStockRows.filter(row=>row.itemCode===code&&row.warehouseCode===warehouse),cost=inward?gross:rnd(cogsRows.reduce((sum,row)=>sum+Number(row.value||0),0)||qty*Number(stock.averageCost||0));
+    if(!inward&&cost>Number(stock.value||0)+0.01)throw new Error("إجمالي تكلفة الصنف "+code+" أكبر من قيمة رصيده المتاح بالمخزن "+warehouse+".");
+    const oldQty=Number(stock.quantity||0),oldValue=Number(stock.value||0),nextQty=inward?oldQty+qty:oldQty-qty,nextValue=inward?oldValue+gross:oldValue-cost;
+    if(nextQty< -0.005||nextValue< -0.01)throw new Error("الفاتورة ستؤدي إلى رصيد مخزون سالب للصنف "+code+".");
+    const mov=uid("MOV"),supplierAllocations=cogsRows.flatMap(row=>Array.isArray(row.supplierAllocations)?row.supplierAllocations.map(allocation=>({...allocation,itemCode:code})):[]),projectCode=String(inv.projectCode||group.rows.map(row=>row.line&&row.line.projectCode).find(Boolean)||group.rows.map(row=>row.line&&row.line.costCenterId).find(Boolean)||"");
+    const unitCost=qty>0?rnd((inward?gross:cost)/qty):0;
+    updates["inventory/balances/"+warehouse+"/"+code]={quantity:rnd(Math.max(0,nextQty)),value:rnd(Math.max(0,nextValue)),averageCost:nextQty>0.005?rnd(nextValue/nextQty):0,updatedAt:now};
+    updates["inventory/movements/"+mov]={
+     id:mov,date:inv.date,invoiceId:doc.id,journalId:j.id,invoiceJournalId:j.id,...(cogsJournal?{costOfGoodsSoldJournalId:cogsJournal.id}:{}),
+     itemCode:code,warehouseCode:warehouse,kind:inward?"purchase":"sale",quantity:inward?qty:-qty,unitCost,value:inward?gross:-cost,
+     createdAt:now,createdBy:claims.sub,projectCode,
+     ...(inward?{supplierId:partyId,supplierName:inv.partyName||"",sourcePurchaseInvoiceId:doc.id,sourcePurchaseInvoiceNumber:inv.number||""}:{
+      sourceSalesInvoiceId:doc.id,sourceSalesInvoiceNumber:inv.number||"",costOfGoodsSoldJournalId:cogsJournal&&cogsJournal.id||"",supplierAllocations
+     })
+    };
+   }
    updates["documentFingerprints/"+inv.fingerprint]={documentId:doc.id,createdAt:now};updates["documents/"+doc.id+"/totals"]=tot;
   }else throw new Error("نوع المستند غير مدعوم في الترحيل");
   if(j){if(!j.number)j.number=journalNumberFor(j.date,j.id);updates["documents/"+docId+"/journalNumber"]=j.number;if(String(j.id)===String(docId))updates["documents/"+docId+"/number"]=j.number;}
