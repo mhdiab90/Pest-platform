@@ -1569,3 +1569,40 @@ test("account statements aggregate control accounts by analytical party, drill i
   assert.match(source, /cell\.z=amountFormat/);
   assert.match(source, /partnerCurrentAccount/);
 });
+
+
+test("sales invoice COGS is a separate linked journal with mandatory item cost selections and grouped inventory balances", () => {
+  assert.match(apiSource, /sourceType:"salesInvoiceCogs"/);
+  assert.match(apiSource, /updates\["documents\/"\+doc\.id\+"\/cogsJournalId"\]=cogsId/);
+  assert.match(apiSource, /updates\["journals\/"\+j\.id\+"\/relatedJournalId"\]=cogsId/);
+  assert.match(apiSource, /next\.cogsLines=await Promise\.all\(body\.cogsLines\.map\(async/);
+  assert.match(apiSource, /يجب تحديد تكلفة ومصدر الصرف لكل بند مخزني في فاتورة المبيعات/);
+  assert.match(apiSource, /const invoiceStockGroups=new Map\(\)/);
+  assert.match(apiSource, /costOfGoodsSoldJournalId:cogsJournal&&cogsJournal\.id/);
+  assert.match(apiSource, /salesInvoiceCogsReversal/);
+  assert.match(source, /const openSalesCogsModal=async invoice/);
+  assert.match(source, /await openSalesCogsModal\(selected\)/);
+  assert.match(source, /cogsLines:selected\.cogsLines/);
+  assert.match(source, /تحديد بنود المخزون وتكلفتها/);
+});
+
+test("manual sales journals are dependent on linked stock issue COGS and can drill to the sales and supplier journals", () => {
+  assert.match(apiSource, /const isManualSalesJournal=/);
+  assert.match(apiSource, /linkedCogs\.sourceType!=="stockIssue"/);
+  assert.match(apiSource, /sourceSalesJournalId:sourceSalesJournalId/);
+  assert.match(apiSource, /relatedCogsJournalId/);
+  assert.match(apiSource, /يجب اعتماد قيد المبيعات المرتبط أولًا/);
+  assert.match(source, /const openStockIssueFromSalesJournal=async salesJournal/);
+  assert.match(source, /فتح قيد المبيعات/);
+  assert.match(source, /فتح طلب تكلفة المبيعات/);
+  assert.match(source, /stockIssueDetail\.stockIssueChange\.sourceSalesJournalId/);
+});
+
+test("analytical account Excel summary splits opening and closing balances into debit and credit columns", () => {
+  assert.match(source, /افتتاحي مدين/);
+  assert.match(source, /افتتاحي دائن/);
+  assert.match(source, /ختامي مدين/);
+  assert.match(source, /ختامي دائن/);
+  assert.match(source, /appendSheet\("ملخص الحساب",summary\)/);
+  assert.match(source, /appendSheet\(group\.name\+" "\+group\.id,detail\)/);
+});
