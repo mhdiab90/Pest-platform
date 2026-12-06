@@ -3849,7 +3849,7 @@ if(action==="submitStockIssue"){
     if(body.cogsLines.length>100)throw new Error("عدد بنود تكلفة المبيعات أكبر من الحد المسموح.");
     const salesStockLines=(next.lines||[]).map((line,index)=>({line,index})).filter(row=>next.invoiceType==="sales"&&row.line&&row.line.kind==="stock");
     const seen=new Set();
-    next.cogsLines=body.cogsLines.map((row,index)=>{
+    next.cogsLines=await Promise.all(body.cogsLines.map(async(row,index)=>{
      if(!row||typeof row!=="object"||Array.isArray(row))throw new Error("بيانات تكلفة الصنف رقم "+(index+1)+" غير صحيحة.");
      const lineIndex=Math.max(0,Math.floor(num(row.invoiceLineIndex))),invoiceLine=salesStockLines.find(item=>item.index===lineIndex);
      if(!invoiceLine||seen.has(lineIndex))throw new Error("بند تكلفة المبيعات رقم "+(index+1)+" لا يطابق بندًا مخزنيًا فريدًا في الفاتورة.");
@@ -3867,7 +3867,7 @@ if(action==="submitStockIssue"){
       if(next.projectCode){const project=adminReadRoot?await adminReadRoot("projects/"+id(next.projectCode)):null,suppliers=Array.isArray(project&&project.vendorCodes)?project.vendorCodes.map(String):[];if(suppliers.length&&!suppliers.includes(result.supplierId))throw new Error("المورد المحدد ليس من الموردين المرتبطين بالمشروع.");}
      }
      return result;
-    });
+    }));
     if(seen.size!==salesStockLines.length)throw new Error("حدد تكلفة ومصدر كل بند مخزني في فاتورة المبيعات قبل الاعتماد.");
    }
    if(Object.prototype.hasOwnProperty.call(body,"manualJournalLines")){
