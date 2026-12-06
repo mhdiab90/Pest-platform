@@ -466,6 +466,7 @@ function FinanceModule(props){
  const [legacyImportPackage,setLegacyImportPackage]=React.useState(null),[legacyImportFileName,setLegacyImportFileName]=React.useState(""),[legacyImportProgress,setLegacyImportProgress]=React.useState(null);
  const [selectedMasterCodes,setSelectedMasterCodes]=React.useState([]);
  const [partyStatement,setPartyStatement]=React.useState({type:'account',id:''}),[partyRows,setPartyRows]=React.useState([]);
+ const [partyStatementView,setPartyStatementView]=React.useState("details");
  const [partnerCurrentAccounts,setPartnerCurrentAccounts]=React.useState([]),[partnerCurrentSelectedUid,setPartnerCurrentSelectedUid]=React.useState(''),[partnerCurrentSearch,setPartnerCurrentSearch]=React.useState(''),[partnerCurrentAttachmentView,setPartnerCurrentAttachmentView]=React.useState(null);
  const [accountDetailCode,setAccountDetailCode]=React.useState(''),[statementJournalId,setStatementJournalId]=React.useState('');
  const [statementJournalRemote,setStatementJournalRemote]=React.useState(null),[statementJournalLoadingId,setStatementJournalLoadingId]=React.useState('');
@@ -4012,6 +4013,47 @@ const renderJournal = function() {
    );
   });
   const closingBalance=running;
+  const analyticInfoForLine=line=>{
+   const lineAccount=accountByCode.get(String(line.accountCode||""))||selectedEntity;
+   const type=String(analyticTypeForAccount(lineAccount,line)||selectedEntity&&selectedEntity.subledgerType||"").trim();
+   const partyId=String(line.partyId||"").trim();
+   const sourceName=String(line.partyName||"").trim();
+   const partyName=sourceName||(partyId?accountAnalysisLabelForParty(type,partyId):"بدون طرف تحليلي");
+   const identity=partyId?partyId:(sourceName?"name:"+sourceName:"__unassigned__");
+   return {type,partyId,partyName,key:type+"|"+identity};
+  };
+  const hasAnalyticalSubledger=Boolean(selectedEntity&&(
+   (selectedAccountData&&selectedAccountData.codes||[selectedCode]).some(code=>{const account=accountByCode.get(String(code));return Boolean(account&&account.subledgerType);})||
+   allStatementRows.some(line=>line.partyType||line.partyId||line.partyName)
+  ));
+  const analyticPartyMap=new Map();
+  const addAnalyticPartyLine=(line,isOpening)=>{
+   const info=analyticInfoForLine(line);
+   let summary=analyticPartyMap.get(info.key);
+   if(!summary){
+    summary={key:info.key,type:info.type,partyId:info.partyId,partyName:info.partyName,openingRaw:0,debit:0,credit:0,lines:[]};
+    analyticPartyMap.set(info.key,summary);
+   }
+   summary.lines.push(line);
+   if(isOpening)summary.openingRaw+=n(line.debit)-n(line.credit);
+   else{summary.debit+=n(line.debit);summary.credit+=n(line.credit);}
+  };
+  openingRows.forEach(line=>addAnalyticPartyLine(line,true));
+  movementRows.forEach(line=>addAnalyticPartyLine(line,false));
+  const analyticPartyRows=Array.from(analyticPartyMap.values()).map(summary=>{
+   const openingBalance=normalSide==="credit"?-summary.openingRaw:summary.openingRaw;
+   const closingBalance=openingBalance+(normalSide==="credit"?summary.credit-summary.debit:summary.debit-summary.credit);
+   return Object.assign({},summary,{openingBalance,closingBalance});
+  }).sort((a,b)=>String(a.partyName||"").localeCompare(String(b.partyName||""),"ar"));
+  const analyticPartyTableRows=analyticPartyRows.map(summary=>h("tr",{key:summary.key,className:"border-t"},
+   h("td",{className:"p-2 min-w-[190px] font-semibold"},summary.partyName),
+   h("td",{className:"p-2 whitespace-nowrap"},summary.type?accountAnalysisTypeLabel(summary.type):"طرف تحليلي"),
+   h("td",{className:"p-2 text-end whitespace-nowrap"},labelBalance(summary.openingBalance)),
+   h("td",{className:"p-2 text-end"},fmt(summary.debit)),
+   h("td",{className:"p-2 text-end"},fmt(summary.credit)),
+   h("td",{className:"p-2 text-end font-bold whitespace-nowrap"},labelBalance(summary.closingBalance))
+  ));
+  const showAnalyticBalances=Boolean(hasAnalyticalSubledger&&partyStatementView==="balances");
   const executeStatement=()=>{
    if(!selectedEntity||!selectedAccountData){setError("اختر حسابًا من دليل الحسابات أولًا.");return;}
    setPartyStatement({type:"account",id:selectedCode});
@@ -4025,52 +4067,120 @@ const renderJournal = function() {
    if(!selectedEntity||!selectedAccountData){setError("اختر حسابًا من دليل الحسابات قبل التصدير.");return;}
    try{
     const workbook=Excel.utils.book_new(),amountFormat="#,##0.00;[Red]-#,##0.00;0.00";
-    const data=[
-     ["كشف حساب أستاذ عام"],
-     ["الحساب",entitySummary],
-     ["الفترة",String(period.from||"")+" إلى "+String(period.to||"")],
-     ["الرصيد الافتتاحي",labelBalance(openingBalance)],
-     [],
-     ["التاريخ","المرجع","رقم القيد","الحساب","البيان والمرفقات","الطرف التحليلي / مركز التكلفة","مدين","دائن","الرصيد الجاري"]
-    ];
-    let exportRunning=openingBalance;
-    movementRows.forEach(line=>{
-     exportRunning+=normalSide==="credit"?n(line.credit)-n(line.debit):n(line.debit)-n(line.credit);
-     const account=accounts.find(item=>String(item.code)===String(line.accountCode));
-     const center=centers.find(item=>String(item.code)===String(line.costCenterId));
-     const journal=statementJournalMap.get(String(line.journalId||""));
-     const partyLabel=line.partyName||(line.partyType&&line.partyId?accountAnalysisLabelForParty(line.partyType,line.partyId):line.partyId||"");
-     data.push([
-      line.date||journal&&journal.date||"",
-      line.reference||line.invoiceNumber||journal&&journal.reference||"",
-      line.journalNumber||journal&&(journal.number||journal.journalNumber)||line.journalId||"",
-      String(line.accountCode||"")+" — "+String(account&&account.name||""),
-      line.description||line.journalDescription||"",
-      [partyLabel,center&&center.name||line.costCenterId||line.projectCode].filter(Boolean).join(" / "),
-      n(line.debit),n(line.credit),exportRunning
-     ]);
-    });
-    data.push(["","","","","","إجمالي حركة الفترة",totalDebit,totalCredit,exportRunning]);
-    data.push(["الرصيد الختامي",labelBalance(exportRunning)]);
-    const sheet=Excel.utils.aoa_to_sheet(data);
-    Object.keys(sheet).forEach(key=>{
-     if(key[0]==="!")return;
-     const cell=sheet[key];
-     if(cell&&typeof cell.v==="number"){
-      cell.t="n";cell.z=amountFormat;
-      cell.s=Object.assign({},cell.s||{},{numFmt:amountFormat,alignment:{horizontal:"right"}});
+    workbook.Props={Title:"كشف حساب "+entitySummary,Subject:"Pest Platform financial statement",Author:currentUser&&(currentUser.fullName||currentUser.username||currentUser.email)||"Pest Platform",CreatedDate:new Date()};
+    const buildFormattedSheet=(title,meta,headers,rows,widths)=>{
+     const aoa=[[title],[meta],[],headers,...rows],sheet=Excel.utils.aoa_to_sheet(aoa);
+     const columnCount=Math.max(1,...aoa.map(row=>row.length)),lastColumn=columnCount-1;
+     const cellAt=(row,column)=>Excel.utils.encode_cell({r:row,c:column});
+     const bottomBorder={style:"thin",color:{rgb:"D7E0EA"}};
+     sheet["!views"]=[{RTL:true,state:"frozen",ySplit:4,topLeftCell:"A5"}];
+     sheet["!cols"]=Array.from({length:columnCount},(_,column)=>({wch:widths&&widths[column]||Math.min(46,Math.max(12,...aoa.map(row=>String(row[column]===undefined?"":row[column]).length+2)))}));
+     sheet["!rows"]=[{hpt:30},{hpt:20},{hpt:8},{hpt:28}];
+     sheet["!merges"]=[{s:{r:0,c:0},e:{r:0,c:lastColumn}}];
+     const styleRow=(row,style)=>{for(let column=0;column<columnCount;column++){const address=cellAt(row,column);if(sheet[address])sheet[address].s=style;}};
+     styleRow(0,{fill:{patternType:"solid",fgColor:{rgb:"17365D"}},font:{name:"Arial",sz:16,bold:true,color:{rgb:"FFFFFF"}},alignment:{horizontal:"center",vertical:"center"}});
+     styleRow(1,{fill:{patternType:"solid",fgColor:{rgb:"EAF0F6"}},font:{name:"Arial",sz:10,color:{rgb:"475569"}},alignment:{horizontal:"right",vertical:"center"}});
+     styleRow(3,{fill:{patternType:"solid",fgColor:{rgb:"1F4E78"}},font:{name:"Arial",sz:10,bold:true,color:{rgb:"FFFFFF"}},alignment:{horizontal:"center",vertical:"center",wrapText:true},border:{bottom:{style:"medium",color:{rgb:"17365D"}}}});
+     for(let rowIndex=4;rowIndex<aoa.length;rowIndex++){
+      for(let column=0;column<columnCount;column++){
+       const address=cellAt(rowIndex,column);
+       if(sheet[address])sheet[address].s={font:{name:"Arial",sz:10,color:{rgb:"1F2937"}},fill:{patternType:"solid",fgColor:{rgb:rowIndex%2===0?"F3F6FA":"FFFFFF"}},alignment:{horizontal:"right",vertical:"center",wrapText:true},border:{bottom:bottomBorder}};
+      }
      }
-    });
-    sheet["!views"]=[{RTL:true}];
-    sheet["!cols"]=[{wch:14},{wch:18},{wch:18},{wch:30},{wch:44},{wch:32},{wch:16},{wch:16},{wch:18}];
+     Object.keys(sheet).forEach(address=>{
+      if(address[0]==="!")return;
+      const cell=sheet[address];
+      if(cell&&typeof cell.v==="number"){
+       cell.t="n";cell.z=amountFormat;
+       cell.s=Object.assign({},cell.s||{},{numFmt:amountFormat,alignment:Object.assign({},cell.s&&cell.s.alignment||{},{horizontal:"right"})});
+      }
+     });
+     if(aoa.length>4)sheet["!autofilter"]={ref:"A4:"+cellAt(aoa.length-1,lastColumn)};
+     sheet["!pageSetup"]={orientation:"landscape",fitToWidth:1,fitToHeight:0};
+     sheet["!margins"]={left:0.25,right:0.25,top:0.5,bottom:0.5,header:0.2,footer:0.2};
+     return sheet;
+    };
+    const sideAmounts=value=>{
+     const side=value>=0?normalSide:(normalSide==="debit"?"credit":"debit"),amount=Math.abs(value);
+     return {debit:side==="debit"?amount:0,credit:side==="credit"?amount:0};
+    };
+    const balanceHeaders=["الطرف / الحساب","نوع الطرف","الرصيد الافتتاحي مدين","الرصيد الافتتاحي دائن","مدين الفترة","دائن الفترة","الرصيد الختامي مدين","الرصيد الختامي دائن"];
+    const balanceRows=hasAnalyticalSubledger
+     ?analyticPartyRows.map(summary=>{
+       const opening=sideAmounts(summary.openingBalance),closing=sideAmounts(summary.closingBalance);
+       return [summary.partyName,summary.type?accountAnalysisTypeLabel(summary.type):"طرف تحليلي",opening.debit,opening.credit,summary.debit,summary.credit,closing.debit,closing.credit];
+      })
+     :(()=>{
+       const opening=sideAmounts(openingBalance),closing=sideAmounts(closingBalance);
+       return [[entitySummary,"حساب أستاذ",opening.debit,opening.credit,totalDebit,totalCredit,closing.debit,closing.credit]];
+      })();
+    const balanceSheet=buildFormattedSheet(hasAnalyticalSubledger?"أرصدة الأطراف":"ملخص أرصدة الحساب", "الحساب: "+entitySummary+" | الفترة: "+String(period.from||"")+" إلى "+String(period.to||"")+" | الرصيد الختامي محسوب وفق طبيعة الحساب",balanceHeaders,balanceRows,[34,23,19,19,17,17,19,19]);
+    Excel.utils.book_append_sheet(workbook,balanceSheet,"أرصدة الأطراف");
+
+    const detailHeaders=["التاريخ","رقم القيد","مصدر القيد","رقم المستند / المرجع","الحساب","البيان","الطرف التحليلي","مركز التكلفة","مدين","دائن","الرصيد الجاري"];
+    const createDetailRows=(lines,startingBalance)=>{
+     let runningBalance=startingBalance;
+     const rows=[["","","","","","","","الرصيد الافتتاحي","","",labelBalance(startingBalance)]];
+     let debit=0,credit=0;
+     lines.forEach(line=>{
+      runningBalance+=normalSide==="credit"?n(line.credit)-n(line.debit):n(line.debit)-n(line.credit);
+      debit+=n(line.debit);credit+=n(line.credit);
+      const lineAccount=accountByCode.get(String(line.accountCode||""));
+      const center=centers.find(item=>String(item.code)===String(line.costCenterId||""));
+      const journal=statementJournalMap.get(String(line.journalId||""))||{};
+      const sourceId=String(line.sourceId||journal.sourceId||"");
+      const sourceDocument=documents.find(item=>String(item.id||"")===sourceId)||{};
+      const partyInfo=analyticInfoForLine(line);
+      const partyText=line.partyName||(line.partyId?accountAnalysisLabelForParty(partyInfo.type,line.partyId):partyInfo.partyName);
+      rows.push([
+       line.date||journal.date||"",
+       line.journalNumber||journal.number||journal.journalNumber||line.journalId||"",
+       journalSourceLabel(journal),
+       sourceDocument.number||sourceDocument.reference||line.reference||journal.reference||sourceId,
+       String(line.accountCode||"")+" — "+String(lineAccount&&lineAccount.name||""),
+       line.description||line.journalDescription||journal.description||"",
+       partyText||"",
+       center&&center.name||line.costCenterId||line.projectCode||"",
+       n(line.debit),n(line.credit),runningBalance
+      ]);
+     });
+     rows.push(["","","","","","","","إجمالي حركة الفترة",debit,credit,runningBalance]);
+     rows.push(["","","","","","","","الرصيد الختامي","","",labelBalance(runningBalance)]);
+     return rows;
+    };
+    const sheet=buildFormattedSheet("كشف حساب أستاذ عام","الحساب: "+entitySummary+" | الفترة: "+String(period.from||"")+" إلى "+String(period.to||""),detailHeaders,createDetailRows(movementRows,openingBalance),[14,24,23,30,30,44,28,22,16,16,18]);
     Excel.utils.book_append_sheet(workbook,sheet,"كشف الحساب");
+
+    if(hasAnalyticalSubledger){
+     const usedSheetNames=new Set(workbook.SheetNames);
+     const makeSheetName=value=>{
+      const base=String(value||"طرف").replace(/[\\/?*:[\]]/g," ").trim().slice(0,31)||"طرف";
+      let candidate=base,index=2;
+      while(usedSheetNames.has(candidate)){
+       const suffix="_"+index++;
+       candidate=base.slice(0,31-suffix.length)+suffix;
+      }
+      usedSheetNames.add(candidate);
+      return candidate;
+     };
+     analyticPartyRows.forEach((summary,index)=>{
+      const partyLines=movementRows.filter(line=>analyticInfoForLine(line).key===summary.key);
+      const partyTitle="كشف حساب الطرف: "+summary.partyName;
+      const partyMeta="الحساب: "+entitySummary+" | الطرف: "+summary.partyName+" | الفترة: "+String(period.from||"")+" إلى "+String(period.to||"")+" | النوع: "+(summary.type?accountAnalysisTypeLabel(summary.type):"طرف تحليلي");
+      const partySheet=buildFormattedSheet(partyTitle,partyMeta,detailHeaders,createDetailRows(partyLines,summary.openingBalance),[14,24,23,30,30,44,28,22,16,16,18]);
+      const identity=summary.partyId||String(index+1);
+      Excel.utils.book_append_sheet(workbook,partySheet,makeSheetName("طرف_"+summary.partyName+"_"+identity));
+     });
+    }
     Excel.writeFile(workbook,"كشف_حساب_"+String(selectedCode).replace(/[^A-Za-z0-9_-]/g,"")+".xlsx");
+    setNotice("تم تصدير كشف الحساب وملخص الأرصدة وكشوف الأطراف التحليلية إلى Excel بنجاح.");
    }catch(error){setError("تعذر تصدير كشف الحساب: "+(error.message||String(error)));}
   };
   return h("div",{className:"space-y-4"},
    panel("كشف حساب الأستاذ العام","اختر حسابًا واحدًا من شجرة دليل الحسابات. يشمل الكشف الحساب المختار وجميع حساباته الفرعية، مع رصيد افتتاحي وحركات الفترة ورصيد تراكمي ومرفقات القيود.",h("div",{className:"space-y-3"},
-    h("div",{className:"grid grid-cols-1 md:grid-cols-3 gap-3 items-end"},
+    h("div",{className:"grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-3 items-end"},
      select("نوع كشف الحساب",selectedCode,value=>{setPartyStatement({type:"account",id:value});setNotice("");setError("");},accountTreeOptions,"account-statement-chart"),
+     select("طبيعة العرض",partyStatementView,value=>{setPartyStatementView(value);setNotice("");setError("");},[{value:"details",label:"تفصيلي"},{value:"balances",label:"بالأرصدة"}],"account-statement-view"),
      field("من شهر",period.from,value=>setPeriod(old=>Object.assign({},old,{from:value})),"month"),
      field("إلى شهر",period.to,value=>setPeriod(old=>Object.assign({},old,{to:value})),"month"),
      button("عرض كشف الحساب",executeStatement,"primary",busy||!selectedCode),
@@ -4083,8 +4193,9 @@ const renderJournal = function() {
      metric("إجمالي الدائن",fmt(totalCredit)),
      metric("الرصيد الختامي",labelBalance(closingBalance))
     ):null,
-    selectedEntity?table(["التاريخ","المرجع","رقم القيد","الحساب","البيان والمرفقات","الطرف التحليلي / مركز التكلفة","مدين","دائن","الرصيد"],movementTableRows):h("div",{className:"rounded-lg border border-dashed p-6 text-center text-sm text-slate-500"},"اختر حسابًا من شجرة دليل الحسابات لعرض كشف الأستاذ."),
-    selectedEntity&&!movementRows.length?h("div",{className:"rounded-lg bg-slate-50 p-3 text-sm text-slate-500"},"لا توجد حركات خلال الفترة المحددة. يظهر الرصيد الافتتاحي بالأعلى إذا كانت هناك حركات سابقة."):null
+    showAnalyticBalances?table(["الطرف التحليلي","نوع الطرف","الرصيد الافتتاحي","مدين الفترة","دائن الفترة","الرصيد الختامي"],analyticPartyTableRows):selectedEntity?table(["التاريخ","المرجع","رقم القيد","الحساب","البيان والمرفقات","الطرف التحليلي / مركز التكلفة","مدين","دائن","الرصيد"],movementTableRows):h("div",{className:"rounded-lg border border-dashed p-6 text-center text-sm text-slate-500"},"اختر حسابًا من شجرة دليل الحسابات لعرض كشف الأستاذ."),
+    selectedEntity&&partyStatementView==="balances"&&!hasAnalyticalSubledger?h("div",{className:"rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800"},"هذا الحساب لا يحتوي على أطراف تحليلية؛ لذلك يتم عرض جميع الحركات بالتفصيل دون تجميع."):null,
+    selectedEntity&&!movementRows.length&&(!showAnalyticBalances||!analyticPartyRows.length)?h("div",{className:"rounded-lg bg-slate-50 p-3 text-sm text-slate-500"},"لا توجد حركات خلال الفترة المحددة. يظهر الرصيد الافتتاحي بالأعلى إذا كانت هناك حركات سابقة."):null
    ))
   );
  };
@@ -7709,5 +7820,5 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   h('p',{className:'text-xs text-slate-400'},'الأرصدة القديمة في متابعة المشروعات والعهد لا تُنقل تلقائيًا إلى الحسابات. يلزم إعداد واعتماد الأرصدة الافتتاحية.'))
 }
 window.PEST_FINANCE_MODULE=FinanceModule;
- window.PEST_FINANCE_MODULE_VERSION="20261206-stock-issue-drafts-v5";
+ window.PEST_FINANCE_MODULE_VERSION="20261206-party-statement-balances-v1";
 })();

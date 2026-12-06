@@ -98,6 +98,13 @@ test("unified account statement selects only chart accounts in hierarchical orde
   assert.match(statement, /الرصيد الافتتاحي/);
   assert.match(statement, /الرصيد الختامي/);
   assert.match(statement, /book_append_sheet\(workbook,sheet,"كشف الحساب"\)/);
+  assert.match(statement, /select\("طبيعة العرض",partyStatementView/);
+  assert.match(statement, /const hasAnalyticalSubledger=/);
+  assert.match(statement, /const analyticPartyRows=/);
+  assert.match(statement, /showAnalyticBalances/);
+  assert.match(statement, /book_append_sheet\(workbook,balanceSheet,"أرصدة الأطراف"\)/);
+  assert.match(statement, /makeSheetName\("طرف_/);
+
   assert.doesNotMatch(statement, /typeOptions/);
 });
 
