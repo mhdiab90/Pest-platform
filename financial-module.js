@@ -4607,7 +4607,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
        h("td",{className:"p-2 text-end"},fmt(line.averageCost)),
        h("td",{className:"p-2 text-end font-bold"},fmt(Number(line.quantity||0)*Number(line.unitCost||0)))
       );
-     }))),
+     })))),
      h("div",{className:"flex flex-wrap justify-end gap-2"},button("إلغاء",()=>setSalesCogsModal(null),"muted"),button("حفظ اختيار الأصناف والتكلفة",saveSalesCogsSelection,"primary",busy))
     )
    ):null,
