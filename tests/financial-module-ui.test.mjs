@@ -1643,16 +1643,33 @@ test("inventory work is unified into one warehouse screen with stock issue, grou
 });
 
 
-test("opening a stock issue draft switches to the journal screen before refreshing inventory data",()=>{
+test("stock issue draft refreshes first and mounts its editable journal modal on the journal screen",()=>{
   const open=source.indexOf('const openJournalModal=doc=>{');
   const submit=source.indexOf('const submitStockIssue=async(formOverride)=>{');
   const submitEnd=source.indexOf('const submitStockIssueDraft=async',submit);
   assert.ok(open>=0&&submit>=0&&submitEnd>submit);
   assert.match(source.slice(open,open+220),/setTab\("journal"\)/);
   const flow=source.slice(submit,submitEnd);
-  assert.ok(flow.indexOf('api("?resource=document&id="+encodeURIComponent(result.id))')<flow.indexOf('Promise.allSettled([refresh(),loadInventoryMovements()])'));
+  assert.ok(flow.indexOf('Promise.allSettled([refresh(),loadInventoryMovements()])')<flow.indexOf('api("?resource=document&id="+encodeURIComponent(result.id))'));
   assert.match(flow,/openJournalModal\(journalResult\.item\)/);
   assert.match(flow,/تم حفظ إذن الصرف والقيد كمسودة/);
+  assert.ok(source.includes('!(stockIssueDraft&&(tab==="inventory"||tab==="journal"))'));
+  const journalStart=source.indexOf("const renderJournal = function()");
+  const journalEnd=source.indexOf("const renderInvoices = function()",journalStart);
+  assert.ok(journalStart>=0&&journalEnd>journalStart);
+  assert.match(source.slice(journalStart,journalEnd),/renderReviewJournalEditor\(\)/);
+});
+
+test("inventory movement report keeps the three actions inline and uses compact single-line rows",()=>{
+  const start=source.indexOf("const renderInventory=()=>{");
+  const end=source.indexOf("const masterPermissionModule=",start);
+  assert.ok(start>=0&&end>start);
+  const inventory=source.slice(start,end);
+  assert.match(inventory,/flex flex-nowrap items-center gap-1 whitespace-nowrap/);
+  assert.match(inventory,/movementRows,undefined,\{compact:true\}/);
+  assert.match(inventory,/max-w-\[150px\] truncate/);
+  assert.match(inventory,/button\("صرف",[\s\S]*?,true\):null/);
+  assert.match(source,/const button=\(label,fn,kind,disabled,compact\)=>/);
 });
 
 test("stock movement issue action collects multiple items into a saved draft with an editable journal",()=>{
