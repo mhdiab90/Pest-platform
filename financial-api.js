@@ -4052,7 +4052,7 @@ if(action==="submitStockIssue"){
     u["journals/"+id(doc.revisionOf)+"/revisionRejectedAt"]=now;
     u["journals/"+id(doc.revisionOf)+"/revisionRejectedBy"]=claims.sub;
    }
-   if(doc.type==="journal"&&(!doc.sourceType||doc.sourceType==="manual")&&doc.relatedCogsJournalId){
+   if(doc.type==="journal"&&!["invoice","salesInvoiceCogs","salesInvoiceCogsReversal","stockIssue","stockIssueReversal","journalReversal","journalRevision"].includes(String(doc.sourceType||""))&&doc.relatedCogsJournalId){
     const cogsId=id(doc.relatedCogsJournalId),cogs=await adminRead("documents/"+cogsId);
     if(cogs&&cogs.type==="journal"&&cogs.sourceType==="stockIssue"&&["pending_review","needs_correction"].includes(String(cogs.status||""))){
      u["documents/"+cogsId+"/status"]=decision==="reject"?"rejected":"needs_correction";
