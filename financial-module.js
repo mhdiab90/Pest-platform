@@ -731,7 +731,7 @@ function FinanceModule(props){
   if(!selectedFiles.length)return {uploaded:0,failures:[]};
   if(!entityId){const message='تعذر تحديد رقم القيد لربط المرفق.';if(!quiet)setError(message);return {uploaded:0,failures:[message]};}
   const pending=['pending_review','duplicate_review','needs_correction'].includes(String(record.status||''));
-  const stockIssue=record&&record.type==='stockIssue';
+  const stockIssue=Boolean(record&&(record.type==='stockIssue'||record.sourceType==='stockIssue'));
   const permitted=stockIssue?(canFinance('inventory','add')||canFinance('inventory','edit')||canFinance('review','edit')):pending?(canFinance('review','edit')||canFinance('journal','add')||canFinance('journal','edit')):(canFinance('journal','add')||canFinance('journal','edit'));
   if(!permitted){const message=stockIssue?'إضافة مرفق لأمر الصرف تتطلب صلاحية المخزن أو المراجعة.':pending?'إضافة مرفق لقيد المراجعة تتطلب صلاحية المراجعة أو إضافة/تعديل القيود.':'إضافة مرفق لقيد مرحّل تتطلب صلاحية إضافة أو تعديل القيود.';if(!quiet)setError(message);return {uploaded:0,failures:selectedFiles.map(file=>(file.name||'ملف')+': '+message)};}
   if(!keepBusy)setBusy(true);
@@ -753,7 +753,7 @@ function FinanceModule(props){
  const journalAttachmentUploadControl=record=>{
   if(!record||!["journal","stockIssue"].includes(record.type))return null;
   const pending=['pending_review','duplicate_review','needs_correction'].includes(String(record.status||''));
-  const stockIssue=record.type==='stockIssue';
+  const stockIssue=record.type==='stockIssue'||record.sourceType==='stockIssue';
   const permitted=stockIssue?(canFinance('inventory','add')||canFinance('inventory','edit')||canFinance('review','edit')):pending?(canFinance('review','edit')||canFinance('journal','add')||canFinance('journal','edit')):(canFinance('journal','add')||canFinance('journal','edit'));
   if(!permitted)return null;
   return h('label',{className:'inline-flex items-center gap-2 rounded-lg border border-dashed border-blue-300 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800 cursor-pointer hover:bg-blue-100'},(stockIssue?"＋ إضافة مرفق لأمر الصرف":"＋ إضافة مرفق للقيد"),h('input',{type:'file',multiple:true,accept:'image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt',disabled:busy,className:'hidden',onChange:event=>{const files=event.target.files;if(files&&files.length)void uploadJournalAttachments(files,record);event.target.value='';}}));
@@ -2716,6 +2716,11 @@ const submitJournal=async()=>{
    else setJournal(old=>Object.assign({},old,{id:result.id}));
    setJournalFiles([]);
    await refresh();
+   const manualSalesCustomerLine=(payload.lines||[]).some(line=>String(line.accountCode||"")==="1210"&&String(line.partyType||"")==="customer"&&n(line.debit)>0);
+   const manualSalesRevenueLine=(payload.lines||[]).some(line=>{const account=posting.find(item=>String(item.code)===String(line.accountCode));return account&&account.type==="revenue"&&n(line.credit)>0;});
+   if(result.status==="pending_review"&&manualSalesCustomerLine&&manualSalesRevenueLine&&!payload.sourceType){
+    void openStockIssueFromSalesJournal(Object.assign({},payload,result,{id:result.id,type:"journal",status:result.status}));
+   }
    if(attachmentResult.failures.length)setError('تم حفظ القيد، لكن تعذر رفع بعض المرفقات: '+attachmentResult.failures.join(' · ')+'. افتح القيد من قائمته واستخدم «إضافة مرفق للقيد» لإعادة رفع الملفات المتبقية.');
   }catch(e){setError(e.message||String(e));}
   finally{setBusy(false);}
@@ -4613,7 +4618,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
    const party=x.partyName||x.counterpartyName||x.supplierName||x.customerName||(Array.isArray(x.analyticParties)?x.analyticParties.join('، '):'')||'—';
    const project=x.projectName||x.projectCode||'—',amount=Number(x.total||x.amount||0),currency=x.currency||'EGP';
    const errors=Array.isArray(x.errors)?x.errors:[],warnings=Array.isArray(x.warnings)?x.warnings:[];
-   const typeLabel=x.type==='journal'?'قيد يومية':x.type==='invoice'?(x.invoiceType==='purchase'?'فاتورة مشتريات':'فاتورة مبيعات'):x.type==='cash'?'الخزينة':x.type==='bank'?'البنوك':x.type||'—';
+   const typeLabel=x.type==='journal'&&x.sourceType==='stockIssue'?'صرف مخزني / تكلفة مبيعات':x.type==='journal'?'قيد يومية':x.type==='invoice'?(x.invoiceType==='purchase'?'فاتورة مشتريات':'فاتورة مبيعات'):x.type==='cash'?'الخزينة':x.type==='bank'?'البنوك':x.type||'—';
    return h('tr',{key:x.id,className:'border-t align-top'},
     h('td',{className:'p-2 min-w-[170px]'},h('div',{className:'font-bold text-slate-800'},number),title&&title!==number?h('div',{className:'text-[10px] text-slate-500 mt-1'},title):null),
     h('td',{className:'p-2 min-w-[210px]'},h('div',{className:'whitespace-normal font-medium'},x.description||title||'—'),x.reference?h('div',{className:'text-[10px] text-slate-500 mt-1'},'المرجع: '+x.reference):null,Number(x.lineCount||0)>0?h('div',{className:'text-[10px] text-slate-500 mt-1'},'عدد السطور: '+x.lineCount):null),
