@@ -3917,6 +3917,8 @@ if(action==="submitStockIssue"){
     });
    }
    normalizeInvoiceStockExpenseLines(next,chart);
+   const salesStockLineCount=next.invoiceType==="sales"?(next.lines||[]).filter(line=>line&&line.kind==="stock").length:0;
+   if(salesStockLineCount>0&&!Array.isArray(body.cogsLines)&&!Array.isArray(previous.cogsLines))throw new Error("يجب تحديد تكلفة ومصدر الصرف لكل بند مخزني في فاتورة المبيعات قبل الاعتماد.");
    if(Array.isArray(body.cogsLines)){
     if(body.cogsLines.length>100)throw new Error("عدد بنود تكلفة المبيعات أكبر من الحد المسموح.");
     const salesStockLines=(next.lines||[]).map((line,index)=>({line,index})).filter(row=>next.invoiceType==="sales"&&row.line&&row.line.kind==="stock");
