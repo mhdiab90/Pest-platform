@@ -4375,8 +4375,44 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     const applied=rnd(Math.min(tot.total,Math.max(0,customerAdvance)));
     if(applied)lines.push({accountCode:"2130",debit:applied,credit:0,description:"تسوية دفعة مقدمة من العميل",partyType:"customer",partyId},{accountCode:customerControlCode,debit:0,credit:applied,description:"تسوية دفعة مقدمة من العميل",partyType:"customer",partyId});
    }
-   const bal=(await adminRead("inventory/balances"))||{};
-   if(!purchase){for(const l of lines.filter(x=>x.itemCode)){const stock=bal[l.warehouseCode]&&bal[l.warehouseCode][l.itemCode]||{quantity:0,averageCost:0};if(Number(stock.quantity||0)<l.quantity)throw new Error("الرصيد غير كافٍ للصنف "+l.itemCode);const cost=rnd(l.quantity*Number(stock.averageCost||0));lines.push({accountCode:"5100",debit:cost,credit:0,description:"تكلفة مبيعات "+l.description,itemCode:l.itemCode,quantity:l.quantity,warehouseCode:l.warehouseCode,costCenterId:l.costCenterId||(projectCenter&&projectCenter.code)||"",projectCode:inv.projectCode||l.projectCode||"",sourceSalesInvoiceId:doc.id,sourceSalesInvoiceNumber:inv.number||""},{accountCode:"1300",debit:0,credit:cost,description:"صرف مخزون "+l.description,itemCode:l.itemCode,quantity:l.quantity,warehouseCode:l.warehouseCode,projectCode:inv.projectCode||"",sourceSalesInvoiceId:doc.id,sourceSalesInvoiceNumber:inv.number||""});}}
+   const bal=(await adminRead("inventory/balances"))||{},cogsLines=[],cogsStockRows=[];
+   let cogsProject=null,cogsSupplierInvoices=[];
+   if(!purchase&&inv.projectCode&&adminReadRoot){
+    cogsProject=await adminReadRoot("projects/"+id(inv.projectCode));
+    if(cogsProject){
+     const supplierCodes=Array.isArray(cogsProject.vendorCodes)?cogsProject.vendorCodes.map(String):[];
+     if(supplierCodes.length){
+      const allDocuments=(await adminRead("documents"))||{};
+      cogsSupplierInvoices=Object.entries(allDocuments).filter(([key,item])=>item&&item.type==="invoice"&&item.invoiceType==="purchase"&&item.status==="posted"&&supplierCodes.includes(String(item.partyId||""))&&(
+       String(item.projectCode||"")===String(inv.projectCode)||String(item.projectCode||"")===""||
+       (item.lines||[]).some(line=>String(line&&line.costCenterId||"")===String(inv.projectCode))
+      )).map(([key,item])=>({...item,id:item.id||key}));
+     }
+    }
+   }
+   if(!purchase){
+    for(const amountRow of invoiceAmounts.filter(row=>row.line.kind==="stock")){
+     const l=amountRow.line,warehouse=id(l.warehouseCode||"default"),code=id(l.itemCode),stock=bal[warehouse]&&bal[warehouse][code]||{quantity:0,value:0,averageCost:0},qty=num(l.quantity);
+     if(Number(stock.quantity||0)<qty)throw new Error("الرصيد غير كافٍ للصنف "+l.itemCode+" في المخزن "+warehouse);
+     const cost=rnd(qty*Number(stock.averageCost||0)),supplierAllocations=[];
+     if(cogsProject){
+      const linkedSuppliers=Array.isArray(cogsProject.vendorCodes)?cogsProject.vendorCodes.map(String):[];
+      cogsSupplierInvoices.filter(purchaseInvoice=>linkedSuppliers.includes(String(purchaseInvoice.partyId||""))).forEach(purchaseInvoice=>{
+       (purchaseInvoice.lines||[]).forEach(purchaseLine=>{
+        if(purchaseLine&&purchaseLine.kind==="stock"&&String(purchaseLine.itemCode||"")===code){
+         supplierAllocations.push({supplierId:String(purchaseInvoice.partyId||""),supplierName:txt(purchaseInvoice.partyName||"",180),sourcePurchaseInvoiceId:String(purchaseInvoice.id||""),sourcePurchaseInvoiceNumber:txt(purchaseInvoice.number||"",120),sourcePurchaseJournalId:String(purchaseInvoice.journalId||""),purchaseDate:purchaseInvoice.date||"",quantity:Number(purchaseLine.quantity||0),unitCost:rnd(Number(purchaseLine.unitPrice||purchaseLine.amount||0)),description:txt(purchaseLine.description||"",180)});
+        }
+       });
+      });
+      supplierAllocations.sort((a,b)=>String(a.purchaseDate).localeCompare(String(b.purchaseDate)));
+     }
+     const projectCode=String(l.projectCode||inv.projectCode||projectCenter&&projectCenter.projectCode||projectCenter&&projectCenter.code||"");
+     const common={itemCode:code,quantity:qty,warehouseCode:warehouse,unitCost:Number(stock.averageCost||0),costCenterId:l.costCenterId||(projectCenter&&projectCenter.code)||projectCode,projectCode,sourceSalesInvoiceId:doc.id,sourceSalesInvoiceNumber:inv.number||"",sourceCustomerId:partyId,sourceCustomerName:inv.partyName||"",supplierId:supplierAllocations[0]&&supplierAllocations[0].supplierId||"",supplierName:supplierAllocations[0]&&supplierAllocations[0].supplierName||"",sourcePurchaseInvoiceId:supplierAllocations[0]&&supplierAllocations[0].sourcePurchaseInvoiceId||"",sourcePurchaseInvoiceNumber:supplierAllocations[0]&&supplierAllocations[0].sourcePurchaseInvoiceNumber||"",stockLotAllocations:supplierAllocations};
+     cogsLines.push({...common,accountCode:"5100",debit:cost,credit:0,description:"تكلفة مبيعات "+l.description});
+     cogsLines.push({...common,accountCode:"1300",debit:0,credit:cost,description:"صرف مخزون "+l.description,stockIssueInventory:true});
+     cogsStockRows.push({itemCode:code,warehouseCode:warehouse,quantity:qty,unitCost:Number(stock.averageCost||0),value:cost,projectCode,supplierAllocations,description:txt(l.description||"",250)});
+    }
+   }
    const manualLines=normalizeJournalAnalyticLines(Array.isArray(inv.manualJournalLines)?inv.manualJournalLines:[],chart);
    manualLines.forEach((line,index)=>{
     const account=chart[String(line.accountCode||"")],debit=Number(line.debit||0),credit=Number(line.credit||0);
@@ -4390,7 +4426,18 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
    });
    const check=balance(lines);if(Math.abs(check.difference)>0.01)throw new Error("القيد الناتج غير متوازن: "+check.difference);
    j={id:uid("JRN"),date:inv.date,description:(purchase?"فاتورة مشتريات ":"فاتورة مبيعات ")+inv.number,reference:inv.number,sourceType:"invoice",sourceId:doc.id,currency:inv.currency||"EGP",lines,status:"posted",createdAt:inv.createdAt,createdBy:inv.createdBy,approvedAt:now,approvedBy:claims.sub,postedAt:now,totals:tot};Object.assign(updates,journalUpdates(j));
-   for(const amountRow of invoiceAmounts.filter(function(row){return row.line.kind==="stock";})){const l=amountRow.line,warehouse=id(l.warehouseCode||"default"),code=id(l.itemCode),stock=bal[warehouse]&&bal[warehouse][code]||{quantity:0,value:0,averageCost:0},qty=num(l.quantity),gross=amountRow.amount,inward=purchase,oldQty=Number(stock.quantity||0),oldValue=Number(stock.value||0),cost=inward?gross:rnd(qty*Number(stock.averageCost||0)),nextQty=inward?oldQty+qty:oldQty-qty,nextValue=inward?oldValue+gross:oldValue-cost,mov=uid("MOV");updates["inventory/balances/"+warehouse+"/"+code]={quantity:rnd(nextQty),value:rnd(nextValue),averageCost:nextQty>0?rnd(nextValue/nextQty):0,updatedAt:now};updates["inventory/movements/"+mov]={id:mov,date:inv.date,invoiceId:doc.id,journalId:j.id,itemCode:code,warehouseCode:warehouse,kind:inward?"purchase":"sale",quantity:inward?qty:-qty,unitCost:inward?rnd(gross/qty):Number(stock.averageCost||0),value:inward?gross:-cost,createdAt:now,createdBy:claims.sub,projectCode:inv.projectCode||l.projectCode||"",...(inward?{supplierId:partyId,supplierName:inv.partyName||"",sourcePurchaseInvoiceId:doc.id,sourcePurchaseInvoiceNumber:inv.number||""}:{sourceSalesInvoiceId:doc.id,sourceSalesInvoiceNumber:inv.number||"",costOfGoodsSoldJournalId:j.id})};}
+   let cogsJournal=null;
+   if(!purchase&&cogsLines.length){
+    const cogsId=uid("COGS"),cogsBalance=balance(cogsLines);
+    if(Math.abs(cogsBalance.difference)>0.01)throw new Error("قيد تكلفة البضاعة المباعة الناتج عن الفاتورة غير متوازن.");
+    cogsJournal={id:cogsId,number:journalNumberFor(inv.date,cogsId),type:"journal",sourceType:"salesInvoiceCogs",sourceId:doc.id,relatedJournalId:j.id,date:inv.date,description:"قيد تكلفة البضاعة المباعة — فاتورة "+inv.number,reference:inv.number,currency:inv.currency||"EGP",lines:cogsLines,status:"posted",balance:cogsBalance,createdAt:inv.createdAt,createdBy:inv.createdBy,approvedAt:now,approvedBy:claims.sub,postedAt:now,projectCode:inv.projectCode||"",sourceSalesInvoiceId:doc.id};
+    Object.assign(updates,journalUpdates(cogsJournal));
+    updates["journals/"+j.id+"/relatedJournalId"]=cogsId;
+    updates["documents/"+doc.id+"/cogsJournalId"]=cogsId;
+    updates["documents/"+doc.id+"/cogsJournalNumber"]=cogsJournal.number;
+    updates["audit/"+uid("AUD")]={action:"create_sales_invoice_cogs_journal",documentId:doc.id,salesJournalId:j.id,cogsJournalId:cogsId,total:cogsBalance.debit,uid:claims.sub,createdAt:now};
+   }
+   for(const amountRow of invoiceAmounts.filter(function(row){return row.line.kind==="stock";})){const l=amountRow.line,warehouse=id(l.warehouseCode||"default"),code=id(l.itemCode),stock=bal[warehouse]&&bal[warehouse][code]||{quantity:0,value:0,averageCost:0},qty=num(l.quantity),gross=amountRow.amount,inward=purchase,oldQty=Number(stock.quantity||0),oldValue=Number(stock.value||0),cost=inward?gross:rnd(qty*Number(stock.averageCost||0)),nextQty=inward?oldQty+qty:oldQty-qty,nextValue=inward?oldValue+gross:oldValue-cost,mov=uid("MOV"),cogsRow=cogsStockRows.find(row=>row.itemCode===code&&row.warehouseCode===warehouse&&Math.abs(row.quantity-qty)<0.0005);updates["inventory/balances/"+warehouse+"/"+code]={quantity:rnd(nextQty),value:rnd(nextValue),averageCost:nextQty>0?rnd(nextValue/nextQty):0,updatedAt:now};updates["inventory/movements/"+mov]={id:mov,date:inv.date,invoiceId:doc.id,journalId:j.id,invoiceJournalId:j.id,...(cogsJournal?{costOfGoodsSoldJournalId:cogsJournal.id}:{}),itemCode:code,warehouseCode:warehouse,kind:inward?"purchase":"sale",quantity:inward?qty:-qty,unitCost:inward?rnd(gross/qty):Number(stock.averageCost||0),value:inward?gross:-cost,createdAt:now,createdBy:claims.sub,projectCode:inv.projectCode||l.projectCode||"",...(inward?{supplierId:partyId,supplierName:inv.partyName||"",sourcePurchaseInvoiceId:doc.id,sourcePurchaseInvoiceNumber:inv.number||""}:{sourceSalesInvoiceId:doc.id,sourceSalesInvoiceNumber:inv.number||"",costOfGoodsSoldJournalId:cogsJournal&&cogsJournal.id||"",supplierAllocations:cogsRow&&cogsRow.supplierAllocations||[]})};}
    updates["documentFingerprints/"+inv.fingerprint]={documentId:doc.id,createdAt:now};updates["documents/"+doc.id+"/totals"]=tot;
   }else throw new Error("نوع المستند غير مدعوم في الترحيل");
   if(j){if(!j.number)j.number=journalNumberFor(j.date,j.id);updates["documents/"+docId+"/journalNumber"]=j.number;if(String(j.id)===String(docId))updates["documents/"+docId+"/number"]=j.number;}
