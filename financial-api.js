@@ -3538,7 +3538,7 @@ if(action==="submitStockIssue"){
     if(!project)throw new Error("المشروع المحدد غير موجود في قائمة المشروعات.");
     if(!centers[projectCode]){const projectCenter={code:projectCode,name:txt(project.name||project.projectName||projectCode,180),projectCode,isProjectCenter:true,active:true,createdAt:now,createdBy:claims.sub};await adminPatch({["costCenters/"+projectCode]:projectCenter});centers[projectCode]=projectCenter;}
    }
-   const costCenterCode=scope==="project"?projectCode:id(body.costCenterCode||"");
+   const costCenterCode=scope==="project"?projectCode:(body.costCenterCode?id(body.costCenterCode):"");
    if(costCenterCode&&(!(centers||{})[costCenterCode]||(centers||{})[costCenterCode].active===false))throw new Error("مركز التكلفة المحدد غير موجود أو غير نشط.");
    const sourceSalesJournalRaw=txt(body.sourceSalesJournalId||"",120),sourceSalesJournalId=sourceSalesJournalRaw?id(sourceSalesJournalRaw):"";
    const expenseAccountCode=sourceSalesJournalId?"5100":scope==="project"?"5100":id(body.expenseAccountCode||"6100"),expenseAccount=(chart||{})[expenseAccountCode],inventoryAccount=(chart||{})["1300"];
