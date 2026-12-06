@@ -4982,21 +4982,26 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
   setBusy(true);setError("");
   try{
    const [inventoryResult,documentResult]=await Promise.all([api("?resource=inventory"),api("?resource=documents")]);
-   const balances=inventoryResult&&inventoryResult.items&&inventoryResult.items.balances||{},allDocuments=Object.values(documentResult&&documentResult.items||{});
+   const inventory=inventoryResult&&inventoryResult.items||{},balances=inventory.balances||{},allMovements=Object.values(inventory.movements||{}),allDocuments=Object.values(documentResult&&documentResult.items||{});
    const project=projects.find(item=>String(item.code)===String(invoice.projectCode||"")),projectSuppliers=Array.isArray(project&&project.vendorCodes)?project.vendorCodes.map(String):[];
    const stockLines=(invoice.lines||[]).map((line,index)=>({line,index})).filter(row=>row.line&&row.line.kind==="stock");
    if(!stockLines.length){setError("لا توجد بنود مخزنية في فاتورة المبيعات لتحديد تكلفة صرفها.");return;}
    const lines=stockLines.map(({line,index})=>{
-    const warehouseCode=String(line.warehouseCode||"default"),stock=balances[warehouseCode]&&balances[warehouseCode][line.itemCode]||{quantity:0,value:0,averageCost:0};
+    const warehouseCode=String(line.warehouseCode||"default"),stock=balances[warehouseCode]&&balances[warehouseCode][line.itemCode]||{quantity:0,value:0,averageCost:0},quantity=Number(line.quantity||0);
     const purchaseOptions=[];
     allDocuments.filter(purchase=>purchase&&purchase.type==="invoice"&&purchase.invoiceType==="purchase"&&purchase.status==="posted"&&(!invoice.projectCode||projectSuppliers.includes(String(purchase.partyId||"")))).forEach(purchase=>{
      (purchase.lines||[]).forEach(purchaseLine=>{
       if(purchaseLine&&purchaseLine.kind==="stock"&&String(purchaseLine.itemCode||"")===String(line.itemCode||"")){
-       purchaseOptions.push({supplierId:String(purchase.partyId||""),supplierName:purchase.partyName||"",sourcePurchaseInvoiceId:String(purchase.id||""),sourcePurchaseInvoiceNumber:String(purchase.number||""),sourcePurchaseJournalId:String(purchase.journalId||""),unitCost:Number(purchaseLine.unitPrice||0),label:[purchase.number||purchase.id,purchase.partyName||purchase.partyId].filter(Boolean).join(" — ")+" · تكلفة "+fmt(purchaseLine.unitPrice||0)});
+       const sourceId=String(purchase.id||""),previouslyAllocated=allMovements.reduce((sum,movement)=>sum+(Array.isArray(movement&&movement.supplierAllocations)?movement.supplierAllocations.filter(allocation=>String(allocation.sourcePurchaseInvoiceId||"")===sourceId&&String(allocation.itemCode||line.itemCode)===String(line.itemCode||"")).reduce((part,allocation)=>part+Number(allocation.quantity||0),0):0),0),remainingSourceQuantity=Math.max(0,Number(purchaseLine.quantity||0)-previouslyAllocated);
+       if(remainingSourceQuantity<=0.0005)return;
+       const unitCost=Number(purchaseLine.unitPrice||0);
+       purchaseOptions.push({supplierId:String(purchase.partyId||""),supplierName:purchase.partyName||"",sourcePurchaseInvoiceId:sourceId,sourcePurchaseInvoiceNumber:String(purchase.number||""),sourcePurchaseJournalId:String(purchase.journalId||""),purchaseDate:String(purchase.date||""),availableQuantity:remainingSourceQuantity,unitCost,label:[purchase.number||purchase.id,purchase.partyName||purchase.partyId].filter(Boolean).join(" — ")+" · متاح "+fmt(remainingSourceQuantity)+" · تكلفة "+fmt(unitCost)});
       }
      });
     });
-    return {invoiceLineIndex:index,itemCode:String(line.itemCode||""),itemName:String(items.find(item=>String(item.code)===String(line.itemCode))?.name||line.description||line.itemCode||""),warehouseCode,quantity:String(line.quantity||0),availableQuantity:Number(stock.quantity||0),availableValue:Number(stock.value||0),averageCost:Number(stock.averageCost||0),unitCost:String(Number(stock.averageCost||0)),supplierId:"",supplierName:"",sourcePurchaseInvoiceId:"",sourcePurchaseInvoiceNumber:"",sourcePurchaseJournalId:"",purchaseOptions};
+    purchaseOptions.sort((a,b)=>String(a.purchaseDate).localeCompare(String(b.purchaseDate))||String(a.sourcePurchaseInvoiceNumber).localeCompare(String(b.sourcePurchaseInvoiceNumber)));
+    const defaultSource=purchaseOptions.find(option=>option.availableQuantity+0.0005>=quantity)||null;
+    return {invoiceLineIndex:index,itemCode:String(line.itemCode||""),itemName:String(items.find(item=>String(item.code)===String(line.itemCode))?.name||line.description||line.itemCode||""),warehouseCode,quantity:String(line.quantity||0),availableQuantity:Number(stock.quantity||0),availableValue:Number(stock.value||0),averageCost:Number(stock.averageCost||0),unitCost:String(defaultSource?defaultSource.unitCost:Number(stock.averageCost||0)),supplierId:defaultSource&&defaultSource.supplierId||"",supplierName:defaultSource&&defaultSource.supplierName||"",sourcePurchaseInvoiceId:defaultSource&&defaultSource.sourcePurchaseInvoiceId||"",sourcePurchaseInvoiceNumber:defaultSource&&defaultSource.sourcePurchaseInvoiceNumber||"",sourcePurchaseJournalId:defaultSource&&defaultSource.sourcePurchaseJournalId||"",purchaseOptions};
    });
    setSalesCogsModal({invoiceId:invoice.id,invoiceNumber:invoice.number||"",projectCode:invoice.projectCode||"",projectName:project&&project.name||invoice.projectCode||"",lines});
   }catch(error){setError(error.message||String(error));}
