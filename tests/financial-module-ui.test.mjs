@@ -1643,9 +1643,25 @@ test("inventory work is unified into one warehouse screen with stock issue, grou
 });
 
 
+test("opening a stock issue draft switches to the journal screen before refreshing inventory data",()=>{
+  const open=source.indexOf('const openJournalModal=doc=>{');
+  const submit=source.indexOf('const submitStockIssue=async(formOverride)=>{');
+  const submitEnd=source.indexOf('const submitStockIssueDraft=async',submit);
+  assert.ok(open>=0&&submit>=0&&submitEnd>submit);
+  assert.match(source.slice(open,open+100),/setTab\("journal"\)/);
+  const flow=source.slice(submit,submitEnd);
+  assert.ok(flow.indexOf('api("?resource=document&id="+encodeURIComponent(result.id))')<flow.indexOf('Promise.allSettled([refresh(),loadInventoryMovements()])'));
+  assert.match(flow,/openJournalModal\(journalResult\.item\)/);
+  assert.match(flow,/تم حفظ إذن الصرف والقيد كمسودة/);
+});
+
 test("stock movement issue action collects multiple items into a saved draft with an editable journal",()=>{
   assert.match(source,/button\("صرف",\(\)=>openStockIssueForm\(item\)/);
   assert.match(source, /selectedInventoryMovementIds/);
+  assert.match(source, /const openJournalModal=doc=>\{\s*setTab\("journal"\);/);
+  assert.match(source, /sticky bottom-0 z-20/);
+  assert.match(source, /حفظ الإذن وفتح قيد اليومية/);
+  assert.match(source, /لم يُحفظ إذن الصرف أو قيد اليومية بعد/);
   assert.match(source, /const openStockIssueBulkForm=/);
   assert.match(source, /button\("تحديد الكل",selectAllInventoryMovements/);
   assert.match(source, /button\("صرف المحدد",openStockIssueBulkForm/);
