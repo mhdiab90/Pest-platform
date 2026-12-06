@@ -3845,6 +3845,31 @@ if(action==="submitStockIssue"){
     });
    }
    normalizeInvoiceStockExpenseLines(next,chart);
+   if(Array.isArray(body.cogsLines)){
+    if(body.cogsLines.length>100)throw new Error("عدد بنود تكلفة المبيعات أكبر من الحد المسموح.");
+    const salesStockLines=(next.lines||[]).map((line,index)=>({line,index})).filter(row=>next.invoiceType==="sales"&&row.line&&row.line.kind==="stock");
+    const seen=new Set();
+    next.cogsLines=body.cogsLines.map((row,index)=>{
+     if(!row||typeof row!=="object"||Array.isArray(row))throw new Error("بيانات تكلفة الصنف رقم "+(index+1)+" غير صحيحة.");
+     const lineIndex=Math.max(0,Math.floor(num(row.invoiceLineIndex))),invoiceLine=salesStockLines.find(item=>item.index===lineIndex);
+     if(!invoiceLine||seen.has(lineIndex))throw new Error("بند تكلفة المبيعات رقم "+(index+1)+" لا يطابق بندًا مخزنيًا فريدًا في الفاتورة.");
+     seen.add(lineIndex);
+     const itemCode=id(row.itemCode||""),warehouseCode=id(row.warehouseCode||invoiceLine.line.warehouseCode||"default"),quantity=num(row.quantity),unitCost=num(row.unitCost);
+     if(itemCode!==String(invoiceLine.line.itemCode||"")||Math.abs(quantity-num(invoiceLine.line.quantity))>0.0005||unitCost<0)throw new Error("الصنف أو الكمية أو التكلفة في بند تكلفة المبيعات لا تطابق الفاتورة.");
+     const result={invoiceLineIndex:lineIndex,itemCode,warehouseCode,quantity,unitCost};
+     for(const key of ["supplierId","supplierName","sourcePurchaseInvoiceId","sourcePurchaseInvoiceNumber","sourcePurchaseJournalId"])if(row[key])result[key]=txt(row[key],180);
+     if(result.sourcePurchaseInvoiceId){
+      const purchase=await adminRead("documents/"+id(result.sourcePurchaseInvoiceId));
+      if(!purchase||purchase.type!=="invoice"||purchase.invoiceType!=="purchase"||purchase.status!=="posted"||String(purchase.partyId||"")!==String(result.supplierId||purchase.partyId))throw new Error("فاتورة الشراء المختارة لتكلفة المبيعات غير صالحة أو غير مرحّلة.");
+      const purchaseLine=(purchase.lines||[]).find(line=>line&&line.kind==="stock"&&String(line.itemCode||"")===itemCode);
+      if(!purchaseLine)throw new Error("فاتورة الشراء المحددة لا تحتوي على الصنف "+itemCode+".");
+      result.supplierId=String(purchase.partyId||"");result.supplierName=txt(purchase.partyName||"",180);result.sourcePurchaseInvoiceNumber=txt(purchase.number||"",120);result.sourcePurchaseJournalId=String(purchase.journalId||"");
+      if(next.projectCode){const project=adminReadRoot?await adminReadRoot("projects/"+id(next.projectCode)):null,suppliers=Array.isArray(project&&project.vendorCodes)?project.vendorCodes.map(String):[];if(suppliers.length&&!suppliers.includes(result.supplierId))throw new Error("المورد المحدد ليس من الموردين المرتبطين بالمشروع.");}
+     }
+     return result;
+    });
+    if(seen.size!==salesStockLines.length)throw new Error("حدد تكلفة ومصدر كل بند مخزني في فاتورة المبيعات قبل الاعتماد.");
+   }
    if(Object.prototype.hasOwnProperty.call(body,"manualJournalLines")){
     if(!Array.isArray(body.manualJournalLines)||body.manualJournalLines.length>50)throw new Error("عدد الأسطر الإضافية في القيد غير صحيح.");
     next.manualJournalLines=body.manualJournalLines.map((line,index)=>{
@@ -4393,6 +4418,27 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
    }
    if(!purchase){
     for(const amountRow of invoiceAmounts.filter(row=>row.line.kind==="stock")){
+     const l=amountRow.line,lineIndex=inv.lines.indexOf(l),configured=Array.isArray(inv.cogsLines)?inv.cogsLines.find(row=>Number(row.invoiceLineIndex)===lineIndex):null,warehouse=id(configured&&configured.warehouseCode||l.warehouseCode||"default"),code=id(configured&&configured.itemCode||l.itemCode),stock=bal[warehouse]&&bal[warehouse][code]||{quantity:0,value:0,averageCost:0},qty=num(l.quantity);
+     if(Number(stock.quantity||0)<qty)throw new Error("الرصيد غير كافٍ للصنف "+l.itemCode+" في المخزن "+warehouse);
+     const unitCost=configured?num(configured.unitCost):Number(stock.averageCost||0),cost=rnd(qty*unitCost);
+     if(cost>Number(stock.value||0)+0.01)throw new Error("تكلفة الصرف المحددة للصنف "+code+" تتجاوز قيمة رصيده المتاح في المخزن.");
+     const supplierAllocations=[];
+     if(configured&&configured.sourcePurchaseInvoiceId){
+      supplierAllocations.push({supplierId:configured.supplierId||"",supplierName:configured.supplierName||"",sourcePurchaseInvoiceId:configured.sourcePurchaseInvoiceId,sourcePurchaseInvoiceNumber:configured.sourcePurchaseInvoiceNumber||"",sourcePurchaseJournalId:configured.sourcePurchaseJournalId||"",purchaseDate:"",quantity:qty,unitCost,description:txt(l.description||"",180)});
+     }else if(cogsProject){
+      const linkedSuppliers=Array.isArray(cogsProject.vendorCodes)?cogsProject.vendorCodes.map(String):[];
+      cogsSupplierInvoices.filter(purchaseInvoice=>linkedSuppliers.includes(String(purchaseInvoice.partyId||""))).forEach(purchaseInvoice=>{
+       (purchaseInvoice.lines||[]).forEach(purchaseLine=>{if(purchaseLine&&purchaseLine.kind==="stock"&&String(purchaseLine.itemCode||"")===code)supplierAllocations.push({supplierId:String(purchaseInvoice.partyId||""),supplierName:txt(purchaseInvoice.partyName||"",180),sourcePurchaseInvoiceId:String(purchaseInvoice.id||""),sourcePurchaseInvoiceNumber:txt(purchaseInvoice.number||"",120),sourcePurchaseJournalId:String(purchaseInvoice.journalId||""),purchaseDate:purchaseInvoice.date||"",quantity:Number(purchaseLine.quantity||0),unitCost:rnd(Number(purchaseLine.unitPrice||purchaseLine.amount||0)),description:txt(purchaseLine.description||"",180)});});
+      });
+      supplierAllocations.sort((a,b)=>String(a.purchaseDate).localeCompare(String(b.purchaseDate)));
+     }
+     const projectCode=String(l.projectCode||inv.projectCode||projectCenter&&projectCenter.projectCode||projectCenter&&projectCenter.code||""),costCenterId=l.costCenterId||(projectCenter&&projectCenter.code)||projectCode;
+     const common={itemCode:code,quantity:qty,warehouseCode:warehouse,unitCost,costCenterId,projectCode,sourceSalesInvoiceId:doc.id,sourceSalesInvoiceNumber:inv.number||"",sourceCustomerId:partyId,sourceCustomerName:inv.partyName||"",supplierId:supplierAllocations[0]&&supplierAllocations[0].supplierId||"",supplierName:supplierAllocations[0]&&supplierAllocations[0].supplierName||"",sourcePurchaseInvoiceId:supplierAllocations[0]&&supplierAllocations[0].sourcePurchaseInvoiceId||"",sourcePurchaseInvoiceNumber:supplierAllocations[0]&&supplierAllocations[0].sourcePurchaseInvoiceNumber||"",stockLotAllocations:supplierAllocations};
+     cogsLines.push({...common,accountCode:"5100",debit:cost,credit:0,description:"تكلفة مبيعات "+l.description});
+     cogsLines.push({...common,accountCode:"1300",debit:0,credit:cost,description:"صرف مخزون "+l.description,stockIssueInventory:true});
+     cogsStockRows.push({itemCode:code,warehouseCode:warehouse,quantity:qty,unitCost,value:cost,projectCode,supplierAllocations,description:txt(l.description||"",250)});
+    }
+   }
      const l=amountRow.line,warehouse=id(l.warehouseCode||"default"),code=id(l.itemCode),stock=bal[warehouse]&&bal[warehouse][code]||{quantity:0,value:0,averageCost:0},qty=num(l.quantity);
      if(Number(stock.quantity||0)<qty)throw new Error("الرصيد غير كافٍ للصنف "+l.itemCode+" في المخزن "+warehouse);
      const cost=rnd(qty*Number(stock.averageCost||0)),supplierAllocations=[];
