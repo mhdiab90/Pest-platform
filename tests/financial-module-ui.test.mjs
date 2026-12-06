@@ -85,18 +85,20 @@ test("all shared financial sections have individual collapse and expand buttons"
   assert.match(source, /collapsed\?t\('إظهار القسم','Show section'\):t\('إخفاء القسم','Hide section'\)/);
 });
 
-test("unified statements support GL accounts, cost centers, vendors and customers with searchable selection and journal drill-through", () => {
-  assert.match(source, /type:'account'/);
-  assert.match(source, /value:"account",label:"حساب من دليل الحسابات"/);
-  assert.match(source, /value:"costCenter",label:"مركز تكلفة"/);
-  assert.match(source, /value:"vendor",label:"مورد"/);
-  assert.match(source, /value:"customer",label:"عميل"/);
-  assert.match(source, /ابحث عن الحساب بالاسم أو الرقم أو أي بيان/);
-  assert.match(source, /normalizeMatch\(Object\.entries\(item\|\|\{\}\)/);
-  assert.match(source, /openStatementJournal\(line\.journalId\)/);
-  assert.match(source, /statementAttachmentAction\(line\)/);
-  assert.match(source, /الرصيد الافتتاحي/);
-  assert.match(source, /الرصيد الختامي/);
+test("unified account statement selects only chart accounts in hierarchical order and exports the same ledger", () => {
+  const statementStart=source.indexOf("const renderPartyStatements = function() {");
+  const statementEnd=source.indexOf("const renderPartnerCurrent=()=>{",statementStart);
+  const statement=source.slice(statementStart,statementEnd);
+  assert.match(statement, /const accountTreeOptions=/);
+  assert.match(statement, /appendAccountTree/);
+  assert.match(statement, /select\("نوع كشف الحساب",selectedCode/);
+  assert.match(statement, /const movementTableRows=movementRows\.map/);
+  assert.match(statement, /openStatementJournal\(line\.journalId\)/);
+  assert.match(statement, /statementAttachmentAction\(line\)/);
+  assert.match(statement, /الرصيد الافتتاحي/);
+  assert.match(statement, /الرصيد الختامي/);
+  assert.match(statement, /book_append_sheet\(workbook,sheet,"كشف الحساب"\)/);
+  assert.doesNotMatch(statement, /typeOptions/);
 });
 
 test("balance sheet retains invoice diagnostics and hides warehouse-to-GL reconciliation", () => {
@@ -503,17 +505,18 @@ test("current-screen export toolbar scrolls normally and does not stick to the v
 });
 
 
-test("account 2150 remains analytical in the browser while Worker migration is pending", () => {
+test("account 2150 remains an analytical financing control account in journals while account statements stay chart-only", () => {
   assert.match(source, /const accounts=rows\(master\.chartOfAccounts\)\.map\(account=>String\(account\.code\)==="2150"/);
   assert.match(source, /subledgerType:"financingParty",isControl:true/);
   const accountMapping=source.slice(source.indexOf('const accounts=rows(master.chartOfAccounts)'),source.indexOf('const centers=',source.indexOf('const accounts=rows(master.chartOfAccounts)')));
   assert.doesNotMatch(accountMapping,/isGroup:false/);
   assert.match(source, /const missingAnalytic=\(journal\.lines\|\|\[\]\)\.map/);
   assert.match(source, /account\.subledgerType&&!String\(item\.line\.partyId\|\|""\)\.trim\(\)/);
-  assert.match(source, /const financingParties=registeredFinancingParties\.map/);
-  assert.match(source, /records=registeredFinancingParties\.filter\(item=>item&&item\.active!==false\)/);
-  assert.match(source, /api\('\?resource=party&type='\+encodeURIComponent\(requestedType\)\+'&id='\+encodeURIComponent\(requestedId\)/);
-  assert.match(source, /partyStatement\.type==="financingParty"/);
+  assert.match(source, /else if\(type==="financingParty"\)\{\s*records=registeredFinancingParties\.filter/);
+  assert.match(source, /if\(type==="financingParty"\)return searchablePicker/);
+  const statement=source.slice(source.indexOf("const renderPartyStatements = function() {"),source.indexOf("const renderPartnerCurrent=()=>{"));
+  assert.match(statement, /select\("نوع كشف الحساب",selectedCode/);
+  assert.doesNotMatch(statement, /partyStatement\.type==="financingParty"/);
 });
 
 test("analytical party selectors support quick creation of customers and financing parties", () => {
@@ -596,12 +599,14 @@ test("employee advance and custody codes can be saved and imported without linki
   assert.match(source, /item\.employeeUid\|\|item\.code/);
 });
 
-test("unlinked employee advance and custody codes appear in their own analytical statements", () => {
+test("employee custody and advance codes remain analytical choices in journals without separate statement types", () => {
+  assert.match(source, /if\(type==="employeeCustody"\|\|type==="employeeAdvance"\)\{/);
+  assert.match(source, /type==="employeeCustody"\?rows\(master\.employeeCustodies\):rows\(master\.employeeAdvances\)/);
+  assert.match(source, /const analyticPickerWithAdd=\(label,type,value,onChange,options,searchKey,description\)=>/);
+  assert.match(source, /type==="employeeAdvance"\?"employeeAdvances":"employeeCustodies"/);
   const statement = source.slice(source.indexOf("const renderPartyStatements = function()"), source.indexOf("const renderPartnerCurrent"));
-  assert.match(statement, /employeeRegistry=partyStatement\.type==="employeeCustody"\?rows\(master\.employeeCustodies\):partyStatement\.type==="employeeAdvance"\?rows\(master\.employeeAdvances\):\[\]/);
-  assert.match(statement, /const partyId=String\(item\.employeeUid\|\|item\.code\|\|""\)/);
-  assert.match(statement, /employeeType\?\(item\.uid\|\|item\.employeeUid\|\|item\.code\|\|item\.id\)/);
-  assert.match(source, /record=registry\.find\(item=>String\(item\.employeeUid\|\|item\.code\|\|''\)===String\(line\.partyId\|\|''\)\)/);
+  assert.match(statement, /select\("نوع كشف الحساب",selectedCode/);
+  assert.doesNotMatch(statement, /employeeRegistry|employeeType|partyStatement\.type==="employeeAdvance"/);
 });
 
 test("main searchable dropdown uses a body portal and viewport-aware fixed placement", () => {
