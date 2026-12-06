@@ -1124,7 +1124,7 @@ export async function handleFinancialRequest(ctx){
    Object.entries(source).forEach(([key,document])=>{if(allowed.includes(documentPermissionArea(document)))items[key]=document;});
    return {items};
   }
-  if(res==="inventory"){requireFinanceArea("inventory","view");return {items:(await adminRead("inventory"))||{}};}
+  if(res==="inventory"){if(!hasFinanceArea("inventory","view")&&!hasFinanceArea("review","view")&&!hasFinanceArea("journal","view"))throw new Error("ليس لديك صلاحية عرض أرصدة المخزون.");return {items:(await adminRead("inventory"))||{}};}
   if(res==="projects"){requireFinanceArea("inventory","view");return {items:adminReadRoot?(await adminReadRoot("projects"))||{}:{}};}
   if(res==="tax"){requireFinanceArea("tax","view");return {items:(await adminRead("tax"))||{}};}
   if(res==="audit"){requireFinanceArea("reports","view");return {items:(await adminRead("audit"))||{}};}
@@ -3511,7 +3511,8 @@ if(action==="forwardInvoiceAssignment"){
    return {success:true,id:inv.id,status:inv.status,duplicateOf:inv.duplicateOf||"",errors:inv.errors,warnings:inv.warnings,totals,reviewersNotified,pushNotifications:reviewPushNotifications};
   }
 if(action==="submitStockIssue"){
-   requireFinanceArea("inventory","add");
+   if(body.sourceSalesJournalId){if(!hasFinanceArea("inventory","add")&&!hasFinanceArea("review","edit"))throw new Error("إنشاء قيد تكلفة المبيعات يتطلب صلاحية المخزن أو تعديل المراجعة.");}
+   else requireFinanceArea("inventory","add");
    const scope=txt(body.scope||"project",20);
    if(!["project","internal"].includes(scope))throw new Error("حدد هل الصرف لمشروع أم صرف داخلي للشركة.");
    const issueDate=date(body.date||new Date(now).toISOString().slice(0,10)),warehouseItems=Array.isArray(body.lines)?body.lines.slice(0,100):[];
