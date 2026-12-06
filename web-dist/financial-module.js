@@ -3563,7 +3563,7 @@ const renderJournal = function() {
     );
    });
    const draftsPanel=panel('سجل القيود اليومية الموحد','يعرض القيود اليدوية والقيود المرحّلة الناتجة عن فواتير العملاء والموردين والخزينة والبنوك، إضافة إلى قيود أحداث المشروعات والعهد. اضغط أي صف لفتح تفاصيله. التعديل المباشر متاح للقيود اليدوية ومسودات أحداث المشروع والعهد داخل المراجعة، والقيود المرحّلة من المصادر الأخرى تُعالج من المستند الأصلي أو بقيد عكسي.',table(['رقم القيد','التاريخ','البيان','المصدر','الحالة','مدين','دائن','إجراء'],draftRows,{maxHeight:'min(58dvh, 560px)',minHeight:'180px',overflowY:'auto',overscrollBehavior:'auto',overscrollBehaviorY:'auto',scrollbarGutter:'stable'}));
-   const modal=journalModal&&journalModalDraft?(()=>{
+   const modal=journalModal&&journalModalDraft&&!(journalModalDraft.type==="journal"&&journalModalDraft.sourceType==="stockIssue"&&journalModalDraft.status==="draft")?(()=>{
     const draft=journalModalDraft,manual=!draft.sourceType||draft.sourceType==='manual',posted=draft.status==='posted'||journalRecords.some(x=>x.id===draft.id&&x.status==='posted'),stockIssueDraftEditable=draft.type==='journal'&&draft.sourceType==='stockIssue'&&draft.status==='draft',reviewEditable=draft.type==='journal'&&(['pending_review','needs_correction'].includes(draft.status)||stockIssueDraftEditable)&&!draft.inventoryMovementChange;
     const editable=reviewEditable,modalDebit=(draft.lines||[]).reduce((sum,line)=>sum+n(line.debit),0),modalCredit=(draft.lines||[]).reduce((sum,line)=>sum+n(line.credit),0);
     const modalLines=(draft.lines||[]).map((line,index)=>{
@@ -5197,28 +5197,33 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
   if(form.scope==="project"&&!form.projectCode){setError("اختر المشروع قبل حفظ أمر الصرف.");return;}
   if(!form.lines.length){setError("أضف صنفًا واحدًا على الأقل قبل حفظ أمر الصرف.");return;}
   const stockError=stockIssueAvailabilityError(form);if(stockError){setError(stockError);return;}
-  const saveAsDraft=!form.sourceSalesJournalId;
+  const saveAsDraft=!form.sourceSalesJournalId,shouldOpenJournal=Boolean(saveAsDraft&&form.openJournalAfterCreate),filesToUpload=stockIssueFiles.slice();
   setBusy(true);setError("");setNotice("");
   try{
    const result=await api("","POST",{action:"submitStockIssue",scope:form.scope,projectCode:form.projectCode,costCenterCode:form.costCenterCode||"",sourceSalesJournalId:form.sourceSalesJournalId||"",saveAsDraft,date:form.date,description:form.description,reference:form.reference,expenseAccountCode:form.expenseAccountCode,lines:form.lines});
-   let attachmentResult={uploaded:0,failures:[]};
-   if(stockIssueFiles.length)attachmentResult=await uploadJournalAttachments(stockIssueFiles,{id:result.id,type:"stockIssue",sourceType:"stockIssue",status:result.status||"draft"},{keepBusy:true,quiet:true});
+   // Close the issue form as soon as the server confirms the save; do not wait for refreshes.
    setStockIssueModal(null);setStockIssueBasket(null);setStockIssueFiles([]);
    if(form.bulkMode)setSelectedInventoryMovementIds([]);
-   setNotice((saveAsDraft?"تم حفظ إذن الصرف والقيد كمسودة برقم ":"تم إنشاء قيد تكلفة البضاعة المباعة المرتبط بقيد المبيعات برقم ")+result.id+" بقيمة "+fmt(result.totalValue)+(saveAsDraft?". راجع القيد من قسم الصرف المخزني ثم اضغط «ترحيل للمراجعة» عند الانتهاء.":". تم إرسال القيد للمراجعة.")+(attachmentResult.uploaded?" تم ربط "+attachmentResult.uploaded+" مرفق.":""));
-   if(attachmentResult.failures.length)setError("تم حفظ إذن الصرف لكن تعذر رفع بعض المرفقات: "+attachmentResult.failures.join(" · "));
    if(form.sourceSalesJournalId)setSelected(old=>old&&String(old.id)===String(form.sourceSalesJournalId)?Object.assign({},old,{relatedCogsJournalId:result.id}):old);
-   await Promise.allSettled([refresh(),loadInventoryMovements()]);
-   if(saveAsDraft&&form.openJournalAfterCreate){
-    const journalResult=await api("?resource=document&id="+encodeURIComponent(result.id));
-    if(!journalResult||!journalResult.item)throw new Error("تم حفظ إذن الصرف والقيد كمسودة برقم "+String(result.number||result.id)+"، لكن تعذر فتح محرر القيد. يمكنك فتحه من سجل الصرف المخزني باستخدام رقم الإذن.");
-    openJournalModal(journalResult.item);
+   if(shouldOpenJournal){
+    const savedJournal=result.item||(await api("?resource=document&id="+encodeURIComponent(result.id))).item;
+    if(!savedJournal)throw new Error("تم حفظ إذن الصرف والقيد كمسودة برقم "+String(result.number||result.id)+"، لكن تعذر تحميل القيد. يمكنك فتحه من سجل الصرف المخزني.");
+    openJournalModal(savedJournal);
     setNotice("تم حفظ إذن الصرف والقيد كمسودة رقم "+String(result.number||result.id)+" وفتح محرر قيد اليومية. عدّل القيد واحفظه ثم اضغط «ترحيل للمراجعة». لا يتغير رصيد المخزون قبل الاعتماد النهائي.");
+   }else{
+    setNotice((saveAsDraft?"تم حفظ إذن الصرف والقيد كمسودة برقم ":"تم إنشاء قيد تكلفة البضاعة المباعة المرتبط بقيد المبيعات برقم ")+result.id+" بقيمة "+fmt(result.totalValue)+(saveAsDraft?". راجع القيد من قسم الصرف المخزني ثم اضغط «ترحيل للمراجعة» عند الانتهاء.":". تم إرسال القيد للمراجعة."));
    }
+   if(filesToUpload.length){
+    const attachmentResult=await uploadJournalAttachments(filesToUpload,{id:result.id,type:"stockIssue",sourceType:"stockIssue",status:result.status||"draft"},{keepBusy:true,quiet:true});
+    if(attachmentResult.failures.length)setError("تم حفظ إذن الصرف وفتح القيد، لكن تعذر رفع بعض المرفقات: "+attachmentResult.failures.join(" · "));
+    else if(attachmentResult.uploaded)setNotice("تم حفظ إذن الصرف وفتح القيد وربط "+attachmentResult.uploaded+" مرفق بنجاح.");
+   }
+   // Keep the UI responsive: refresh inventory data in the background after opening the journal.
+   void Promise.allSettled([refresh(),loadInventoryMovements()]);
   }catch(error){setError(error.message||String(error));}
   finally{setBusy(false);}
  };
- const submitStockIssueDraft=async(issueId)=>{
+const submitStockIssueDraft=async(issueId)=>{
   if(!issueId||busy)return;
   if(!window.confirm("ترحيل إذن الصرف "+issueId+" إلى المراجعة؟ لن يتغير رصيد المخزون إلا بعد اعتماد القيد."))return;
   setBusy(true);setError("");setNotice("");
