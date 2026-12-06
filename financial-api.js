@@ -3609,7 +3609,7 @@ if(action==="submitStockIssue"){
    if(sourceSalesJournalId){updates["documents/"+sourceSalesJournalId+"/relatedCogsJournalId"]=issueId;updates["journals/"+sourceSalesJournalId+"/relatedCogsJournalId"]=issueId;}
    updates["audit/"+uid("AUD")]={action:saveAsDraft?"save_stock_issue_draft":"submit_stock_issue",documentId:issueId,scope,projectCode,costCenterCode,totalValue:journal.stockIssueTotal,lineCount:normalized.length,uid:claims.sub,createdAt:now};
    await adminPatch(updates);
-   return {success:true,id:issueId,status:journal.status,number:journal.number,totalValue:journal.stockIssueTotal,lines:normalized.length};
+   return {success:true,id:issueId,status:journal.status,number:journal.number,totalValue:journal.stockIssueTotal,lines:normalized.length,item:journal};
   }
   if(action==="submitStockIssueDraft"){
    requireFinanceArea("inventory","add");
