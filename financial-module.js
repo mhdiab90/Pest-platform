@@ -4053,6 +4053,14 @@ const renderJournal = function() {
    h("td",{className:"p-2 text-end"},fmt(summary.credit)),
    h("td",{className:"p-2 text-end font-bold whitespace-nowrap"},labelBalance(summary.closingBalance))
   ));
+  if(hasAnalyticalSubledger)analyticPartyTableRows.push(h("tr",{key:"__account_total__",className:"border-t-2 bg-slate-50 font-extrabold"},
+   h("td",{className:"p-2"},"إجمالي الحساب"),
+   h("td",{className:"p-2"},"—"),
+   h("td",{className:"p-2 text-end"},labelBalance(openingBalance)),
+   h("td",{className:"p-2 text-end"},fmt(totalDebit)),
+   h("td",{className:"p-2 text-end"},fmt(totalCredit)),
+   h("td",{className:"p-2 text-end"},labelBalance(closingBalance))
+  ));
   const showAnalyticBalances=Boolean(hasAnalyticalSubledger&&partyStatementView==="balances");
   const executeStatement=()=>{
    if(!selectedEntity||!selectedAccountData){setError("اختر حسابًا من دليل الحسابات أولًا.");return;}
@@ -4114,6 +4122,10 @@ const renderJournal = function() {
        const opening=sideAmounts(openingBalance),closing=sideAmounts(closingBalance);
        return [[entitySummary,"حساب أستاذ",opening.debit,opening.credit,totalDebit,totalCredit,closing.debit,closing.credit]];
       })();
+    if(hasAnalyticalSubledger){
+     const accountOpening=sideAmounts(openingBalance),accountClosing=sideAmounts(closingBalance);
+     balanceRows.push(["إجمالي الحساب","",accountOpening.debit,accountOpening.credit,totalDebit,totalCredit,accountClosing.debit,accountClosing.credit]);
+    }
     const balanceSheet=buildFormattedSheet(hasAnalyticalSubledger?"أرصدة الأطراف":"ملخص أرصدة الحساب", "الحساب: "+entitySummary+" | الفترة: "+String(period.from||"")+" إلى "+String(period.to||"")+" | الرصيد الختامي محسوب وفق طبيعة الحساب",balanceHeaders,balanceRows,[34,23,19,19,17,17,19,19]);
     Excel.utils.book_append_sheet(workbook,balanceSheet,"أرصدة الأطراف");
 
