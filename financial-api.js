@@ -4685,6 +4685,12 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     updates["documents/"+invoiceId+"/reversedAt"]=now;
     updates["documents/"+invoiceId+"/reversedBy"]=claims.sub;
     updates["sourceLocks/invoice_"+invoiceId]=null;
+    const projectCode=String(invoice.projectCode||cogsOriginal&&cogsOriginal.projectCode||"");
+    if(projectCode&&adminReadRoot){
+     const project=await adminReadRoot("projects/"+id(projectCode)),events=project&&project.events||{},eventPatches={};
+     Object.entries(events).forEach(([eventId,event])=>{if(event&&[event.sourceDocumentId,event.sourceJournalId,event.accountingJournalId].some(value=>[invoiceId,originalId,cogsOriginal&&cogsOriginal.id].filter(Boolean).includes(String(value||""))))eventPatches[eventId]={...event,status:"reversed",accountingStatus:"reversed",accountingImpact:false,accountingReversedAt:now,accountingReversedBy:claims.sub};});
+     if(Object.keys(eventPatches).length){const existing=Array.isArray(sourceRootUpdate)?sourceRootUpdate:sourceRootUpdate?[sourceRootUpdate]:[];sourceRootUpdate=existing.concat([{path:"projects/"+id(projectCode)+"/events",value:eventPatches}]);}
+    }
    }else if(original.relatedCogsJournalId||original.sourceType==="stockIssue"){
     const cogsOriginalId=id(original.relatedCogsJournalId||original.id),cogsOriginal=await adminRead("journals/"+cogsOriginalId);
     if(!cogsOriginal||cogsOriginal.status!=="posted"||cogsOriginal.sourceType!=="stockIssue")throw new Error("قيد تكلفة المبيعات أو الصرف المخزني المرتبط غير موجود أو غير مرحّل؛ لا يمكن عكس قيد البيع.");
@@ -4713,6 +4719,12 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     const salesJournalId=id(cogsOriginal.stockIssueChange&&cogsOriginal.stockIssueChange.sourceSalesJournalId||original.id);
     updates["documents/"+salesJournalId+"/cogsReversalJournalId"]=cogsReversalId;
     updates["documents/"+salesJournalId+"/cogsReversalJournalNumber"]=cogsReversal.number;
+    const issueProjectCode=String(cogsOriginal.stockIssueChange&&cogsOriginal.stockIssueChange.projectCode||cogsOriginal.projectCode||"");
+    if(issueProjectCode&&adminReadRoot){
+     const project=await adminReadRoot("projects/"+id(issueProjectCode)),events=project&&project.events||{},eventPatches={};
+     Object.entries(events).forEach(([eventId,event])=>{if(event&&[event.sourceJournalId,event.accountingJournalId,event.sourceDocumentId].some(value=>[cogsOriginal.id,original.id].includes(String(value||""))))eventPatches[eventId]={...event,status:"reversed",accountingStatus:"reversed",accountingImpact:false,accountingReversedAt:now,accountingReversedBy:claims.sub};});
+     if(Object.keys(eventPatches).length){const existing=Array.isArray(sourceRootUpdate)?sourceRootUpdate:sourceRootUpdate?[sourceRootUpdate]:[];sourceRootUpdate=existing.concat([{path:"projects/"+id(issueProjectCode)+"/events",value:eventPatches}]);}
+    }
    }else if(original.sourceType==="cashCustody"&&original.sourceId&&adminPatchRootAt){
     const separator=String(original.sourceId).indexOf("--");
     if(separator<=0)throw new Error("مرجع حركة العهدة المصدرية غير صالح؛ لم يتم عكس الأثر الخارجي.");
