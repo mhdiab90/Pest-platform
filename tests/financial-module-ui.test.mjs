@@ -1554,7 +1554,7 @@ test("stock issue creates editable review journal, traces project suppliers and 
   assert.match(source, /بيان الصرف المخزني المرتبط بالقيد/);
   assert.match(source, /openStockIssueDetails/);
   assert.match(apiSource, /sourcePurchaseInvoiceId/);
-  assert.match(apiSource, /type:isStockIssue\?"stock_issue"/);
+  assert.match(apiSource, /type:isStockIssue\?\(isLinkedSalesCogs\?"sales_cogs":"stock_issue"\)/);
 });
 
 test("account statements aggregate control accounts by analytical party, drill into party ledgers and export one sheet per party", () => {
