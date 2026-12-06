@@ -100,8 +100,8 @@ test("a manual sales journal must have a linked stock issue COGS journal before 
  await assert.rejects(()=>h.invoke({action:"review",id:"SALE-JRN-01",decision:"approve"}),/قيد تكلفة بضاعة مباعة مرتبط به/);
  const cogs=await h.invoke({action:"submitStockIssue",scope:"project",projectCode:"PRJ-01",sourceSalesJournalId:"SALE-JRN-01",date:"2026-12-06",description:"COGS for manual sale",lines:[{itemCode:"ITEM-01",warehouseCode:"MAIN",quantity:2,unitCost:100}]});
  assert.equal(h.read("documents/SALE-JRN-01/relatedCogsJournalId"),cogs.id);
- await h.invoke({action:"review",id:"SALE-JRN-01",decision:"approve"});
  await assert.rejects(()=>h.invoke({action:"review",id:cogs.id,decision:"approve"}),/يجب اعتماد قيد المبيعات المرتبط أولًا/);
+ await h.invoke({action:"review",id:"SALE-JRN-01",decision:"approve"});
  await h.invoke({action:"review",id:cogs.id,decision:"approve"});
  assert.equal(h.read("inventory/balances/MAIN/ITEM-01").quantity,8);
  assert.equal(h.read("inventory/balances/MAIN/ITEM-01").value,800);
