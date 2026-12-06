@@ -2,7 +2,7 @@ name: Cloudflare Worker syntax check
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/mobile-push-performance]
     paths:
       - "cloudflare/worker.js"
       - "cloudflare/origin.js"
