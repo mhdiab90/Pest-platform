@@ -5107,15 +5107,17 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
   }catch(error){setError(error.message||String(error));}
   finally{setBusy(false);}
  };
- const openStockIssueForm=(movement)=>{
-  const basket=stockIssueBasket,base=basket?Object.assign({},basket,{lines:(basket.lines||[]).map(line=>Object.assign({},line))}):{scope:"project",projectCode:"",costCenterCode:"",date:today(),description:"",reference:"",expenseAccountCode:"6100",lines:[]};
+ const openStockIssueForm=(movement,options)=>{
+  const settings=options&&typeof options==="object"?options:{};
+  const basket=settings.balanceAction?null:stockIssueBasket;
+  const base=basket?Object.assign({},basket,{lines:(basket.lines||[]).map(line=>Object.assign({},line))}):{scope:settings.scope||"project",projectCode:"",costCenterCode:"",date:today(),description:settings.description||"",reference:"",expenseAccountCode:settings.expenseAccountCode||"6100",lines:[]};
   const first=movement||(!base.lines.length?activeItems.find(item=>{const warehouse=item.warehouseCode||"default",stock=master.inventory&&master.inventory.balances&&master.inventory.balances[warehouse]&&master.inventory.balances[warehouse][item.code];return Number(stock&&stock.quantity||0)>0;}):null);
   const itemCode=String(first&&(first.itemCode||first.code)||""),item=activeItems.find(row=>String(row.code)===itemCode),warehouse=String(first&&first.warehouseCode||item&&item.warehouseCode||"default");
   const stock=master.inventory&&master.inventory.balances&&master.inventory.balances[warehouse]&&master.inventory.balances[warehouse][itemCode]||{};
   const lines=base.lines.slice();
-  if(itemCode)lines.push({itemCode,warehouseCode:warehouse,quantity:"1",unitCost:String(Number(stock.averageCost||0)),description:item&&item.name||itemCode});
+  if(itemCode)lines.push({itemCode,warehouseCode:warehouse,quantity:String(settings.quantity||"1"),unitCost:String(Number(stock.averageCost||0)),description:item&&item.name||itemCode});
   else if(!lines.length)lines.push({itemCode:"",warehouseCode:"default",quantity:"1",unitCost:"",description:""});
-  setStockIssueModal(Object.assign({},base,{lines}));
+  setStockIssueModal(Object.assign({},base,settings,{lines}));
  };
  const updateStockIssueLine=(index,patch)=>{
   setStockIssueModal(old=>old?Object.assign({},old,{lines:old.lines.map((line,i)=>i===index?Object.assign({},line,patch):line)}):old);
@@ -5207,12 +5209,13 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
   if(form.scope==="project"&&!form.projectCode){setError("اختر المشروع قبل حفظ أمر الصرف.");return;}
   if(!form.lines.length){setError("أضف صنفًا واحدًا على الأقل قبل حفظ أمر الصرف.");return;}
   const stockError=stockIssueAvailabilityError(form);if(stockError){setError(stockError);return;}
-  const saveAsDraft=!form.sourceSalesJournalId,shouldOpenJournal=Boolean(saveAsDraft&&form.openJournalAfterCreate),filesToUpload=stockIssueFiles.slice();
+  const saveAsDraft=!form.sourceSalesJournalId,shouldOpenJournal=Boolean(saveAsDraft&&form.openJournalAfterCreate),filesToUpload=form.balanceAction?[]:stockIssueFiles.slice();
   setBusy(true);setError("");setNotice("");
   try{
    const result=await api("","POST",{action:"submitStockIssue",scope:form.scope,projectCode:form.projectCode,costCenterCode:form.costCenterCode||"",sourceSalesJournalId:form.sourceSalesJournalId||"",saveAsDraft,date:form.date,description:form.description,reference:form.reference,expenseAccountCode:form.expenseAccountCode,lines:form.lines});
    // Close the issue form as soon as the server confirms the save; do not wait for refreshes.
-   setStockIssueModal(null);setStockIssueBasket(null);setStockIssueFiles([]);
+   setStockIssueModal(null);
+   if(!form.balanceAction){setStockIssueBasket(null);setStockIssueFiles([]);}
    if(form.bulkMode)setSelectedInventoryMovementIds([]);
    if(form.sourceSalesJournalId)setSelected(old=>old&&String(old.id)===String(form.sourceSalesJournalId)?Object.assign({},old,{relatedCogsJournalId:result.id}):old);
    if(shouldOpenJournal){
@@ -5324,6 +5327,7 @@ const submitStockIssueDraft=async(issueId)=>{
     h("td",{className:"p-2 text-end font-bold"},fmt(stock.value)),
     h("td",{className:"p-2"},h("div",{className:"flex flex-wrap gap-1"},
      canFinance("inventory","edit")?button("تعديل الرصيد",()=>openInventoryBalanceEditor(itemCode,warehouseCode,stock),"muted",busy):null,
+     canFinance("inventory","add")?button("صرف / قيد يومية",()=>openStockIssueForm({itemCode,warehouseCode},{balanceAction:true,directJournal:true,scope:"internal",expenseAccountCode:"5100",openJournalAfterCreate:true,description:"صرف مخزني من الأرصدة الحالية"}),"primary",busy||Number(stock.quantity||0)<=0.005):null,
      canFinance("inventory","edit")?button("تصفير الرصيد",()=>void clearInventoryBalance(itemCode,warehouseCode),"danger",busy):null
     ))
    ));
@@ -5350,6 +5354,7 @@ const submitStockIssueDraft=async(issueId)=>{
     stockIssueModal.bulkMode&&stockIssueModal.scope==="project"&&!stockIssueModal.projectCode?h("p",{className:"rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs font-semibold text-amber-800"},"اختر المشروع / مركز التكلفة أولًا، أو غيّر جهة الصرف إلى «صرف داخلي للشركة» حتى يمكن حفظ الإذن."):null,
     stockIssueModalStockError?h("p",{className:"rounded-lg border border-rose-200 bg-rose-50 p-2 text-xs font-bold text-rose-800"},stockIssueModalStockError):null,
     stockIssueModal.sourceSalesJournalId?h("div",{className:"rounded-lg border border-indigo-200 bg-indigo-50 p-2 text-xs text-indigo-900"},"هذا الطلب مرتبط بقيد المبيعات "+stockIssueModal.sourceSalesJournalId+". يجب اعتماد قيد المبيعات أولًا، ثم اعتماد قيد تكلفة البضاعة المباعة لتحديث المخزون."):null,
+    stockIssueModal.directJournal?h("p",{className:"rounded-lg border border-indigo-200 bg-indigo-50 p-2 text-xs font-bold text-indigo-900"},"سيُنشأ قيد قابل للتعديل: مدين 5100 تكلفة البضاعة المباعة، ودائن 1300 المخزون. لا يتغير رصيد المخزن قبل اعتماد القيد."):null,
     h("div",{className:"grid grid-cols-1 md:grid-cols-4 gap-2"},
      select("جهة الصرف",stockIssueModal.scope,value=>setStockIssueModal(old=>Object.assign({},old,{scope:value,projectCode:value==="project"?old.projectCode:"",costCenterCode:value==="project"?old.projectCode:old.costCenterCode||""})),[{value:"project",label:"صرف على مشروع"},{value:"internal",label:"صرف داخلي للشركة"}]),
      stockIssueModal.scope==="project"?select("المشروع / مركز التكلفة",stockIssueModal.projectCode,value=>setStockIssueModal(old=>Object.assign({},old,{projectCode:value,costCenterCode:value})),projectOptions):select("مركز التكلفة",stockIssueModal.costCenterCode||"",value=>setStockIssueModal(old=>Object.assign({},old,{costCenterCode:value})),[{value:"",label:"بدون مركز تكلفة"},...activeCenters.map(center=>({value:String(center.code||center.id),label:String(center.code||center.id)+" — "+String(center.name||"")}))]),
@@ -5377,8 +5382,8 @@ const submitStockIssueDraft=async(issueId)=>{
      );
     })))),
     field("مرجع / رقم المستند",stockIssueModal.reference,value=>setStockIssueModal(old=>Object.assign({},old,{reference:value})),"text"),
-    h("label",{className:"flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-blue-300 bg-blue-50 p-3 text-xs font-bold text-blue-800 cursor-pointer"},"＋ إرفاق مستندات الصرف",h("input",{type:"file",multiple:true,accept:"image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt",className:"hidden",onChange:event=>{setStockIssueFiles(Array.from(event.target.files||[]));event.target.value="";}}),stockIssueFiles.length?h("span",{className:"font-normal"},stockIssueFiles.map(file=>file.name).join("، ")):h("span",{className:"font-normal"},"لا توجد مرفقات محددة")),
-    h("div",{className:"sticky bottom-0 z-20 -mx-4 -mb-4 flex flex-wrap justify-end gap-2 border-t border-slate-200 bg-white/95 p-3 backdrop-blur"},button("إلغاء",()=>setStockIssueModal(null),"muted"),button(stockIssueModal.sourceSalesJournalId?"تأكيد وإرسال للمراجعة":stockIssueModal.bulkMode?"حفظ الإذن وفتح قيد اليومية":"إضافة البنود إلى إذن الصرف",stockIssueModal.sourceSalesJournalId||stockIssueModal.bulkMode?()=>void submitStockIssue():saveStockIssueBasketLines,"primary",busy||!stockIssueModal.lines.length||Boolean(stockIssueModalStockError)||stockIssueModal.lines.some(line=>!line.itemCode||!(Number(line.quantity)>0))||(stockIssueModal.scope==="project"&&!stockIssueModal.projectCode)||!stockIssueCanSubmit))
+    stockIssueModal.directJournal?null:h("label",{className:"flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-blue-300 bg-blue-50 p-3 text-xs font-bold text-blue-800 cursor-pointer"},"＋ إرفاق مستندات الصرف",h("input",{type:"file",multiple:true,accept:"image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt",className:"hidden",onChange:event=>{setStockIssueFiles(Array.from(event.target.files||[]));event.target.value="";}}),stockIssueFiles.length?h("span",{className:"font-normal"},stockIssueFiles.map(file=>file.name).join("، ")):h("span",{className:"font-normal"},"لا توجد مرفقات محددة")),
+    h("div",{className:"sticky bottom-0 z-20 -mx-4 -mb-4 flex flex-wrap justify-end gap-2 border-t border-slate-200 bg-white/95 p-3 backdrop-blur"},button("إلغاء",()=>setStockIssueModal(null),"muted"),button(stockIssueModal.sourceSalesJournalId?"تأكيد وإرسال للمراجعة":stockIssueModal.bulkMode||stockIssueModal.directJournal?"حفظ الإذن وفتح قيد اليومية":"إضافة البنود إلى إذن الصرف",stockIssueModal.sourceSalesJournalId||stockIssueModal.bulkMode||stockIssueModal.directJournal?()=>void submitStockIssue(stockIssueModal.directJournal?Object.assign({},stockIssueModal,{openJournalAfterCreate:true}):undefined):saveStockIssueBasketLines,"primary",busy||!stockIssueModal.lines.length||Boolean(stockIssueModalStockError)||stockIssueModal.lines.some(line=>!line.itemCode||!(Number(line.quantity)>0))||(stockIssueModal.scope==="project"&&!stockIssueModal.projectCode)||!stockIssueCanSubmit))
    )
   ):null;
 
@@ -7927,5 +7932,5 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   h('p',{className:'text-xs text-slate-400'},'الأرصدة القديمة في متابعة المشروعات والعهد لا تُنقل تلقائيًا إلى الحسابات. يلزم إعداد واعتماد الأرصدة الافتتاحية.'))
 }
 window.PEST_FINANCE_MODULE=FinanceModule;
- window.PEST_FINANCE_MODULE_VERSION="20261206-balance-only-stock-issue-v1";
+ window.PEST_FINANCE_MODULE_VERSION="20261206-current-balance-cogs-issue-v1";
 })();
