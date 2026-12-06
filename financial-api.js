@@ -718,9 +718,10 @@ export async function handleFinancialRequest(ctx){
   if(["parties","financingParties","securityDepositParties","employeeAdvances","employeeCustodies"].includes(kind)&&hasPermission(profile,"master",action))return true;
   return requireFinanceArea(financeAreaForMaster(kind),action);
  };
- const documentPermissionArea=document=>document&&document.type==="invoice"?"invoices":
-  document&&document.type==="journal"?"journal":document&&document.type==="cash"?"cash":
-  document&&document.type==="stockIssue"?"inventory":document&&document.type==="bankLine"?"bank":"reports";
+ const documentPermissionArea=document=>document&&document.sourceType==="stockIssue"?"inventory":
+  document&&document.type==="invoice"?"invoices":document&&document.type==="journal"?"journal":
+  document&&document.type==="cash"?"cash":document&&document.type==="stockIssue"?"inventory":
+  document&&document.type==="bankLine"?"bank":"reports";
  const submitCashCustodyJournalRecord=async(ownerUid,transactionId)=>{
   ownerUid=id(ownerUid);transactionId=id(transactionId);
   if(ownerUid!==claims.sub&&!hasPermission(profile,"cashCustody","viewOthers"))throw new Error("ليس لديك صلاحية ربط قيود عهدة مستخدم آخر.");
@@ -1117,8 +1118,8 @@ export async function handleFinancialRequest(ctx){
    return {item:original};
   }
   if(res==="documents"){
-   const allowed=["invoices","journal","cash","bank"].filter(area=>hasFinanceArea(area,"view"));
-   if(hasFinanceArea("reports","view")||hasFinanceArea("review","view"))allowed.push("invoices","journal","cash","bank");
+   const allowed=["invoices","journal","cash","bank","inventory"].filter(area=>hasFinanceArea(area,"view"));
+   if(hasFinanceArea("reports","view")||hasFinanceArea("review","view"))allowed.push("invoices","journal","cash","bank","inventory");
    if(!allowed.length)throw new Error("ليس لديك صلاحية عرض مستندات الوحدة المالية.");
    const source=(await adminRead("documents"))||{},items={};
    Object.entries(source).forEach(([key,document])=>{if(allowed.includes(documentPermissionArea(document)))items[key]=document;});
