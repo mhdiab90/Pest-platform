@@ -2584,7 +2584,7 @@ export async function handleFinancialRequest(ctx){
     allJournalRecords.forEach((candidate,candidateId)=>{
      const linked=candidate&&candidate.record;
      if(!linked||candidateId===currentId||familyMap.has(candidateId)||pendingIds.includes(candidateId))return;
-     const pointsToCurrent=[linked.reversalOf,linked.revisionOf,linked.reversedByJournalId,linked.revisedByJournalId].some(value=>String(value||"")===currentId);
+     const pointsToCurrent=[linked.reversalOf,linked.revisionOf,linked.reversedByJournalId,linked.revisedByJournalId,linked.relatedJournalId].some(value=>String(value||"")===currentId);
      if(pointsToCurrent)pendingIds.push(candidateId);
     });
     if(familyMap.size>500)throw new Error("ارتباطات القيود تجاوزت 500 قيد. أوقف فك الترحيل وراجع تسلسل القيود.");
@@ -2769,7 +2769,7 @@ export async function handleFinancialRequest(ctx){
      deleteRecords.set(currentId,{id:currentId,record:current,posted:Boolean(currentPosted&&currentPosted.status==="posted"||indexedRecord&&indexedRecord.posted)});
      [
       current.reversalJournalId,current.reversedByJournalId,current.revisedByJournalId,current.pendingRevisionId,
-      current.reversalOf,current.revisionOf
+      current.reversalOf,current.revisionOf,current.relatedJournalId
      ].forEach(linkedId=>{if(linkedId&&!deleteRecords.has(String(linkedId))&&!pendingIds.includes(String(linkedId)))pendingIds.push(String(linkedId));});
      allJournalRecords.forEach((candidate,candidateId)=>{
       const linked=candidate&&candidate.record;
@@ -2782,8 +2782,8 @@ export async function handleFinancialRequest(ctx){
     if(!deleteRecords.has(journalId))throw new Error("تعذر العثور على بيانات القيد المطلوب.");
    const family=[...deleteRecords.values()];
    // Prefer the source/original journal so invoice, custody and other source records are reconciled once.
-   const sourceEntry=family.find(item=>!item.record.reversalOf&&!item.record.revisionOf&&
-    !["journalReversal","journalRevision"].includes(String(item.record.sourceType||"")))||family.find(item=>!["journalReversal","journalRevision"].includes(String(item.record.sourceType||"")))||family[0];
+   const sourceEntry=family.find(item=>item.record.sourceType==="invoice")||family.find(item=>!item.record.reversalOf&&!item.record.revisionOf&&
+    !["journalReversal","journalRevision","salesInvoiceCogs","salesInvoiceCogsReversal"].includes(String(item.record.sourceType||"")))||family.find(item=>!["journalReversal","journalRevision"].includes(String(item.record.sourceType||"")))||family[0];
    const target=sourceEntry.record,sourceJournalId=sourceEntry.id;
    const isPosted=sourceEntry.posted||target.status==="posted";
    const sourceType=String(target.sourceType||"manual"),sourceId=target.sourceId?id(target.sourceId):"";
@@ -2840,6 +2840,7 @@ export async function handleFinancialRequest(ctx){
     }
     if(sourceInvoice){
      updates["documents/"+sourceId+"/status"]="cancelled";
+    updates["documents/"+sourceId+"/cogsJournalId"]=null;updates["documents/"+sourceId+"/cogsJournalNumber"]=null;updates["documents/"+sourceId+"/cogsReversalJournalId"]=null;
      updates["documents/"+sourceId+"/accountingStatus"]="cancelled";
      updates["documents/"+sourceId+"/accountingCancelledAt"]=now;
      updates["documents/"+sourceId+"/accountingCancelledBy"]=claims.sub;
@@ -4463,6 +4464,19 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
    if(original.sourceType==="invoice"&&original.sourceId){
     const invoiceId=id(original.sourceId),invoice=await adminRead("documents/"+invoiceId);
     if(!invoice||invoice.type!=="invoice"||invoice.status!=="posted")throw new Error("فاتورة المصدر غير موجودة أو ليست مرحّلة؛ لم يتم عكس المخزون.");
+    const cogsJournalId=id(invoice.cogsJournalId||""),cogsOriginal=cogsJournalId?await adminRead("journals/"+cogsJournalId):null;
+    if(cogsOriginal&&cogsOriginal.status==="posted"&&!cogsOriginal.reversedByJournalId){
+     const cogsReversalId=uid("COGSREV"),cogsReversalLines=(cogsOriginal.lines||[]).map(line=>({...line,debit:Number(line.credit||0),credit:Number(line.debit||0),description:txt(line.description||cogsOriginal.description||"",250)+" — عكس قيد تكلفة المبيعات "+String(cogsOriginal.number||cogsOriginal.id)})),cogsReversalBalance=balance(cogsReversalLines);
+     if(Math.abs(cogsReversalBalance.difference)>0.01)throw new Error("قيد عكس تكلفة البضاعة المباعة غير متوازن؛ لم يتم عكس الفاتورة.");
+     const cogsReversal={id:cogsReversalId,number:journalNumberFor(j.date,cogsReversalId),type:"journal",sourceType:"salesInvoiceCogsReversal",sourceId:invoiceId,relatedJournalId:originalId,reversalOf:cogsOriginal.id,date:j.date,description:"عكس قيد تكلفة البضاعة المباعة — فاتورة "+String(invoice.number||invoiceId),reference:invoice.number||invoiceId,currency:"EGP",lines:cogsReversalLines,status:"posted",balance:cogsReversalBalance,createdAt:now,createdBy:claims.sub,approvedAt:now,approvedBy:claims.sub,postedAt:now};
+     Object.assign(updates,journalUpdates(cogsReversal));
+     updates["journals/"+cogsOriginal.id+"/reversedByJournalId"]=cogsReversalId;
+     updates["journals/"+cogsOriginal.id+"/reversedAt"]=now;
+     updates["journals/"+cogsOriginal.id+"/reversedBy"]=claims.sub;
+     updates["documents/"+invoiceId+"/cogsReversalJournalId"]=cogsReversalId;
+     updates["documents/"+invoiceId+"/cogsReversalJournalNumber"]=cogsReversal.number;
+     updates["audit/"+uid("AUD")]={action:"reverse_sales_invoice_cogs_journal",documentId:invoiceId,cogsJournalId:cogsOriginal.id,reversalJournalId:cogsReversalId,uid:claims.sub,createdAt:now};
+    }
     const allMovements=(await adminRead("inventory/movements"))||{};
     const originalMovements=Object.entries(allMovements).filter(([key,movement])=>
      movement&&String(movement.invoiceId||"")===invoiceId&&String(movement.journalId||"")===originalId&&!movement.reversedByJournalId
