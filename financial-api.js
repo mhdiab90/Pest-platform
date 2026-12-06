@@ -192,7 +192,7 @@ function journalUpdates(j){
  if(!j.type)j.type="journal";
  if(!j.number)j.number=journalNumberFor(j.date,j.id);
  const u={},m=month(j.date);u["journals/"+j.id]=j;u["periods/"+m+"/entries/"+j.id]=j;
- (j.lines||[]).forEach((l,i)=>{const row={journalId:j.id,journalNumber:j.number,lineNo:i+1,date:j.date,description:l.description||j.description||"",accountCode:l.accountCode,debit:Number(l.debit||0),credit:Number(l.credit||0),currency:l.currency||j.currency||"EGP",costCenterId:l.costCenterId||"",projectCode:l.projectCode||"",partyType:l.partyType||"",partyId:l.partyId||"",linkedInvoiceId:l.linkedInvoiceId||"",linkedInvoiceNumber:l.linkedInvoiceNumber||"",linkedInvoiceSourceType:l.linkedInvoiceSourceType||"",sourceType:j.sourceType||"manual",sourceId:j.sourceId||"",reference:j.reference||"",checkNumber:j.checkNumber||"",invoiceNumber:j.invoiceNumber||"",documentNumber:j.documentNumber||"",taxCode:l.taxCode||"",taxType:l.taxType||"",sourceLineNo:l.sourceLineNo||"",sourceAccountCode:l.sourceAccountCode||"",sourceAccountName:l.sourceAccountName||"",sourceAnalyticCode:l.sourceAnalyticCode||"",sourceAnalyticName:l.sourceAnalyticName||"",sourceAdditionalDescription:l.sourceAdditionalDescription||"",sourceEndorsement:l.sourceEndorsement||"",sourceProjectOrChequeRef:l.sourceProjectOrChequeRef||"",sourceInvoiceNumber:l.sourceInvoiceNumber||"",sourceDateOriginal:l.sourceDateOriginal||""};u["ledger/"+l.accountCode+"/"+m+"/"+j.id+"_"+(i+1)]=row;if(l.partyType&&l.partyId)u["partyLedger/"+l.partyType+"/"+l.partyId+"/"+m+"/"+j.id+"_"+(i+1)]=row;if(l.costCenterId)u["costLedger/"+l.costCenterId+"/"+m+"/"+j.id+"_"+(i+1)]=row;});
+ (j.lines||[]).forEach((l,i)=>{const row={journalId:j.id,journalNumber:j.number,lineNo:i+1,date:j.date,description:l.description||j.description||"",accountCode:l.accountCode,debit:Number(l.debit||0),credit:Number(l.credit||0),currency:l.currency||j.currency||"EGP",costCenterId:l.costCenterId||"",projectCode:l.projectCode||"",partyType:l.partyType||"",partyId:l.partyId||"",linkedInvoiceId:l.linkedInvoiceId||"",linkedInvoiceNumber:l.linkedInvoiceNumber||"",linkedInvoiceSourceType:l.linkedInvoiceSourceType||"",sourceType:j.sourceType||"manual",sourceId:j.sourceId||"",reference:j.reference||"",checkNumber:j.checkNumber||"",invoiceNumber:j.invoiceNumber||"",documentNumber:j.documentNumber||"",taxCode:l.taxCode||"",taxType:l.taxType||"",sourceLineNo:l.sourceLineNo||"",sourceAccountCode:l.sourceAccountCode||"",sourceAccountName:l.sourceAccountName||"",sourceAnalyticCode:l.sourceAnalyticCode||"",sourceAnalyticName:l.sourceAnalyticName||"",sourceAdditionalDescription:l.sourceAdditionalDescription||"",sourceEndorsement:l.sourceEndorsement||"",sourceProjectOrChequeRef:l.sourceProjectOrChequeRef||"",sourceInvoiceNumber:l.sourceInvoiceNumber||"",sourceDateOriginal:l.sourceDateOriginal||"",stockIssueId:l.stockIssueId||"",supplierId:l.supplierId||"",supplierName:l.supplierName||"",sourcePurchaseInvoiceId:l.sourcePurchaseInvoiceId||"",sourcePurchaseInvoiceNumber:l.sourcePurchaseInvoiceNumber||"",stockLotAllocations:Array.isArray(l.stockLotAllocations)?l.stockLotAllocations:[]};u["ledger/"+l.accountCode+"/"+m+"/"+j.id+"_"+(i+1)]=row;if(l.partyType&&l.partyId)u["partyLedger/"+l.partyType+"/"+l.partyId+"/"+m+"/"+j.id+"_"+(i+1)]=row;if(l.costCenterId)u["costLedger/"+l.costCenterId+"/"+m+"/"+j.id+"_"+(i+1)]=row;});
  if(j.sourceType&&j.sourceId)u["sourceLocks/"+j.sourceType+"_"+j.sourceId]={journalId:j.id,postedAt:Number(j.postedAt||j.approvedAt||j.createdAt||Date.now())};return u;
 }
 function journalMaintenanceUpdates(previous,next){
@@ -1094,7 +1094,7 @@ export async function handleFinancialRequest(ctx){
    const sourceId=txt(url.searchParams.get("id")||"",120);
    if(!sourceId)throw new Error("معرّف المستند الأصلي غير محدد.");
    const original=(await adminRead("documents/"+id(sourceId)))||null;
-   if(!original||original.type!=="invoice")throw new Error("المستند الأصلي المرتبط غير موجود أو لم يعد متاحًا.");
+   if(!original||!["invoice","stockIssue"].includes(String(original.type||"")))throw new Error("المستند الأصلي المرتبط غير موجود أو لم يعد متاحًا.");
    return {item:original};
   }
   if(res==="documents"){
@@ -1106,6 +1106,7 @@ export async function handleFinancialRequest(ctx){
    return {items};
   }
   if(res==="inventory"){requireFinanceArea("inventory","view");return {items:(await adminRead("inventory"))||{}};}
+  if(res==="projects"){requireFinanceArea("inventory","view");return {items:adminReadRoot?(await adminReadRoot("projects"))||{}:{}};}
   if(res==="tax"){requireFinanceArea("tax","view");return {items:(await adminRead("tax"))||{}};}
   if(res==="audit"){requireFinanceArea("reports","view");return {items:(await adminRead("audit"))||{}};}
   if(["bank","bankImport","bankImports","bankStatement","bankStatements"].includes(res)){
@@ -3422,7 +3423,72 @@ if(action==="forwardInvoiceAssignment"){
    if(previous&&previous.returnedTaskId){try{const taskId=id(previous.returnedTaskId),taskUpdates={};taskUpdates[claims.sub+"/"+taskId+"/status"]="completed";taskUpdates[claims.sub+"/"+taskId+"/completedAt"]=now;taskUpdates[claims.sub+"/"+taskId+"/completedBy"]=claims.sub;await patchExternalBranch("tasks",taskUpdates);}catch(taskError){console.error("Invoice was submitted to review, but its return-task could not be closed:",String(taskError&&taskError.message||taskError));}}
    return {success:true,id:inv.id,status:inv.status,duplicateOf:inv.duplicateOf||"",errors:inv.errors,warnings:inv.warnings,totals,reviewersNotified,pushNotifications:reviewPushNotifications};
   }
-if(action==="submitCash"){
+if(action==="submitStockIssue"){
+   requireFinanceArea("inventory","add");
+   const scope=txt(body.scope||"project",20);
+   if(!["project","internal"].includes(scope))throw new Error("حدد هل الصرف لمشروع أم صرف داخلي للشركة.");
+   const issueDate=date(body.date||new Date(now).toISOString().slice(0,10)),warehouseItems=Array.isArray(body.lines)?body.lines.slice(0,100):[];
+   if(!warehouseItems.length)throw new Error("أضف صنفًا واحدًا على الأقل في أمر الصرف المخزني.");
+   if(warehouseItems.length>100)throw new Error("لا يمكن أن يتجاوز أمر الصرف 100 بند.");
+   const [items,warehouses,balances,chart,centers,allDocuments]=await Promise.all([
+    adminRead("items"),adminRead("warehouses"),adminRead("inventory/balances"),adminRead("chartOfAccounts"),adminRead("costCenters"),adminRead("documents")
+   ]);
+   const projectCode=scope==="project"?id(body.projectCode||""):"";
+   let project=null;
+   if(scope==="project"){
+    if(!projectCode)throw new Error("اختر المشروع المرتبط بأمر الصرف.");
+    project=adminReadRoot?await adminReadRoot("projects/"+projectCode):null;
+    if(!project)throw new Error("المشروع المحدد غير موجود في قائمة المشروعات.");
+    if(!centers[projectCode])await adminPatch({["costCenters/"+projectCode]:{code:projectCode,name:txt(project.name||project.projectName||projectCode,180),projectCode,isProjectCenter:true,active:true,createdAt:now,createdBy:claims.sub}});
+   }
+   const expenseAccountCode=scope==="project"?"5100":id(body.expenseAccountCode||"6100");
+   const expenseAccount=(chart||{})[expenseAccountCode],inventoryAccount=(chart||{})["1300"];
+   if(!expenseAccount||expenseAccount.isGroup||expenseAccount.active===false||expenseAccount.type!=="expense")throw new Error("حساب المصروف / تكلفة الصرف غير صالح أو غير نشط.");
+   if(!inventoryAccount||inventoryAccount.isGroup||inventoryAccount.active===false||inventoryAccount.type!=="asset")throw new Error("حساب المخزون 1300 غير موجود أو غير صالح.");
+   const supplierCodes=Array.isArray(project&&project.vendorCodes)?project.vendorCodes.map(String):[];
+   const normalized=[];
+   for(let index=0;index<warehouseItems.length;index++){
+    const input=warehouseItems[index]||{},itemCode=id(input.itemCode||""),warehouseCode=id(input.warehouseCode||"default"),quantity=num(input.quantity),item=(items||{})[itemCode];
+    if(!item||item.active===false)throw new Error("الصنف رقم "+(index+1)+" غير موجود أو غير نشط.");
+    if(quantity<=0)throw new Error("الكمية في بند الصرف رقم "+(index+1)+" يجب أن تكون أكبر من صفر.");
+    if(warehouseCode!=="default"&&(!(warehouses||{})[warehouseCode]||(warehouses||{})[warehouseCode].active===false))throw new Error("المخزن "+warehouseCode+" غير موجود أو غير نشط.");
+    const stock=(balances||{})[warehouseCode]&&balances[warehouseCode][itemCode]||{quantity:0,value:0,averageCost:0};
+    const previousQty=normalized.filter(row=>row.itemCode===itemCode&&row.warehouseCode===warehouseCode).reduce((sum,row)=>sum+row.quantity,0);
+    if(quantity+previousQty>Number(stock.quantity||0)+0.005)throw new Error("الكمية المطلوبة للصنف "+itemCode+" تتجاوز الرصيد المتاح في المخزن "+warehouseCode+". المتاح: "+Number(stock.quantity||0).toFixed(3));
+    const defaultCost=Number(stock.averageCost||0),unitCost=input.unitCost===""||input.unitCost===null||input.unitCost===undefined?defaultCost:num(input.unitCost);
+    if(!Number.isFinite(unitCost)||unitCost<0)throw new Error("تكلفة الوحدة غير صحيحة للصنف "+itemCode+".");
+    const value=rnd(quantity*unitCost),alreadyValue=normalized.filter(row=>row.itemCode===itemCode&&row.warehouseCode===warehouseCode).reduce((sum,row)=>sum+row.value,0);
+    if(value+alreadyValue>Number(stock.value||0)+0.01)throw new Error("تكلفة صرف الصنف "+itemCode+" أعلى من قيمة رصيده المتاح. راجع تكلفة الوحدة أو رصيد المخزن.");
+    const purchaseSources=[];
+    if(scope==="project"&&supplierCodes.length){
+     Object.entries(allDocuments||{}).forEach(([purchaseId,purchase])=>{
+      if(!purchase||purchase.type!=="invoice"||purchase.invoiceType!=="purchase"||purchase.status!=="posted"||!supplierCodes.includes(String(purchase.partyId||"")))return;
+      (purchase.lines||[]).forEach(purchaseLine=>{
+       if(purchaseLine&&purchaseLine.kind==="stock"&&String(purchaseLine.itemCode||"")===itemCode){
+        purchaseSources.push({supplierId:String(purchase.partyId||""),supplierName:txt(purchase.partyName||"",180),sourcePurchaseInvoiceId:String(purchase.id||purchaseId),sourcePurchaseInvoiceNumber:txt(purchase.number||"",120),purchaseDate:purchase.date||"",quantity:Number(purchaseLine.quantity||0),unitCost:rnd(Number(purchaseLine.unitPrice||purchaseLine.amount||0)),description:txt(purchaseLine.description||"",180)});
+       }
+      });
+     });
+     purchaseSources.sort((a,b)=>String(a.purchaseDate).localeCompare(String(b.purchaseDate)));
+    }
+    normalized.push({itemCode,itemName:txt(item.name||item.description||itemCode,180),warehouseCode,quantity,unitCost,value,description:txt(input.description||item.name||itemCode,250),supplierAllocations:purchaseSources});
+   }
+   const stockIssueId=id(body.id||uid("STKISSUE")),issue={
+    id:stockIssueId,type:"stockIssue",sourceType:"stockIssue",scope,projectCode,projectName:txt(project&&(project.name||project.projectName)||"",180),
+    expenseAccountCode,date:issueDate,number:txt(body.number||"",120),description:txt(body.description||(scope==="project"?"صرف مخزني للمشروع ":"صرف مخزني داخلي للشركة ")+(projectCode||""),500),
+    reference:txt(body.reference||"",120),lines:normalized,status:"pending_review",createdAt:now,createdBy:claims.sub,
+    createdByName:txt(profile.fullName||profile.username||profile.email,120),totalValue:rnd(normalized.reduce((sum,row)=>sum+row.value,0)),
+    stockSnapshots:Object.fromEntries(Array.from(new Set(normalized.map(row=>row.warehouseCode+"|"+row.itemCode))).map(key=>{
+     const [warehouseCode,itemCode]=key.split("|"),stock=balances&&balances[warehouseCode]&&balances[warehouseCode][itemCode]||{};
+     return [key,{quantity:Number(stock.quantity||0),value:Number(stock.value||0),averageCost:Number(stock.averageCost||0)}];
+    }))
+   };
+   const updates={};updates["documents/"+stockIssueId]=issue;updates["reviewQueue/"+stockIssueId]=reviewRecord(issue);
+   updates["audit/"+uid("AUD")]={action:"submit_stock_issue",documentId:stockIssueId,scope,projectCode,totalValue:issue.totalValue,lineCount:normalized.length,uid:claims.sub,createdAt:now};
+   await adminPatch(updates);
+   return {success:true,id:stockIssueId,status:"pending_review",number:issue.number,totalValue:issue.totalValue,lines:normalized.length};
+  }
+  if(action==="submitCash"){
   requireFinanceArea("cash","add");
   const movementTypes=["customer_receipt","supplier_payment","supplier_refund","customer_refund","other","other_receipt","other_payment","tax_payment","vat_refund","cash_to_bank","bank_to_cash","employee_custody","employee_custody_return","employee_advance","employee_advance_recovery","employee_advance_expense"];
   const movementType=txt(body.movementType||"",40);
@@ -3995,6 +4061,49 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
      updates["inventory/balances/"+warehouseCode+"/"+itemCode]={...replay.balance,updatedAt:now,updatedBy:claims.sub,lastInventoryAdjustmentJournalId:docId};
      updates["audit/"+uid("AUD")]={action:"approve_inventory_movement_change",documentId:docId,movementId,mode:change.mode,itemCode,warehouseCode,deltaValue:expectedDelta,uid:claims.sub,createdAt:now,before:change.beforeMovement||null,after:change.afterMovement||null};
     }
+   }
+  }
+  else if(doc.type==="stockIssue"){
+   const [items,balances,chart]=await Promise.all([adminRead("items"),adminRead("inventory/balances"),adminRead("chartOfAccounts")]);
+   let projectValue=null;
+   if(doc.scope==="project"){
+    projectValue=adminReadRoot?await adminReadRoot("projects/"+id(doc.projectCode||"")):null;
+    if(!projectValue)throw new Error("المشروع المرتبط بأمر الصرف لم يعد موجودًا.");
+   }
+   const expenseCode=String(doc.expenseAccountCode||(doc.scope==="project"?"5100":"6100")),expenseAccount=(chart||{})[expenseCode],inventoryAccount=(chart||{})["1300"];
+   if(!expenseAccount||expenseAccount.isGroup||expenseAccount.active===false||expenseAccount.type!=="expense"||!inventoryAccount||inventoryAccount.isGroup||inventoryAccount.active===false||inventoryAccount.type!=="asset")throw new Error("حسابات قيد الصرف المخزني غير صالحة.");
+   const grouped=new Map();
+   for(const line of Array.isArray(doc.lines)?doc.lines:[]){
+    const key=String(line.warehouseCode||"default")+"|"+String(line.itemCode||""),group=grouped.get(key)||{warehouseCode:String(line.warehouseCode||"default"),itemCode:String(line.itemCode||""),quantity:0,value:0,rows:[]};
+    group.quantity+=Number(line.quantity||0);group.value+=Number(line.value||Number(line.quantity||0)*Number(line.unitCost||0));group.rows.push(line);grouped.set(key,group);
+   }
+   const issueJournalId=uid("JRN"),issueJournalNumber=journalNumberFor(doc.date,issueJournalId),journalLines=[],movementUpdates=[];
+   for(const [key,group] of grouped){
+    const stock=(balances||{})[group.warehouseCode]&&balances[group.warehouseCode][group.itemCode]||{quantity:0,value:0,averageCost:0},snapshot=doc.stockSnapshots&&doc.stockSnapshots[key]||{};
+    if(Math.abs(Number(stock.quantity||0)-Number(snapshot.quantity||0))>0.005||Math.abs(Number(stock.value||0)-Number(snapshot.value||0))>0.01)throw new Error("رصيد الصنف "+group.itemCode+" تغير بعد إرسال أمر الصرف للمراجعة. أعد إنشاء أمر الصرف بعد تحديث المخزون.");
+    if(group.quantity>Number(stock.quantity||0)+0.005||group.value>Number(stock.value||0)+0.01)throw new Error("لا يمكن اعتماد صرف يتجاوز كمية أو قيمة الصنف "+group.itemCode+" المتاحة في المخزن.");
+    const remainingQty=Number(stock.quantity||0)-group.quantity,remainingValue=rnd(Number(stock.value||0)-group.value);
+    for(const row of group.rows){
+     const value=Number(row.value||Number(row.quantity||0)*Number(row.unitCost||0)),allocation=Array.isArray(row.supplierAllocations)?row.supplierAllocations:[];
+     journalLines.push({accountCode:expenseCode,debit:value,credit:0,description:txt(row.description||"صرف مخزني",250),costCenterId:doc.scope==="project"?doc.projectCode:"",projectCode:doc.scope==="project"?doc.projectCode:"",itemCode:group.itemCode,warehouseCode:group.warehouseCode,quantity:Number(row.quantity||0),unitCost:Number(row.unitCost||0),stockIssueId:docId,supplierId:allocation[0]&&allocation[0].supplierId||"",supplierName:allocation[0]&&allocation[0].supplierName||"",sourcePurchaseInvoiceId:allocation[0]&&allocation[0].sourcePurchaseInvoiceId||"",sourcePurchaseInvoiceNumber:allocation[0]&&allocation[0].sourcePurchaseInvoiceNumber||"",stockLotAllocations:allocation});
+    }
+    journalLines.push({accountCode:"1300",debit:0,credit:rnd(group.value),description:"صرف مخزون — "+group.itemCode+" — أمر "+String(doc.number||docId),itemCode:group.itemCode,warehouseCode:group.warehouseCode,quantity:group.quantity,stockIssueId:docId,projectCode:doc.projectCode||""});
+    const movementId=uid("MOV");
+    movementUpdates.push({
+     ["inventory/movements/"+movementId]:{id:movementId,date:doc.date,kind:"sale",quantity:-group.quantity,value:-group.value,unitCost:group.quantity?rnd(group.value/group.quantity):0,itemCode:group.itemCode,warehouseCode:group.warehouseCode,stockIssueId:docId,journalId:issueJournalId,projectCode:doc.projectCode||"",scope:doc.scope,description:doc.description,createdAt:now,createdBy:claims.sub,stockIssueLines:group.rows},
+     ["inventory/balances/"+group.warehouseCode+"/"+group.itemCode]:{quantity:rnd(remainingQty),value:remainingValue,averageCost:remainingQty>0?rnd(remainingValue/remainingQty):0,updatedAt:now,updatedBy:claims.sub,lastStockIssueId:docId}
+    });
+   }
+   const check=balance(journalLines);
+   if(Math.abs(check.difference)>0.01)throw new Error("قيد الصرف المخزني غير متوازن. أوقف الاعتماد وراجع تفاصيل الصرف.");
+   j={id:issueJournalId,number:issueJournalNumber,type:"journal",sourceType:"stockIssue",sourceId:docId,date:doc.date,description:doc.description||"صرف مخزني",reference:doc.reference||doc.number||docId,currency:"EGP",lines:journalLines,status:"posted",balance:check,createdAt:doc.createdAt,createdBy:doc.createdBy,approvedAt:now,approvedBy:claims.sub,postedAt:now,stockIssueId:docId,scope:doc.scope,projectCode:doc.projectCode||"",stockIssueTotal:doc.totalValue};
+   Object.assign(updates,journalUpdates(j));
+   movementUpdates.forEach(patch=>Object.assign(updates,patch));
+   updates["documents/"+docId+"/journalId"]=issueJournalId;updates["documents/"+docId+"/journalNumber"]=issueJournalNumber;updates["documents/"+docId+"/totalValue"]=doc.totalValue;
+   updates["audit/"+uid("AUD")]={action:"approve_stock_issue",documentId:docId,journalId:issueJournalId,scope:doc.scope,projectCode:doc.projectCode||"",totalValue:doc.totalValue,lineCount:doc.lines.length,uid:claims.sub,createdAt:now};
+   if(doc.scope==="project"&&doc.projectCode&&adminPatchRootAt){
+    const eventId="STOCKISSUE_"+String(docId).replace(/[^A-Za-z0-9_-]/g,"_"),event={id:eventId,projectCode:doc.projectCode,type:"stock_issue",actionCode:"stock_issue",actionName:"صرف مخزني للمشروع",financialEffect:"expense",date:doc.date,referenceNo:doc.reference||doc.number||docId,amount:Number(doc.totalValue||0),settledAmount:0,currency:"EGP",status:"posted",accountingStatus:"posted",accountingImpact:true,accountingDocumentId:docId,accountingJournalId:issueJournalId,partyType:"",partyCode:"",partyName:"",note:doc.description||"",createdAt:now,createdBy:claims.sub};
+    await adminPatchRootAt("projects/"+id(doc.projectCode)+"/events",{[eventId]:event});
    }
   }
   else if(doc.type==="cash"){
