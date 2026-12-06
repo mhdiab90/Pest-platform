@@ -427,8 +427,13 @@ test("financial workflow: bootstrap, double-entry review, invoice stock costing 
   assert.equal(saleStock.quantity,1);
   assert.equal(saleStock.value,45);
   const saleJournal = read("journals/"+salePosted.journalId);
-  assert.ok(saleJournal.lines.some(x=>x.accountCode==="5100"&&x.debit===45),"sale posts cost of goods sold");
-  assert.ok(saleJournal.lines.some(x=>x.accountCode==="1300"&&x.credit===45),"sale credits inventory");
+  const saleCogsJournalId=read("documents/"+sale.id+"/cogsJournalId");
+  assert.ok(saleCogsJournalId,"sale creates a separate linked COGS journal");
+  const saleCogsJournal=read("journals/"+saleCogsJournalId);
+  assert.equal(saleCogsJournal.sourceType,"salesInvoiceCogs");
+  assert.equal(saleCogsJournal.relatedJournalId,saleJournal.id);
+  assert.ok(saleCogsJournal.lines.some(x=>x.accountCode==="5100"&&x.debit===45),"sale posts cost of goods sold in the linked COGS journal");
+  assert.ok(saleCogsJournal.lines.some(x=>x.accountCode==="1300"&&x.credit===45),"the linked COGS journal credits inventory");
   const customerReceipt=await invoke("POST","",{action:"submitCash",movementType:"customer_receipt",date:"2026-11-18",amount:250,currency:"EGP",partyId:"CUSTOMER-001",partyName:"Customer Test",cashAccountCode:"1110",description:"Customer receipt with advance"});
   const customerReceiptPosted=await invoke("POST","",{action:"review",id:customerReceipt.id,decision:"approve",reason:"test customer settlement"});
   assert.equal(customerReceiptPosted.status,"posted");
