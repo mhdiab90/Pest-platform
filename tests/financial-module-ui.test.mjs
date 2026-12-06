@@ -1663,6 +1663,14 @@ test("stock issue save closes the form and opens one journal editor before backg
   assert.ok(source.includes('!(stockIssueDraft&&(tab==="inventory"||tab==="journal"))'));
 });
 
+test("finance module cache version is synchronized between the loader and module",()=>{
+  const loader=indexHtml.match(/const FINANCE_MODULE_BUILD='([^']+)'/);
+  const moduleVersion=source.match(/window\.PEST_FINANCE_MODULE_VERSION="([^"]+)"/);
+  assert.ok(loader&&moduleVersion,"both finance module cache version declarations must exist");
+  assert.equal(loader[1],moduleVersion[1],"the loader must request the exact module build being served");
+  assert.equal(loader[1],"20261206-stock-issue-bulk-click-fix-v1");
+});
+
 test("bulk stock issue button ignores the React click event and submits the selected issue form",()=>{
   const submit=source.indexOf('const submitStockIssue=async(formOverride)=>{');
   const submitEnd=source.indexOf('const submitStockIssueDraft=async',submit);
