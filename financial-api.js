@@ -3458,7 +3458,7 @@ if(action==="submitStockIssue"){
     if(!projectCode)throw new Error("اختر المشروع المرتبط بأمر الصرف.");
     project=adminReadRoot?await adminReadRoot("projects/"+projectCode):null;
     if(!project)throw new Error("المشروع المحدد غير موجود في قائمة المشروعات.");
-    if(!centers[projectCode])await adminPatch({["costCenters/"+projectCode]:{code:projectCode,name:txt(project.name||project.projectName||projectCode,180),projectCode,isProjectCenter:true,active:true,createdAt:now,createdBy:claims.sub}});
+    if(!centers[projectCode]){const projectCenter={code:projectCode,name:txt(project.name||project.projectName||projectCode,180),projectCode,isProjectCenter:true,active:true,createdAt:now,createdBy:claims.sub};await adminPatch({["costCenters/"+projectCode]:projectCenter});centers[projectCode]=projectCenter;}
    }
    const expenseAccountCode=scope==="project"?"5100":id(body.expenseAccountCode||"6100"),expenseAccount=(chart||{})[expenseAccountCode],inventoryAccount=(chart||{})["1300"];
    if(!expenseAccount||expenseAccount.isGroup||expenseAccount.active===false||expenseAccount.type!=="expense")throw new Error("حساب المصروف / تكلفة الصرف غير صالح أو غير نشط.");
@@ -4098,10 +4098,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
       if(lineDebitByKey.size!==lineCreditByKey.size)throw new Error("بعض بنود الصرف لا تحتوي على طرف مقابل في حساب المخزون 1300.");
       j.stockIssueId=docId;j.stockIssueChange=change;j.stockIssueTotal=rnd(Array.from(lineCreditByKey.values()).reduce((sum,value)=>sum+value,0));
       updates["audit/"+uid("AUD")]={action:"approve_stock_issue",documentId:docId,journalId:docId,scope:change.scope,projectCode:change.projectCode||"",totalValue:j.stockIssueTotal,lineCount:change.lines.length,uid:claims.sub,createdAt:now};
-      if(change.scope==="project"&&change.projectCode&&adminPatchRootAt){
-       const eventId="STOCKISSUE_"+String(docId).replace(/[^A-Za-z0-9_-]/g,"_"),event={id:eventId,projectCode:change.projectCode,type:"stock_issue",actionCode:"stock_issue",actionName:"صرف مخزني للمشروع",financialEffect:"expense",date:doc.date,referenceNo:doc.reference||doc.number||docId,amount:j.stockIssueTotal,settledAmount:0,currency:"EGP",status:"posted",accountingStatus:"posted",accountingImpact:true,accountingDocumentId:docId,accountingJournalId:docId,partyType:"",partyCode:"",partyName:"",note:doc.description||"",createdAt:now,createdBy:claims.sub};
-       await adminPatchRootAt("projects/"+id(change.projectCode)+"/events",{[eventId]:event});
-      }
+
      }
      if(doc.inventoryMovementChange){
      const change=doc.inventoryMovementChange,warehouseCode=id(change.warehouseCode),itemCode=id(change.itemCode),movementId=id(change.movementId);
@@ -4612,9 +4609,10 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
      const events=project.events&&typeof project.events==="object"?project.events:{};
      const existingEntry=Object.entries(events).find(([,event])=>event&&String(event.sourceJournalId||"")===String(doc.id));
      const eventId=existingEntry?String(existingEntry[0]):"FINJRN_"+String(doc.id).replace(/[^A-Za-z0-9_-]/g,"_")+"_"+projectCode.replace(/[^A-Za-z0-9_-]/g,"_");
+     const isStockIssue=doc.sourceType==="stockIssue";
      const event={
-      ...(existingEntry&&existingEntry[1]||{}),id:eventId,projectCode,type:"manual_journal",actionCode:"manual_journal",
-      actionName:doc.reversalOf?"قيد عكسي مرتبط بالمشروع":"قيد يومية مرتبط بالمشروع",
+      ...(existingEntry&&existingEntry[1]||{}),id:eventId,projectCode,type:isStockIssue?"stock_issue":"manual_journal",actionCode:isStockIssue?"stock_issue":"manual_journal",
+      actionName:isStockIssue?"صرف مخزني للمشروع":doc.reversalOf?"قيد عكسي مرتبط بالمشروع":"قيد يومية مرتبط بالمشروع",
       financialEffect:"none",partyType:"",partyCode:"",partyName:"",
       date:doc.date,referenceNo:txt(doc.reference||doc.number||doc.id,120),
       amount:rnd(Math.max(group.debit,group.credit)),settledAmount:0,currency:doc.currency||"EGP",
