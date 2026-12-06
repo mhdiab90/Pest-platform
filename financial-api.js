@@ -4989,7 +4989,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
       status:"posted",accountingStatus:"posted",accountingImpact:true,accountingDocumentId:doc.id,
       accountingJournalId:j.id,sourceDocumentId:doc.id,sourceJournalId:doc.id,
       reversesJournalId:doc.reversalOf||"",lineCount:group.lines.length,
-      note:txt(group.lines.map(line=>line.description||"").filter(Boolean).join("؛ "),1000),
+      note:group.lines.map(line=>String(line.description||"").trim()).filter(Boolean).join("؛ ").slice(0,1000),
       createdBy:doc.createdBy||claims.sub,createdByName:doc.createdByName||txt(profile.fullName||profile.username||profile.email,120),
       createdAt:existingEntry&&existingEntry[1].createdAt||doc.createdAt||now,updatedAt:now,
       accountingApprovedAt:now,accountingApprovedBy:claims.sub
