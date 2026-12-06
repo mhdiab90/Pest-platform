@@ -1621,6 +1621,11 @@ test("inventory work is unified into one warehouse screen with stock issue, grou
   assert.match(source, /const stockIssuePanel=panel\("الصرف المخزني"/);
   assert.match(source, /＋ أمر صرف مخزني جديد/);
   assert.match(source, /const stockIssueRows=stockIssueRecords\.map/);
+  assert.match(source, /const stockIssueEmptyRows=\[h\("tr",\{key:"empty-stock-issue-list"\},h\("td",\{colSpan:8/);
+  const inventoryStart=source.indexOf("const renderInventory=()=>{");
+  const inventoryEnd=source.indexOf("const masterPermissionModule=",inventoryStart);
+  const inventoryScreen=source.slice(inventoryStart,inventoryEnd);
+  assert.doesNotMatch(inventoryScreen, /emptyRows\(/);
   assert.match(source, /إجمالي المخزون حسب المجموعة والمخزن/);
   assert.match(source, /سجل حركة المخزن/);
   assert.match(source, /الأرصدة الحالية بالمخازن/);
