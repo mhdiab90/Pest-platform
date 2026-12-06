@@ -855,7 +855,7 @@ test("refundable third-party deposits have a separate analytic registry, picker,
   const statementEnd=source.indexOf("const renderPartnerCurrent=()=>{",statementStart);
   const statementScreen=source.slice(statementStart,statementEnd);
   assert.match(statementScreen, /select\("نوع كشف الحساب",selectedCode/);
-  assert.doesNotMatch(statementScreen, /securityDepositParty|employeeCustody|employeeAdvance|costCenter|vendor|customer/);
+  assert.doesNotMatch(statementScreen, /typeOptions|setPartyStatement\(\{type:group\.type/);
   assert.match(indexHtml, /20261206-account-statement-inventory-unified-v2/);
 });
 
