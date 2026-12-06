@@ -72,7 +72,7 @@ test("financial tables align RTL amounts below matching headers", () => {
   assert.match(source, /\.pest-finance-workspace\[dir="rtl"\] table\{direction:rtl!important;text-align:right!important;\}/);
   assert.match(source, /table td\[class~="text-end"\]\{direction:ltr!important;text-align:right!important;white-space:nowrap;font-variant-numeric:tabular-nums;\}/);
   assert.match(source, /className:'sticky top-0 z-10 bg-slate-50 '\+\(options&&options\.compact\?'px-2 py-2 text-xs':'p-3'\)\+' whitespace-nowrap text-right align-middle font-extrabold text-slate-600 border-b border-slate-200'/);
-  assert.match(source, /dir:rtl\?'rtl':'ltr',className:'w-full text-sm text-right pest-finance-table'/);
+  assert.match(source, /dir:rtl\?'rtl':'ltr',className:'w-full '\+\(options&&options\.compact\?'text-xs':'text-sm'\)\+' text-right pest-finance-table'\+\(options&&options\.compact\?' pest-finance-table-compact':''\)/);
 });
 
 test("all shared financial sections have individual collapse and expand buttons", () => {
@@ -795,7 +795,7 @@ test("all financial report tables use independent bounded vertical and horizonta
   assert.match(source, /overscrollBehavior:'contain'/);
   assert.match(source, /scrollbarGutter:'stable'/);
   assert.match(source, /role:'region','aria-label':'جدول '\+exportTitle/);
-  assert.match(source, /sticky top-0 z-10 bg-slate-50 p-3 whitespace-nowrap text-right align-middle font-extrabold text-slate-600/);
+  assert.match(source, /sticky top-0 z-10 bg-slate-50 '\+\(options&&options\.compact\?'px-2 py-2 text-xs':'p-3'\)\+' whitespace-nowrap text-right align-middle font-extrabold text-slate-600/);
   assert.match(source, /Object\.assign\(\{[\s\S]*\},scrollStyle\|\|\{\}\)/);
 });
 
