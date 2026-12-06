@@ -4222,7 +4222,9 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
   if(decision!=="approve"&&decision!=="approveDuplicate")throw new Error("قرار المراجعة غير صحيح");const updates={};let j,sourceRootUpdate=null,secondaryRootUpdate=null;
   if(doc.type==="journal"){
    if(doc.sourceType==="legacyImport"&&(doc.warnings||[]).length>0&&!doc.sourceWarningsAcknowledgedAt)throw new Error("يجب مراجعة ملاحظات استيراد الأرشيف وتأكيد معالجتها قبل اعتماد القيد.");
-   const chart=(await adminRead("chartOfAccounts"))||{},centers=(await adminRead("costCenters"))||{};\n   if(doc.stockIssueChange)validateStockIssueApprovalFields(doc,chart);\n   const v=validateJournal(doc,chart,centers);
+   const chart=(await adminRead("chartOfAccounts"))||{},centers=(await adminRead("costCenters"))||{};
+   if(doc.stockIssueChange)validateStockIssueApprovalFields(doc,chart);
+   const v=validateJournal(doc,chart,centers);
    v.errors.push(...await financingPartyRegistryErrors(doc.lines,adminRead));
    v.errors.push(...await securityDepositPartyRegistryErrors(doc.lines,chart,adminRead));
    const linkedInvoiceDocumentUpdates=[];
