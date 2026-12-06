@@ -4479,6 +4479,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
    h('p',{className:'text-sm'},t('النوع: ','Type: ')+(selected.type==='invoice'?(selected.invoiceType==='purchase'?t('فاتورة مشتريات','Purchase Invoice'):t('فاتورة مبيعات','Sales Invoice')):documentType(selected.type))+' · '+t('التاريخ: ','Date: ')+(selected.date||'—')+' · '+t('الحالة: ','Status: ')+status(selected.status)),
    selected.type==='cash'?h('p',{className:'text-sm rounded-md bg-slate-50 border border-slate-200 p-2'},'رقم السند: '+(selected.documentNumber||selected.id)+' · الطرف: '+(selected.partyName||selected.employeeName||'—')+' · الفاتورة المرتبطة: '+(selected.linkedInvoiceNumber||'بدون ربط')+' · المرجع: '+(selected.reference||'—')):null,
    h('p',{className:'text-sm font-bold'},t('قيمة القيد / المستند: ','Journal / Document Amount: ')+moneyLabel(selected.total||selected.amount||(selected.type==='journal'?(selected.lines||[]).reduce((sum,line)=>sum+n(line.debit),0):0))),
+   selected.type==='journal'&&selected.stockIssueChange?panel('بيان الصرف المخزني المرتبط بالقيد','يمكن مراجعة البنود وتكلفة كل صنف ومصدر التوريد قبل الاعتماد. تعديل القيد متاح من زر تعديل القيد.',table(['الصنف','المخزن','الكمية','تكلفة الوحدة','القيمة','مورد التوريد / فاتورة الشراء'],(selected.stockIssueChange.lines||[]).map((line,index)=>h('tr',{key:index,className:'border-t'},h('td',{className:'p-2'},String(line.itemCode||'')+' — '+String(line.itemName||'')),h('td',{className:'p-2'},line.warehouseCode||'—'),h('td',{className:'p-2 text-end'},fmt(line.quantity)),h('td',{className:'p-2 text-end'},fmt(line.unitCost)),h('td',{className:'p-2 text-end font-bold'},fmt(line.value)),h('td',{className:'p-2'},(line.supplierAllocations||[]).map(source=>[source.supplierName||source.supplierId,source.sourcePurchaseInvoiceNumber||source.sourcePurchaseInvoiceId].filter(Boolean).join(' — ')).join('، ')||'لا توجد فاتورة شراء من مورد مرتبط بالمشروع'))))):null,
    selected.type==='journal'?renderReviewJournalDetails():null,
     selected.type==='journal'&&canFinance('review','edit')&&['pending_review','needs_correction'].includes(selected.status)?button('تعديل القيد',()=>openJournalModal(selected),'primary',busy):null,
     (selected.reviewReason||'')?h('p',{className:'rounded-lg border border-amber-200 bg-amber-50 p-2 text-sm text-amber-900'},'ملاحظة المراجعة السابقة: '+selected.reviewReason):null,
@@ -5088,6 +5089,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
     h("td",{className:"p-2 text-end"},fmt(item.unitCost)),
     h("td",{className:"p-2 text-end font-bold"},fmt(item.value)),
     h("td",{className:"p-2"},item.invoiceId||"—"),
+    h("td",{className:"p-2"},item.stockIssueId?button("بيان الصرف",()=>void openStockIssueDetails(item.stockIssueId),"muted",busy):"—"),
     h("td",{className:"p-2"},item.journalId||"—"),
     h("td",{className:"p-2"},h("span",{className:"text-xs "+(inactive?"text-slate-400":"text-slate-600")},stateLabel)),
     h("td",{className:"p-2"},h("div",{className:"flex flex-wrap gap-1"},
@@ -5112,6 +5114,16 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
     ))
    ));
   }));
+  const stockIssueDetailModal=stockIssueDetail?h("div",{className:"fixed inset-0 z-[200] flex items-center justify-center bg-slate-950/60 p-3",onClick:()=>setStockIssueDetail(null)},
+   h("section",{className:"w-full max-w-5xl max-h-[92vh] overflow-auto rounded-2xl bg-white p-4 shadow-2xl space-y-3",onClick:event=>event.stopPropagation()},
+    h("div",{className:"flex flex-wrap justify-between items-center gap-2"},h("h3",{className:"text-lg font-extrabold"},"بيان الصرف المخزني — "+(stockIssueDetail.number||stockIssueDetail.id)),button("إغلاق",()=>setStockIssueDetail(null),"muted")),
+    h("div",{className:"grid grid-cols-2 md:grid-cols-4 gap-2"},
+     metric("التاريخ",stockIssueDetail.date||"—"),metric("الجهة",stockIssueDetail.stockIssueChange&&stockIssueDetail.stockIssueChange.scope==="project"?"مشروع":"داخلي"),metric("المشروع",stockIssueDetail.stockIssueChange&&stockIssueDetail.stockIssueChange.projectName||stockIssueDetail.stockIssueChange&&stockIssueDetail.stockIssueChange.projectCode||"—"),metric("قيمة الصرف",fmt(stockIssueDetail.stockIssueTotal||stockIssueDetail.balance&&stockIssueDetail.balance.debit||0))
+    ),
+    h("div",{className:"flex flex-wrap gap-2"},button("فتح قيد اليومية",()=>void openStatementJournal(stockIssueDetail.id),"primary"),journalAttachmentUploadControl(stockIssueDetail),statementAttachmentAction(stockIssueDetail)),
+    panel("الأصناف المنصرفة","تفاصيل الكميات والتكاليف ومصدر كل صنف من فواتير شراء الموردين المرتبطين بالمشروع.",table(["كود الصنف","الصنف","المخزن","الكمية","تكلفة الوحدة","القيمة","مصدر التوريد"],(stockIssueDetail.stockIssueChange&&stockIssueDetail.stockIssueChange.lines||[]).map((line,index)=>h("tr",{key:index,className:"border-t"},h("td",{className:"p-2"},line.itemCode||"—"),h("td",{className:"p-2"},line.itemName||line.description||"—"),h("td",{className:"p-2"},line.warehouseCode||"—"),h("td",{className:"p-2 text-end"},fmt(line.quantity)),h("td",{className:"p-2 text-end"},fmt(line.unitCost)),h("td",{className:"p-2 text-end font-bold"},fmt(line.value)),h("td",{className:"p-2"},(line.supplierAllocations||[]).map(source=>h("div",{className:"flex flex-wrap gap-1 items-center"},h("span",null,[source.supplierName||source.supplierId,source.sourcePurchaseInvoiceNumber||source.sourcePurchaseInvoiceId].filter(Boolean).join(" — ")),source.sourcePurchaseJournalId?button("قيد المورد",()=>void openStatementJournal(source.sourcePurchaseJournalId),"muted"):null)).length?(line.supplierAllocations||[]).map((source,i)=>h("div",{key:i,className:"flex flex-wrap gap-1 items-center"},h("span",null,[source.supplierName||source.supplierId,source.sourcePurchaseInvoiceNumber||source.sourcePurchaseInvoiceId].filter(Boolean).join(" — ")),source.sourcePurchaseJournalId?button("قيد المورد",()=>void openStatementJournal(source.sourcePurchaseJournalId),"muted"):null)):"—"))))
+   )
+  ):null;
   const modal=inventoryMovementModal?h("div",{className:"fixed inset-0 z-[180] flex items-center justify-center bg-slate-950/60 p-3",onClick:()=>setInventoryMovementModal(null)},
    h("section",{className:"w-full max-w-2xl rounded-2xl bg-white p-4 md:p-5 shadow-2xl space-y-3",onClick:event=>event.stopPropagation()},
     h("div",{className:"flex flex-wrap items-center justify-between gap-3"},
@@ -5138,9 +5150,9 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
     metric("عدد حركات المخزن",String(activeMovements.length)),metric("كمية الوارد",fmt(inboundQty)),metric("كمية الصادر",fmt(outboundQty)),metric("صافي قيمة الحركات",fmt(netValue))
    ),
    h("div",{className:"flex flex-wrap gap-2"},button("تحديث حركات المخزن",loadInventoryMovements,"muted",busy)),
-   panel("سجل حركة المخزن","يمكن تعديل أو حذف الحركة غير المرتبطة بقيد مرحّل. الحركة الملغاة بحذف القيد يمكن حذف سجلها نهائيًا دون إعادة التأثير على الرصيد، ولا يمكن تعديلها. إذا أثّر التعديل على قيمة المخزون، يُرسل قيد تسوية إلى المراجعة قبل تحديث الرصيد.",table(["التاريخ","نوع الحركة","كود الصنف","اسم الصنف","المخزن","الكمية","تكلفة الوحدة","القيمة","رقم الفاتورة","رقم القيد","الحالة","إجراء"],movementRows)),
+   panel("سجل حركة المخزن","يمكن تعديل أو حذف الحركة غير المرتبطة بقيد مرحّل. الحركة الملغاة بحذف القيد يمكن حذف سجلها نهائيًا دون إعادة التأثير على الرصيد، ولا يمكن تعديلها. إذا أثّر التعديل على قيمة المخزون، يُرسل قيد تسوية إلى المراجعة قبل تحديث الرصيد.",table(["التاريخ","نوع الحركة","كود الصنف","اسم الصنف","المخزن","الكمية","تكلفة الوحدة","القيمة","رقم الفاتورة","بيان الصرف","رقم القيد","الحالة","إجراء"],movementRows)),
    panel("الأرصدة الحالية بالمخازن","يمكن تعديل الرصيد النهائي أو تصفيره حتى عندما لا توجد حركة أصلية. التغيير ذو الأثر المالي يُرسل إلى المراجعة أولًا.",table(["كود الصنف","الصنف","المخزن","الكمية","متوسط التكلفة","القيمة","تسوية"],balanceRows)),
-   modal
+   modal,stockIssueDetailModal
   );
  };
 
