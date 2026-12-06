@@ -1693,7 +1693,7 @@ test("bulk stock issue button ignores the React click event and submits the sele
   assert.match(flow,/const form=formOverride&&Array\.isArray\(formOverride\.lines\)\?formOverride:stockIssueModal/);
   assert.match(flow,/if\(!form\|\|!Array\.isArray\(form\.lines\)\|\|busy\)return/);
   const issueModal=source.slice(modal,modalEnd);
-  assert.match(issueModal,/stockIssueModal\.sourceSalesJournalId\|\|stockIssueModal\.bulkMode\?\(\)=>void submitStockIssue\(\):saveStockIssueBasketLines/);
+  assert.match(issueModal,/stockIssueModal\.sourceSalesJournalId\|\|stockIssueModal\.bulkMode\|\|stockIssueModal\.directJournal\?\(\)=>void submitStockIssue\(stockIssueModal\.directJournal\?Object\.assign\(\{\},stockIssueModal,\{openJournalAfterCreate:true\}\):undefined\):saveStockIssueBasketLines/);
   assert.doesNotMatch(issueModal,/stockIssueModal\.sourceSalesJournalId\|\|stockIssueModal\.bulkMode\?submitStockIssue:saveStockIssueBasketLines/);
 });
 
