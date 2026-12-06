@@ -5082,7 +5082,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
       h("td",{className:"p-2"},field("",line.description,value=>updateStockIssueLine(index,{description:value}),"text")),
       h("td",{className:"p-2"},button("حذف",()=>setStockIssueModal(old=>Object.assign({},old,{lines:old.lines.filter((_,i)=>i!==index)})),"danger"))
      );
-    }))),
+    })))),
     field("مرجع / رقم المستند",stockIssueModal.reference,value=>setStockIssueModal(old=>Object.assign({},old,{reference:value})),"text"),
     h("label",{className:"flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-blue-300 bg-blue-50 p-3 text-xs font-bold text-blue-800 cursor-pointer"},"＋ إرفاق مستندات الصرف",h("input",{type:"file",multiple:true,accept:"image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt",className:"hidden",onChange:event=>{setStockIssueFiles(Array.from(event.target.files||[]));event.target.value="";}}),stockIssueFiles.length?h("span",{className:"font-normal"},stockIssueFiles.map(file=>file.name).join("، ")):h("span",{className:"font-normal"},"لا توجد مرفقات محددة")),
     h("div",{className:"flex flex-wrap justify-end gap-2"},button("إلغاء",()=>setStockIssueModal(null),"muted"),button("تأكيد وإرسال للمراجعة",submitStockIssue,"primary",busy||!stockIssueModal.lines.length||stockIssueModal.lines.some(line=>!line.itemCode||!(Number(line.quantity)>0))))
