@@ -1143,7 +1143,7 @@ test("financial project centers show posted revenue, expenses and net project re
   assert.match(source, /تحليل إيرادات ومصروفات المشروعات حسب مركز التكلفة/);
   assert.match(source, /const expenses=values\.expenseDebit-values\.expenseCredit,revenue=values\.revenueCredit-values\.revenueDebit,net=revenue-expenses/);
   assert.match(apiSource, /sourceJournalId:doc\.id/);
-  assert.match(apiSource, /doc\.sourceType==="manual"/);
+  assert.match(apiSource, /const isManualSalesJournal=!\["invoice","salesInvoiceCogs","salesInvoiceCogsReversal","stockIssue","stockIssueReversal","journalReversal","journalRevision"\]\.includes/);
 });
 
 test("custody financial movements cannot be deleted and must use reviewed reversal events", () => {
