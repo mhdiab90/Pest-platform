@@ -2394,6 +2394,7 @@ const analyticPartyLabel=type=>({customer:"العميل",vendor:"المورد",e
   return [{value:"",label:"اختر "+analyticPartyLabel(type)},...unique];
 };
  const openJournalModal=doc=>{
+  // The editor is rendered inside the journal tab, including when opened from inventory.
   setTab("journal");
   const normalizedLines=(doc.lines||[]).map(line=>{
    const account=posting.find(item=>String(item.code)===String(line.accountCode));
