@@ -5113,8 +5113,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
   if(!customerSale||!revenueSale){setError("القيد لا يحتوي على عميل تحليلي وإيراد مبيعات؛ لا يمكن إنشاء قيد تكلفة له.");return;}
   if(salesJournal.relatedCogsJournalId){setError("تم إنشاء طلب تكلفة بضاعة مباعة مرتبط بهذا القيد بالفعل: "+salesJournal.relatedCogsJournalId);return;}
   const centerCode=(salesJournal.lines||[]).map(line=>String(line.projectCode||line.costCenterId||"")).find(Boolean)||"";
-  const center=activeCenters.find(item=>String(item.code)===centerCode),projectCode=String(center&&(center.projectCode||center.code)||projects.find(item=>String(item.code)===centerCode)?.code||"");
-  const project=projects.find(item=>String(item.code)===projectCode);
+  const center=activeCenters.find(item=>String(item.code)===centerCode),project=projects.find(item=>String(item.code)===String(center&&(center.projectCode||center.code)||centerCode)),projectCode=String(project&&project.code||"");
   setStockIssueFiles([]);
   setStockIssueModal({
    scope:projectCode?"project":"internal",projectCode:projectCode||"",sourceSalesJournalId:String(salesJournal.id),
