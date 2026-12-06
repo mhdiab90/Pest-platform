@@ -5008,9 +5008,6 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
   if(stockIssueBasket&&!window.confirm("إلغاء إذن الصرف الجاري وحذف الأصناف التي لم يتم حفظها؟"))return;
   setStockIssueBasket(null);setStockIssueFiles([]);setNotice("تم إلغاء إذن الصرف الجاري.");setError("");
  };
- const updateStockIssueLine=(index,patch)=>{
-  setStockIssueModal(old=>old?Object.assign({},old,{lines:old.lines.map((line,i)=>i===index?Object.assign({},line,patch):line)}):old);
- };
  const openStockIssueFromSalesJournal=async salesJournal=>{
   if(!salesJournal||salesJournal.type!=="journal")return;
   const customerSale=(salesJournal.lines||[]).some(line=>String(line.accountCode)==="1210"&&String(line.partyType||"")==="customer"&&n(line.debit)>0);
