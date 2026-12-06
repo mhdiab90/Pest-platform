@@ -3496,6 +3496,19 @@ if(action==="submitStockIssue"){
    const expenseAccountCode=scope==="project"?"5100":id(body.expenseAccountCode||"6100"),expenseAccount=(chart||{})[expenseAccountCode],inventoryAccount=(chart||{})["1300"];
    if(!expenseAccount||expenseAccount.isGroup||expenseAccount.active===false||expenseAccount.type!=="expense")throw new Error("حساب المصروف / تكلفة الصرف غير صالح أو غير نشط.");
    if(!inventoryAccount||inventoryAccount.isGroup||inventoryAccount.active===false||inventoryAccount.type!=="asset")throw new Error("حساب المخزون 1300 غير موجود أو غير صالح.");
+   const sourceSalesJournalId=id(body.sourceSalesJournalId||"");
+   let sourceSalesJournal=null;
+   if(sourceSalesJournalId){
+    sourceSalesJournal=(await adminRead("documents/"+sourceSalesJournalId))||(await adminRead("journals/"+sourceSalesJournalId));
+    if(!sourceSalesJournal||sourceSalesJournal.type!=="journal"||!["pending_review","posted"].includes(String(sourceSalesJournal.status||"")))throw new Error("قيد المبيعات المرتبط غير موجود أو غير متاح للمراجعة.");
+    const customerSale=(sourceSalesJournal.lines||[]).some(line=>String(line.accountCode)==="1210"&&String(line.partyType||"")==="customer"&&Number(line.debit||0)>0);
+    const revenueSale=(sourceSalesJournal.lines||[]).some(line=>{const account=(chart||{})[String(line.accountCode||"")];return account&&account.type==="revenue"&&Number(line.credit||0)>0;});
+    if(!customerSale||!revenueSale)throw new Error("القيد المرتبط لا يحتوي على عميل تحليلي وإيراد مبيعات؛ لا يمكن إنشاء قيد تكلفة له.");
+    if(sourceSalesJournal.relatedCogsJournalId)throw new Error("تم إنشاء طلب تكلفة بضاعة مباعة مرتبط بهذا القيد بالفعل.");
+    const sourceProjectCodes=(sourceSalesJournal.lines||[]).map(line=>String(line.projectCode||line.costCenterId||"")).filter(Boolean).map(code=>String(centers[code]&&(centers[code].projectCode||centers[code].code)||code));
+    if(sourceProjectCodes.length&&scope==="project"&&!sourceProjectCodes.includes(projectCode))throw new Error("المشروع المحدد في أمر الصرف لا يطابق مركز التكلفة الموجود في قيد المبيعات.");
+    if(sourceProjectCodes.length&&scope==="internal")throw new Error("قيد المبيعات مرتبط بمشروع؛ يجب أن يكون صرف تكلفة المبيعات على المشروع نفسه.");
+   }
    const supplierCodes=Array.isArray(project&&project.vendorCodes)?project.vendorCodes.map(String):[],normalized=[];
    for(let index=0;index<warehouseItems.length;index++){
     const input=warehouseItems[index]||{},itemCode=id(input.itemCode||""),warehouseCode=id(input.warehouseCode||"default"),quantity=num(input.quantity),item=(items||{})[itemCode];
@@ -3529,11 +3542,12 @@ if(action==="submitStockIssue"){
     journalLines.push({...common,accountCode:expenseAccountCode,debit:row.value,credit:0,description:row.description||"صرف مخزني"});
     journalLines.push({...common,accountCode:"1300",debit:0,credit:row.value,description:"صرف مخزون — "+row.itemCode,stockIssueInventory:true});
    });
-   const journal={id:issueId,number:journalNumber,type:"journal",sourceType:"stockIssue",date:issueDate,description:txt(body.description||(scope==="project"?"صرف مخزني للمشروع ":"صرف مخزني داخلي للشركة ")+(projectCode||""),500),reference:txt(body.reference||"",120),currency:"EGP",lines:normalizeJournalAnalyticLines(journalLines,chart),status:"pending_review",stockIssueChange:{scope,projectCode,projectName:txt(project&&(project.name||project.projectName)||"",180),expenseAccountCode,lines:normalized,stockSnapshots:Object.fromEntries(Array.from(new Set(normalized.map(row=>row.warehouseCode+"|"+row.itemCode))).map(key=>{const [warehouseCode,itemCode]=key.split("|"),stock=balances&&balances[warehouseCode]&&balances[warehouseCode][itemCode]||{};return [key,{quantity:Number(stock.quantity||0),value:Number(stock.value||0),averageCost:Number(stock.averageCost||0)}];}))},stockIssueTotal:rnd(normalized.reduce((sum,row)=>sum+row.value,0)),createdAt:now,createdBy:claims.sub,createdByName:txt(profile.fullName||profile.username||profile.email,120)};
+   const journal={id:issueId,number:journalNumber,type:"journal",sourceType:"stockIssue",sourceId:sourceSalesJournalId||"",relatedJournalId:sourceSalesJournalId||"",date:issueDate,description:txt(body.description||(scope==="project"?"صرف مخزني للمشروع ":"صرف مخزني داخلي للشركة ")+(projectCode||""),500),reference:txt(body.reference||"",120),currency:"EGP",lines:normalizeJournalAnalyticLines(journalLines,chart),status:"pending_review",stockIssueChange:{scope,projectCode,projectName:txt(project&&(project.name||project.projectName)||"",180),expenseAccountCode,sourceSalesJournalId,lines:normalized,stockSnapshots:Object.fromEntries(Array.from(new Set(normalized.map(row=>row.warehouseCode+"|"+row.itemCode))).map(key=>{const [warehouseCode,itemCode]=key.split("|"),stock=balances&&balances[warehouseCode]&&balances[warehouseCode][itemCode]||{};return [key,{quantity:Number(stock.quantity||0),value:Number(stock.value||0),averageCost:Number(stock.averageCost||0)}];}))},stockIssueTotal:rnd(normalized.reduce((sum,row)=>sum+row.value,0)),createdAt:now,createdBy:claims.sub,createdByName:txt(profile.fullName||profile.username||profile.email,120)};
    const validation=validateJournal(journal,chart,centers);
    if(validation.errors.length)throw new Error(validation.errors.join("؛ "));
    journal.balance=validation.balance;journal.errors=[];
    const updates={};updates["documents/"+issueId]=journal;updates["reviewQueue/"+issueId]=reviewRecord(journal);
+   if(sourceSalesJournalId){updates["documents/"+sourceSalesJournalId+"/relatedCogsJournalId"]=issueId;updates["journals/"+sourceSalesJournalId+"/relatedCogsJournalId"]=issueId;}
    updates["audit/"+uid("AUD")]={action:"submit_stock_issue",documentId:issueId,scope,projectCode,totalValue:journal.stockIssueTotal,lineCount:normalized.length,uid:claims.sub,createdAt:now};
    await adminPatch(updates);
    return {success:true,id:issueId,status:"pending_review",number:journal.number,totalValue:journal.stockIssueTotal,lines:normalized.length};
