@@ -3470,7 +3470,7 @@ if(action==="forwardInvoiceAssignment"){
     inv.lines=inv.lines.map(line=>{
      const lineCenter=String(line.costCenterId||"").trim(),center=invoiceCenters[lineCenter];
      const lineProject=String(line.projectCode||center&&(center.projectCode||(center.isProjectCenter?center.code:""))||"");
-     return lineProject===linkedProjectCode||!lineProject?Object.assign({},line,{projectCode:linkedProjectCode,costCenterId:lineCenter||linkedProjectCode}):line;
+     return lineProject===linkedProjectCode||!lineProject?Object.assign({},line,{projectCode:linkedProjectCode,costCenterId:lineCenter||(Object.values(invoiceCenters||{}).find(center=>center&&String(center.projectCode||"")===linkedProjectCode)||{}).code||linkedProjectCode}):line;
     });
    }
    normalizeInvoiceStockExpenseLines(inv,invoiceChart);
@@ -4176,7 +4176,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
    }
    const isManualSalesJournal=!["invoice","salesInvoiceCogs","salesInvoiceCogsReversal","stockIssue","stockIssueReversal","journalReversal","journalRevision"].includes(String(doc.sourceType||""))&&(doc.lines||[]).some(line=>String(line.accountCode)==="1210"&&String(line.partyType||"")==="customer"&&Number(line.debit||0)>0)&&(doc.lines||[]).some(line=>String(line.accountCode)==="4100"&&Number(line.credit||0)>0);
    if(isManualSalesJournal){
-    const linkedCogsId=id(doc.relatedCogsJournalId||""),linkedCogs=linkedCogsId?(await adminRead("documents/"+linkedCogsId))||(await adminRead("journals/"+linkedCogsId)):null;
+    const linkedCogsRaw=txt(doc.relatedCogsJournalId||"",120),linkedCogsId=linkedCogsRaw?id(linkedCogsRaw):"",linkedCogs=linkedCogsId?(await adminRead("documents/"+linkedCogsId))||(await adminRead("journals/"+linkedCogsId)):null;
     if(!linkedCogs||linkedCogs.type!=="journal"||linkedCogs.sourceType!=="stockIssue"||String(linkedCogs.stockIssueChange&&linkedCogs.stockIssueChange.sourceSalesJournalId||"")!==String(docId)||!["pending_review","posted"].includes(String(linkedCogs.status||"")))throw new Error("لا يمكن اعتماد قيد المبيعات اليدوي قبل إنشاء قيد تكلفة بضاعة مباعة مرتبط به وتحديد بنود الصرف المخزني.");
    }
    if(v.errors.length)throw new Error(v.errors.join("؛ "));
