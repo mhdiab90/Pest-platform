@@ -1643,6 +1643,8 @@ test("stock movement issue action collects multiple items into a saved draft wit
   assert.match(source,/ترحيل للمراجعة/);
   assert.match(source,/costCenterCode/);
   assert.match(apiSource,/if\(action==="submitStockIssueDraft"\)/);
+  assert.match(apiSource,/document\&\&document\.sourceType==="stockIssue"\?"inventory"/);
+  assert.match(apiSource,/const allowed=\["invoices","journal","cash","bank","inventory"\]/);
   assert.match(apiSource,/saveAsDraft\?"draft":"pending_review"/);
   assert.match(apiSource,/stockIssueDraft\?"draft":"pending_review"/);
 });
