@@ -3924,6 +3924,7 @@ if(action==="submitStockIssue"){
    if(salesStockLineCount>0&&!Array.isArray(body.cogsLines)&&!Array.isArray(previous.cogsLines))throw new Error("يجب تحديد تكلفة ومصدر الصرف لكل بند مخزني في فاتورة المبيعات قبل الاعتماد.");
    if(Array.isArray(body.cogsLines)){
     if(body.cogsLines.length>100)throw new Error("عدد بنود تكلفة المبيعات أكبر من الحد المسموح.");
+    const cogsExistingMovements=(await adminRead("inventory/movements"))||{},purchaseCache=new Map(),readCogsPurchase=purchaseId=>{const key=id(purchaseId);if(!purchaseCache.has(key))purchaseCache.set(key,adminRead("documents/"+key));return purchaseCache.get(key);};
     const salesStockLines=(next.lines||[]).map((line,index)=>({line,index})).filter(row=>next.invoiceType==="sales"&&row.line&&row.line.kind==="stock");
     const seen=new Set();
     next.cogsLines=await Promise.all(body.cogsLines.map(async(row,index)=>{
@@ -3936,11 +3937,11 @@ if(action==="submitStockIssue"){
      const result={invoiceLineIndex:lineIndex,itemCode,warehouseCode,quantity,unitCost};
      for(const key of ["supplierId","supplierName","sourcePurchaseInvoiceId","sourcePurchaseInvoiceNumber","sourcePurchaseJournalId"])if(row[key])result[key]=txt(row[key],180);
      if(result.sourcePurchaseInvoiceId){
-      const purchase=await adminRead("documents/"+id(result.sourcePurchaseInvoiceId));
+      const purchase=await readCogsPurchase(result.sourcePurchaseInvoiceId);
       if(!purchase||purchase.type!=="invoice"||purchase.invoiceType!=="purchase"||purchase.status!=="posted"||String(purchase.partyId||"")!==String(result.supplierId||purchase.partyId))throw new Error("فاتورة الشراء المختارة لتكلفة المبيعات غير صالحة أو غير مرحّلة.");
       const purchaseLine=(purchase.lines||[]).find(line=>line&&line.kind==="stock"&&String(line.itemCode||"")===itemCode);
       if(!purchaseLine)throw new Error("فاتورة الشراء المحددة لا تحتوي على الصنف "+itemCode+".");
-      const allMovements=(await adminRead("inventory/movements"))||{},allocatedQuantity=Object.values(allMovements).reduce((sum,movement)=>sum+(Array.isArray(movement&&movement.supplierAllocations)?movement.supplierAllocations.filter(allocation=>String(allocation.sourcePurchaseInvoiceId||"")===result.sourcePurchaseInvoiceId&&String(allocation.itemCode||itemCode)===itemCode).reduce((part,allocation)=>part+Number(allocation.quantity||0),0):0),0),availableSourceQuantity=Math.max(0,Number(purchaseLine.quantity||0)-allocatedQuantity);
+      const allocatedQuantity=Object.values(cogsExistingMovements).reduce((sum,movement)=>sum+(Array.isArray(movement&&movement.supplierAllocations)?movement.supplierAllocations.filter(allocation=>String(allocation.sourcePurchaseInvoiceId||"")===result.sourcePurchaseInvoiceId&&String(allocation.itemCode||itemCode)===itemCode).reduce((part,allocation)=>part+Number(allocation.quantity||0),0):0),0),availableSourceQuantity=Math.max(0,Number(purchaseLine.quantity||0)-allocatedQuantity);
       if(quantity>availableSourceQuantity+0.0005)throw new Error("الكمية المختارة من فاتورة الشراء "+String(purchase.number||result.sourcePurchaseInvoiceNumber)+" تجاوزت الكمية المتبقية من هذا المورد. المتاح للتخصيص: "+availableSourceQuantity.toFixed(3));
       result.supplierId=String(purchase.partyId||"");result.supplierName=txt(purchase.partyName||"",180);result.sourcePurchaseInvoiceNumber=txt(purchase.number||"",120);result.sourcePurchaseJournalId=String(purchase.journalId||"");
       if(next.projectCode){const project=adminReadRoot?await adminReadRoot("projects/"+id(next.projectCode)):null,suppliers=Array.isArray(project&&project.vendorCodes)?project.vendorCodes.map(String):[];if(suppliers.length&&!suppliers.includes(result.supplierId))throw new Error("المورد المحدد ليس من الموردين المرتبطين بالمشروع.");}
@@ -3956,7 +3957,7 @@ if(action==="submitStockIssue"){
     if(sourceAllocationGroups.size){
      const allMovements=(await adminRead("inventory/movements"))||{};
      for(const group of sourceAllocationGroups.values()){
-      const purchase=await adminRead("documents/"+id(group.purchaseId));
+      const purchase=await readCogsPurchase(group.purchaseId);
       const purchaseQuantity=(purchase&&purchase.lines||[]).filter(line=>line&&line.kind==="stock"&&String(line.itemCode||"")===group.itemCode).reduce((sum,line)=>sum+Number(line.quantity||0),0);
       const alreadyAllocated=Object.values(allMovements).reduce((sum,movement)=>sum+(Array.isArray(movement&&movement.supplierAllocations)?movement.supplierAllocations.filter(row=>String(row.sourcePurchaseInvoiceId||"")===group.purchaseId&&String(row.itemCode||group.itemCode)===group.itemCode).reduce((part,row)=>part+Number(row.quantity||0),0):0),0);
       if(group.quantity+alreadyAllocated>purchaseQuantity+0.0005)throw new Error("إجمالي الكمية المخصصة من فاتورة الشراء "+String(purchase&&purchase.number||group.purchaseId)+" للصنف "+group.itemCode+" يتجاوز الكمية المشتراة بعد خصم ما سبق صرفه.");
