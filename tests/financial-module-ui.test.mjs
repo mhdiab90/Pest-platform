@@ -1726,6 +1726,16 @@ test("stock movement issue action collects multiple items into a saved draft wit
   assert.match(apiSource,/stockIssueDraft\?"draft":"pending_review"/);
 });
 
+test("stock issue server errors identify and highlight the exact item row",()=>{
+  assert.match(source,/const stockIssueErrorItemCode=/);
+  assert.match(source,/rowHasStockError/);
+  assert.match(source,/الصنف محل المشكلة/);
+  assert.match(source,/scrollIntoView/);
+  const modal=source.slice(source.indexOf('const issueModal=stockIssueModal?h("div"'),source.indexOf("const stockIssueRecords="));
+  assert.match(modal,/كود الصنف: /);
+  assert.match(modal,/bg-rose-100/);
+});
+
 test("stock issue modal shows server-side permission and API errors instead of hiding them behind the open dialog",()=>{
   const modal=source.indexOf('const issueModal=stockIssueModal?h("div"');
   const modalEnd=source.indexOf('const stockIssueRecords=',modal);
