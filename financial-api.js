@@ -334,7 +334,7 @@ function validateStockIssueApprovalFields(doc,chart){
  if(!doc||!doc.stockIssueChange)return;
  const ensure=(value,max,label)=>{
   const length=String(value==null?"":value).trim().length;
-  if(length>max)throw new Error("لا يمكن اعتماد إذن الصرف: "+label+" في القيد أطول من الحد المسموح ("+length+" من "+max+" حرفًا). افتح القيد وصحح الحقل المحدد ثم أعد الاعتماد.");
+  if(length>max)throw new Error("لا يمكن اعتماد إذن الصرف: "+label+" أطول من الحد المسموح ("+length+" من "+max+" حرفًا). افتح القيد وصحح الحقل المحدد ثم أعد الاعتماد.");
  };
  const change=doc.stockIssueChange;
  ensure(change.projectCode,120,"كود المشروع");
