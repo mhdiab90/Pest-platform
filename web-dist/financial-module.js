@@ -2420,10 +2420,11 @@ const analyticPartyLabel=type=>({customer:"العميل",vendor:"المورد",e
   if(!journalModalDraft)return;
   const draft=journalModalDraft;
   const pendingReview=draft.type==="journal"&&["pending_review","needs_correction"].includes(draft.status);
+  const stockIssueDraft=draft.type==="journal"&&draft.sourceType==="stockIssue"&&draft.status==="draft";
   const openedFromReview=tab==="review"&&pendingReview;
   const archiveCorrection=draft.sourceType==="legacyImport";
-  if(!pendingReview){setError("القيد المرحّل لا يُعدّل مباشرة. استخدم «تعديل القيد» لإنشاء نسخة مراجعة مرتبطة بالأصل.");return;}
-  if(!canFinance("review","edit")){setError("ليس لديك صلاحية تعديل القيود داخل المراجعة.");return;}
+  if(!pendingReview&&!stockIssueDraft){setError("القيد المرحّل لا يُعدّل مباشرة. استخدم «تعديل القيد» لإنشاء نسخة مراجعة مرتبطة بالأصل.");return;}
+  if(stockIssueDraft?!canFinance("inventory","edit")&&!canFinance("inventory","add"):!canFinance("review","edit")){setError(stockIssueDraft?"ليس لديك صلاحية تعديل مسودة إذن الصرف.":"ليس لديك صلاحية تعديل القيود داخل المراجعة.");return;}
   const missingAnalytic=(draft.lines||[]).map((line,index)=>({line,index,account:posting.find(item=>String(item.code)===String(line.accountCode))})).map(item=>Object.assign({},item,{analyticType:analyticTypeForAccount(item.account,item.line)})).find(item=>item.analyticType&&!String(item.line.partyId||"").trim());
   if(missingAnalytic){setError("السطر "+(missingAnalytic.index+1)+": الحساب "+missingAnalytic.account.code+" — "+missingAnalytic.account.name+" يتطلب اختيار "+analyticPartyLabel(missingAnalytic.analyticType)+". اختر الطرف من قائمة الطرف التحليلي قبل الحفظ.");return;}
   setBusy(true);setError("");
@@ -2431,13 +2432,17 @@ const analyticPartyLabel=type=>({customer:"العميل",vendor:"المورد",e
    const result=await api("","POST",{action:"updateReviewJournal",id:draft.id,acknowledgeSourceWarnings:draft.acknowledgeSourceWarnings===true,journal:{date:draft.date,description:draft.description,reference:draft.reference,checkNumber:draft.checkNumber||"",invoiceNumber:draft.invoiceNumber||"",documentNumber:draft.documentNumber||"",revisionNotes:draft.revisionNotes||""},lines:draft.lines});
    const archiveMoved=archiveCorrection&&result.status==="pending_review";
    const archiveStillNeedsCorrection=archiveCorrection&&result.status==="needs_correction";
-   const operationNotice=result.status==="posted"?"تم تصحيح القيد وترحيله بنجاح وتحديث الأستاذ والفترات.":archiveMoved?"تم تصحيح قيد الأرشيف ونقله إلى قائمة المراجعة والاعتماد؛ لن يعود إلى قائمة الاستكمال.":archiveStillNeedsCorrection?"ما زالت هناك أسباب تصحيح: "+(result.errors||[]).join("، "):"تم حفظ التعديلات. حالة القيد الحالية: "+status(result.status||"pending_review")+".";
+   const operationNotice=stockIssueDraft?"تم حفظ تعديلات قيد إذن الصرف في المسودة. لم يُرسل القيد للمراجعة ولم يتغير رصيد المخزون.":result.status==="posted"?"تم تصحيح القيد وترحيله بنجاح وتحديث الأستاذ والفترات.":archiveMoved?"تم تصحيح قيد الأرشيف ونقله إلى قائمة المراجعة والاعتماد؛ لن يعود إلى قائمة الاستكمال.":archiveStillNeedsCorrection?"ما زالت هناك أسباب تصحيح: "+(result.errors||[]).join("، "):"تم حفظ التعديلات. حالة القيد الحالية: "+status(result.status||"pending_review")+".";
    setNotice(operationNotice);
    setJournalModal(null);setJournalModalDraft(null);
    let screenRefreshOk=true;
    try{
     if(!await refresh({silent:true,keepBusy:true}))screenRefreshOk=false;
-    if(result.status==="posted"){
+    if(stockIssueDraft){
+     setTab("inventory");
+     const detail=await api("?resource=document&id="+encodeURIComponent(draft.id));
+     if(detail&&detail.item)setStockIssueDetail(detail.item);
+    }else if(result.status==="posted"){
      setTab("journal");
     }else if(archiveMoved||result.status==="pending_review"&&openedFromReview){
      setTab("review");
@@ -2469,7 +2474,7 @@ const analyticPartyLabel=type=>({customer:"العميل",vendor:"المورد",e
      if(current&&String(current.id||"")===String(draft.id)&&currentUpdatedAt>previousUpdatedAt){
       const recoveredNotice="تم التحقق من الخادم: تم حفظ تعديل القيد بالفعل. الحالة الحالية: "+status(current.status||"غير محددة")+". لا تعِد الحفظ مرة أخرى.";
       setJournalModal(null);setJournalModalDraft(null);
-      setTab(current.status==="posted"?"journal":archiveCorrection&&current.status==="needs_correction"?"legacyImport":openedFromReview?"review":"journal");
+      setTab(current.status==="draft"&&current.sourceType==="stockIssue"?"inventory":current.status==="posted"?"journal":archiveCorrection&&current.status==="needs_correction"?"legacyImport":openedFromReview?"review":"journal");
       setNotice(recoveredNotice);
       let refreshed=await refresh({silent:true,keepBusy:true});
       if(!await loadPeriod({silent:true,keepBusy:true}))refreshed=false;
@@ -2483,8 +2488,9 @@ const analyticPartyLabel=type=>({customer:"العميل",vendor:"المورد",e
   finally{setBusy(false);}
  };
   const renderReviewJournalEditor=()=>{
-  if(tab!=="review"||!journalModal||!journalModalDraft)return null;
-  const draft=journalModalDraft,editable=draft.type==="journal"&&["pending_review","needs_correction"].includes(draft.status)&&canFinance("review","edit")&&!draft.inventoryMovementChange;
+  const draft=journalModalDraft,stockIssueDraft=Boolean(draft&&draft.type==="journal"&&draft.sourceType==="stockIssue"&&draft.status==="draft");
+  if((tab!=="review"&&!(tab==="inventory"&&stockIssueDraft))||!journalModal||!journalModalDraft)return null;
+  const editable=draft.type==="journal"&&((["pending_review","needs_correction"].includes(draft.status)&&canFinance("review","edit"))||(stockIssueDraft&&(canFinance("inventory","edit")||canFinance("inventory","add"))))&&!draft.inventoryMovementChange;
   const lines=Array.isArray(draft.lines)?draft.lines:[];
   const debit=lines.reduce((sum,line)=>sum+n(line.debit),0),credit=lines.reduce((sum,line)=>sum+n(line.credit),0),difference=debit-credit;
   const editLine=(index,key,value)=>updateJournalModalLine(index,key,value);
@@ -2541,7 +2547,7 @@ const analyticPartyLabel=type=>({customer:"العميل",vendor:"المورد",e
   return h("div",{className:"fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/60 p-3",onClick:()=>{if(!busy){setJournalModal(null);setJournalModalDraft(null);}}},
    h("section",{className:"w-full max-w-6xl max-h-[94vh] overflow-y-auto rounded-2xl bg-white p-4 md:p-6 shadow-2xl space-y-4",onClick:event=>event.stopPropagation()},
     h("div",{className:"flex flex-wrap items-center justify-between gap-3"},
-     h("div",null,h("h3",{className:"font-extrabold text-xl"},"تعديل قيد المراجعة: "+(draft.number||draft.id)),h("p",{className:"text-xs text-slate-500 mt-1"},"يمكن تعديل الحساب والبيان والمدين والدائن ومركز التكلفة والطرف وإضافة أو حذف سطور.")),
+     h("div",null,h("h3",{className:"font-extrabold text-xl"},stockIssueDraft?"تعديل قيد إذن الصرف: "+(draft.number||draft.id):"تعديل قيد المراجعة: "+(draft.number||draft.id)),h("p",{className:"text-xs text-slate-500 mt-1"},"يمكن تعديل الحساب والبيان والمدين والدائن ومركز التكلفة والطرف وبيانات كل صنف قبل إرسال القيد للمراجعة.")),
      button("إغلاق",()=>{setJournalModal(null);setJournalModalDraft(null);},"muted",busy)
     ),
     reviewJournalSections,
@@ -2554,10 +2560,10 @@ const analyticPartyLabel=type=>({customer:"العميل",vendor:"المورد",e
     (draft.warnings||[]).length?h("div",{className:"rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"},h("strong",null,"ملاحظات الفحص"),h("ul",{className:"list-disc pr-5"},draft.warnings.map((reason,index)=>h("li",{key:index},reason)))):null,
     draft.sourceType==="journalRevision"?h("label",{className:"block text-sm font-bold"},"ملاحظات التعديل / سبب إرجاع القيد",h("textarea",{value:draft.revisionNotes||"",onChange:event=>setJournalModalDraft(old=>Object.assign({},old,{revisionNotes:event.target.value})),rows:3,disabled:!editable,className:"mt-1 w-full rounded-lg border border-slate-300 p-2 font-normal"})):null,
     draft.sourceType==="legacyImport"&&(draft.warnings||[]).length?h("div",{className:"rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2"},h("b",{className:"text-amber-900"},"ملاحظات المصدر التي يجب مراجعتها قبل الاعتماد"),h("ul",{className:"list-disc pr-5 text-sm text-amber-900"},(draft.warnings||[]).map((warning,index)=>h("li",{key:index},warning))),h("label",{className:"flex items-start gap-2 text-sm font-bold text-amber-950"},h("input",{type:"checkbox",checked:Boolean(draft.acknowledgeSourceWarnings||draft.sourceWarningsAcknowledgedAt),disabled:!editable,onChange:event=>setJournalModalDraft(old=>Object.assign({},old,{acknowledgeSourceWarnings:event.target.checked}))}),"أؤكد أنني راجعت ملاحظات هذا القيد وصححت تصنيفه أو تحققت من صحته، ويمكن إرساله للمراجعة والاعتماد.")):null,
-    h("p",{className:"rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"},"التعديل لا يرحّل القيد ولا يغيّر أي رصيد. سيظل القيد في قائمة المراجعة، ولن يظهر أثره في الأستاذ أو القوائم إلا بعد اعتماده بنجاح وبعد اجتياز التحقق المحاسبي."),
+    h("p",{className:"rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"},stockIssueDraft?"هذه مسودة إذن صرف. حفظ التعديلات لا يرسلها للمراجعة ولا يغيّر المخزون؛ استخدم زر «ترحيل للمراجعة» من قسم الصرف المخزني بعد الانتهاء. ولن يتغير رصيد المخزون إلا بعد الاعتماد.":"التعديل لا يرحّل القيد ولا يغيّر أي رصيد. سيظل القيد في قائمة المراجعة، ولن يظهر أثره في الأستاذ أو القوائم إلا بعد اعتماده بنجاح وبعد اجتياز التحقق المحاسبي."),
     h("div",{className:"flex flex-wrap justify-end gap-2"},
      button("إلغاء",()=>{setJournalModal(null);setJournalModalDraft(null);},"muted",busy),
-     button(draft.status==="needs_correction"&&(!draft.sourceType||draft.sourceType==="manual")?"حفظ التصحيح وترحيل القيد":"حفظ التعديلات وإبقاء القيد للمراجعة",saveJournalModal,"primary",busy||!editable)
+     button(stockIssueDraft?"حفظ تعديلات المسودة":draft.status==="needs_correction"&&(!draft.sourceType||draft.sourceType==="manual")?"حفظ التصحيح وترحيل القيد":"حفظ التعديلات وإبقاء القيد للمراجعة",saveJournalModal,"primary",busy||!editable)
     )
    )
   );
