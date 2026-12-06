@@ -4611,6 +4611,34 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     updates["documents/"+invoiceId+"/reversedAt"]=now;
     updates["documents/"+invoiceId+"/reversedBy"]=claims.sub;
     updates["sourceLocks/invoice_"+invoiceId]=null;
+   }else if(original.relatedCogsJournalId||original.sourceType==="stockIssue"){
+    const cogsOriginalId=id(original.relatedCogsJournalId||original.id),cogsOriginal=await adminRead("journals/"+cogsOriginalId);
+    if(!cogsOriginal||cogsOriginal.status!=="posted"||cogsOriginal.sourceType!=="stockIssue")throw new Error("قيد تكلفة المبيعات أو الصرف المخزني المرتبط غير موجود أو غير مرحّل؛ لا يمكن عكس قيد البيع.");
+    if(cogsOriginal.reversedByJournalId)throw new Error("قيد تكلفة البضاعة المباعة مرتبط بقيد عكسي سابق. راجع السلسلة قبل إنشاء عكس جديد.");
+    const cogsReversalId=uid("COGSREV"),cogsReverseLines=(cogsOriginal.lines||[]).map(line=>({...line,debit:Number(line.credit||0),credit:Number(line.debit||0),description:txt(line.description||cogsOriginal.description||"",250)+" — عكس قيد تكلفة المبيعات "+String(cogsOriginal.number||cogsOriginal.id)})),cogsReverseBalance=balance(cogsReverseLines);
+    if(Math.abs(cogsReverseBalance.difference)>0.01)throw new Error("قيد عكس تكلفة المبيعات غير متوازن؛ لم يتم عكس قيد البيع.");
+    const cogsReversal={id:cogsReversalId,number:journalNumberFor(j.date,cogsReversalId),type:"journal",sourceType:"stockIssueReversal",sourceId:cogsOriginal.id,relatedJournalId:j.id,reversalOf:cogsOriginal.id,date:j.date,description:"عكس قيد تكلفة البضاعة المباعة المرتبط بقيد "+String(original.number||original.id),reference:original.reference||original.number||original.id,currency:"EGP",lines:cogsReverseLines,status:"posted",balance:cogsReverseBalance,createdAt:now,createdBy:claims.sub,approvedAt:now,approvedBy:claims.sub,postedAt:now};
+    Object.assign(updates,journalUpdates(cogsReversal));
+    updates["journals/"+cogsOriginal.id+"/reversedByJournalId"]=cogsReversalId;
+    updates["journals/"+cogsOriginal.id+"/reversedAt"]=now;
+    updates["journals/"+cogsOriginal.id+"/reversedBy"]=claims.sub;
+    updates["documents/"+cogsOriginal.id+"/status"]="reversed";
+    updates["documents/"+cogsOriginal.id+"/reversedByJournalId"]=cogsReversalId;
+    updates["audit/"+uid("AUD")]={action:"reverse_linked_stock_issue_cogs",originalJournalId:cogsOriginal.id,reversalJournalId:cogsReversalId,salesJournalId:original.id,uid:claims.sub,createdAt:now};
+    const issueId=id(cogsOriginal.stockIssueId||cogsOriginal.id),allMovements=(await adminRead("inventory/movements"))||{},linkedMovements=Object.entries(allMovements).filter(([key,movement])=>movement&&String(movement.stockIssueId||"")===issueId&&String(movement.journalId||"")===String(cogsOriginal.id)&&!movement.reversedByJournalId&&!movement.cancelledByJournalDeletion);
+    const grouped=new Map();
+    linkedMovements.forEach(([key,movement])=>{const warehouse=id(movement.warehouseCode||"default"),item=id(movement.itemCode||""),keyValue=warehouse+"|"+item,group=grouped.get(keyValue)||{warehouse,item,quantity:0,value:0,movements:[]};group.quantity+=Number(movement.quantity||0);group.value+=Number(movement.value||0);group.movements.push({key,movement});grouped.set(keyValue,group);});
+    for(const group of grouped.values()){
+     const laterMovement=Object.entries(allMovements).some(([key,movement])=>movement&&String(movement.warehouseCode||"default")===group.warehouse&&String(movement.itemCode||"")===group.item&&!group.movements.some(row=>String(row.key)===String(key))&&!movement.reversedByJournalId&&!movement.cancelledByJournalDeletion&&(String(movement.date||"")>String(cogsOriginal.date||"")||(String(movement.date||"")===String(cogsOriginal.date||"")&&Number(movement.createdAt||0)>Number(cogsOriginal.createdAt||0))));
+     if(laterMovement)throw new Error("لا يمكن عكس صرف الصنف "+group.item+" لأن له حركات مخزنية لاحقة. اعكس الحركات اللاحقة أولًا.");
+     const stock=(await adminRead("inventory/balances/"+group.warehouse+"/"+group.item))||{quantity:0,value:0,averageCost:0},nextQuantity=Number(stock.quantity||0)-group.quantity,nextValue=Number(stock.value||0)-group.value;
+     if(nextQuantity< -0.005||nextValue< -0.01)throw new Error("عكس قيد التكلفة سيؤدي إلى رصيد مخزون غير صالح للصنف "+group.item+".");
+     updates["inventory/balances/"+group.warehouse+"/"+group.item]={quantity:rnd(Math.max(0,nextQuantity)),value:rnd(Math.max(0,nextValue)),averageCost:nextQuantity>0.005?rnd(nextValue/nextQuantity):0,updatedAt:now,updatedBy:claims.sub};
+     group.movements.forEach(row=>{updates["inventory/movements/"+id(row.key)+"/reversedByJournalId"]=cogsReversalId;updates["inventory/movements/"+id(row.key)+"/reversedAt"]=now;});
+    }
+    const salesJournalId=id(cogsOriginal.stockIssueChange&&cogsOriginal.stockIssueChange.sourceSalesJournalId||original.id);
+    updates["documents/"+salesJournalId+"/cogsReversalJournalId"]=cogsReversalId;
+    updates["documents/"+salesJournalId+"/cogsReversalJournalNumber"]=cogsReversal.number;
    }else if(original.sourceType==="cashCustody"&&original.sourceId&&adminPatchRootAt){
     const separator=String(original.sourceId).indexOf("--");
     if(separator<=0)throw new Error("مرجع حركة العهدة المصدرية غير صالح؛ لم يتم عكس الأثر الخارجي.");
