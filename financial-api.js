@@ -942,6 +942,23 @@ export async function handleFinancialRequest(ctx){
      };
     }
    }
+   if(item.type==="journal"&&["salesInvoiceCogs","salesInvoiceCogsReversal"].includes(String(item.sourceType||""))&&item.sourceId){
+    const invoice=await adminRead("documents/"+id(item.sourceId)),projectCode=String(invoice&&invoice.projectCode||item.projectCode||""),project=projectCode&&adminReadRoot?await adminReadRoot("projects/"+id(projectCode)):null;
+    sourceDetails={
+     kind:"salesInvoiceCogs",invoiceId:id(item.sourceId),invoiceNumber:txt(invoice&&invoice.number||item.reference||"",120),
+     invoiceDate:txt(invoice&&invoice.date||"",10),customerId:txt(invoice&&invoice.partyId||"",120),customerName:txt(invoice&&invoice.partyName||"",180),
+     projectCode,projectName:txt(project&&(project.name||project.projectName)||projectCode,180),
+     salesJournalId:txt(invoice&&invoice.journalId||item.relatedJournalId||"",120),salesJournalNumber:txt(invoice&&invoice.journalNumber||"",120),
+     reversalJournalId:txt(invoice&&invoice.cogsReversalJournalId||"",120),
+     lineAllocations:(item.lines||[]).filter(line=>line&&line.accountCode==="5100"&&line.itemCode).map(line=>({
+      itemCode:txt(line.itemCode||"",120),description:txt(line.description||"",250),quantity:Number(line.quantity||0),unitCost:Number(line.unitCost||0),cost:Number(line.debit||0),
+      supplierId:txt(line.supplierId||"",120),supplierName:txt(line.supplierName||"",180),
+      sourcePurchaseInvoiceId:txt(line.sourcePurchaseInvoiceId||"",120),sourcePurchaseInvoiceNumber:txt(line.sourcePurchaseInvoiceNumber||"",120),
+      sourcePurchaseJournalId:txt(line.stockLotAllocations&&line.stockLotAllocations[0]&&line.stockLotAllocations[0].sourcePurchaseJournalId||"",120),
+      stockLotAllocations:Array.isArray(line.stockLotAllocations)?line.stockLotAllocations:[]
+     }))
+    };
+   }
    return {item,sourceDetails};
   }
   if(res==="review"){
