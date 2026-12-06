@@ -164,7 +164,7 @@ export const DEFAULT_FINANCE_ACCOUNTS = [
 {code:"6400",name:"عمولات ومصاريف بنكية",type:"expense",nature:"debit",parentCode:"6",statementGroup:"finance"},
 ...DEFAULT_EXPENSE_ACCOUNTS
 ];
-const txt=(v,n=2000)=>{const s=String(v==null?"":v).trim();if(s.length>n)throw new Error("A financial field is too long.");return s;};
+const txt=(v,n=2000)=>{const s=String(v==null?"":v).trim();if(s.length>n){const frames=String(new Error().stack||"").split("\n").slice(2,5).map(frame=>frame.trim().replace(/\s+/g," ")).join(" <- ");throw new Error("A financial field is too long (length "+s.length+", limit "+n+"). Field validator: "+frames);}return s;};
 const id=v=>{const s=txt(v,120);if(!s||/[.#$\/\[\]]/.test(s))throw new Error("Invalid financial identifier.");return s;};
 const masterCodeId=(value,kind)=>{const raw=txt(value,120);if(kind==="employeeAdvances"||kind==="employeeCustodies"){const normalized=raw.replace(/[.#$\/\[\]]/g,"-").replace(/-+/g,"-").replace(/^-+|-+$/g,"");if(!normalized)throw new Error("كود السلفة أو العهدة مطلوب، وتأكد من إدخال رمز صالح.");return id(normalized);}return id(raw);};
 const num=v=>{const n=Number(v);if(!Number.isFinite(n)||n<0||n>1e15)throw new Error("Invalid amount.");return Math.round(n*10000)/10000;};
@@ -337,10 +337,12 @@ function validateStockIssueApprovalFields(doc,chart){
   if(length>max)throw new Error("لا يمكن اعتماد إذن الصرف: "+label+" أطول من الحد المسموح ("+length+" من "+max+" حرفًا). افتح القيد وصحح الحقل المحدد ثم أعد الاعتماد.");
  };
  const change=doc.stockIssueChange;
+ ensure(doc.id,120,"معرف القيد");
  ensure(change.projectCode,120,"كود المشروع");
  ensure(change.sourceSalesJournalId,120,"مرجع قيد المبيعات المرتبط");
  (Array.isArray(doc.lines)?doc.lines:[]).forEach((line,index)=>{
   const lineNo=index+1,accountCode=String(line&&line.accountCode||""),account=(chart||{})[accountCode];
+  ensure(line&&line.linkedInvoiceId,120,"مرجع الفاتورة المرتبطة في السطر "+lineNo);
   ensure(accountCode,32,"كود الحساب في السطر "+lineNo);
   ensure(line&&line.partyId,120,"كود الطرف التحليلي في السطر "+lineNo);
   const requiredSubledgerType=account&&(account.subledgerType||(isRefundableThirdPartyDepositAccount(account)?"securityDepositParty":accountCode==="2150"?"financingParty":""));
