@@ -2394,6 +2394,8 @@ const analyticPartyLabel=type=>({customer:"العميل",vendor:"المورد",e
   return [{value:"",label:"اختر "+analyticPartyLabel(type)},...unique];
 };
  const openJournalModal=doc=>{
+  // The editor is rendered inside the journal tab, including when opened from inventory.
+  setTab("journal");
   const normalizedLines=(doc.lines||[]).map(line=>{
    const account=posting.find(item=>String(item.code)===String(line.accountCode));
    const analyticType=analyticTypeForAccount(account,line);
@@ -5206,13 +5208,13 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
    setNotice((saveAsDraft?"تم حفظ إذن الصرف والقيد كمسودة برقم ":"تم إنشاء قيد تكلفة البضاعة المباعة المرتبط بقيد المبيعات برقم ")+result.id+" بقيمة "+fmt(result.totalValue)+(saveAsDraft?". راجع القيد من قسم الصرف المخزني ثم اضغط «ترحيل للمراجعة» عند الانتهاء.":". تم إرسال القيد للمراجعة.")+(attachmentResult.uploaded?" تم ربط "+attachmentResult.uploaded+" مرفق.":""));
    if(attachmentResult.failures.length)setError("تم حفظ إذن الصرف لكن تعذر رفع بعض المرفقات: "+attachmentResult.failures.join(" · "));
    if(form.sourceSalesJournalId)setSelected(old=>old&&String(old.id)===String(form.sourceSalesJournalId)?Object.assign({},old,{relatedCogsJournalId:result.id}):old);
-   await refresh();await loadInventoryMovements();
    if(saveAsDraft&&form.openJournalAfterCreate){
     const journalResult=await api("?resource=document&id="+encodeURIComponent(result.id));
-    if(!journalResult||!journalResult.item)throw new Error("تم إنشاء إذن الصرف لكن تعذر فتح قيد اليومية. افتح الإذن من سجل الصرف المخزني.");
+    if(!journalResult||!journalResult.item)throw new Error("تم حفظ إذن الصرف والقيد كمسودة برقم "+String(result.number||result.id)+"، لكن تعذر فتح محرر القيد. يمكنك فتحه من سجل الصرف المخزني باستخدام رقم الإذن.");
     openJournalModal(journalResult.item);
-    setNotice("تم إنشاء إذن الصرف والقيد كمسودة. راجع أو عدّل قيد اليومية ثم احفظ التعديلات؛ بعد ذلك اضغط «ترحيل للمراجعة» من بيان الصرف.");
+    setNotice("تم حفظ إذن الصرف والقيد كمسودة رقم "+String(result.number||result.id)+" وفتح محرر قيد اليومية. عدّل القيد واحفظه ثم اضغط «ترحيل للمراجعة». لا يتغير رصيد المخزون قبل الاعتماد النهائي.");
    }
+   await Promise.allSettled([refresh(),loadInventoryMovements()]);
   }catch(error){setError(error.message||String(error));}
   finally{setBusy(false);}
  };
@@ -5234,7 +5236,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
    const result=await api("?resource=document&id="+encodeURIComponent(issueId));
    if(!result||!result.item)throw new Error("تعذر تحميل قيد إذن الصرف.");
    if(result.item.status!=="draft")throw new Error("لا يمكن تعديل قيد الصرف بعد إرساله للمراجعة؛ استخدم شاشة المراجعة.");
-   setStockIssueDetail(null);setTab("inventory");openJournalModal(result.item);
+   setStockIssueDetail(null);openJournalModal(result.item);
   }catch(error){setError(error.message||String(error));}
   finally{setBusy(false);}
  };
@@ -5322,7 +5324,8 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
   const issueModal=stockIssueModal?h("div",{className:"fixed inset-0 z-[190] flex items-center justify-center bg-slate-950/60 p-3",onClick:()=>setStockIssueModal(null)},
    h("section",{className:"w-full max-w-5xl max-h-[92vh] overflow-auto rounded-2xl bg-white p-4 shadow-2xl space-y-3",onClick:event=>event.stopPropagation()},
     h("div",{className:"flex flex-wrap items-center justify-between gap-2"},h("h3",{className:"text-lg font-extrabold"},stockIssueModal.sourceSalesJournalId?"قيد تكلفة البضاعة المباعة — قيد "+stockIssueModal.sourceSalesJournalId:stockIssueModal.bulkMode?"صرف الأصناف المحددة — أمر صرف جماعي":"أمر صرف مخزني"),button("إغلاق",()=>setStockIssueModal(null),"muted")),
-    stockIssueModal.bulkMode?h("p",{className:"text-xs text-emerald-700 font-semibold"},"تم إدراج كامل الكمية المتاحة لكل صنف محدد. عدّل الكمية المطلوبة فقط؛ لن يسمح النظام بتجاوز الرصيد المتاح."):null,
+    stockIssueModal.bulkMode?h("p",{className:"rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-xs font-semibold text-emerald-800"},"تم إدراج كامل الكمية المتاحة لكل صنف محدد في نموذج الصرف فقط. لم يُحفظ إذن الصرف أو قيد اليومية بعد. راجع الكميات وحدد جهة الصرف، ثم اضغط «حفظ الإذن وفتح قيد اليومية» أسفل النافذة."):null,
+    stockIssueModal.bulkMode&&stockIssueModal.scope==="project"&&!stockIssueModal.projectCode?h("p",{className:"rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs font-semibold text-amber-800"},"اختر المشروع / مركز التكلفة أولًا، أو غيّر جهة الصرف إلى «صرف داخلي للشركة» حتى يمكن حفظ الإذن."):null,
     stockIssueModalStockError?h("p",{className:"rounded-lg border border-rose-200 bg-rose-50 p-2 text-xs font-bold text-rose-800"},stockIssueModalStockError):null,
     stockIssueModal.sourceSalesJournalId?h("div",{className:"rounded-lg border border-indigo-200 bg-indigo-50 p-2 text-xs text-indigo-900"},"هذا الطلب مرتبط بقيد المبيعات "+stockIssueModal.sourceSalesJournalId+". يجب اعتماد قيد المبيعات أولًا، ثم اعتماد قيد تكلفة البضاعة المباعة لتحديث المخزون."):null,
     h("div",{className:"grid grid-cols-1 md:grid-cols-4 gap-2"},
@@ -5352,7 +5355,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
     })))),
     field("مرجع / رقم المستند",stockIssueModal.reference,value=>setStockIssueModal(old=>Object.assign({},old,{reference:value})),"text"),
     h("label",{className:"flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-blue-300 bg-blue-50 p-3 text-xs font-bold text-blue-800 cursor-pointer"},"＋ إرفاق مستندات الصرف",h("input",{type:"file",multiple:true,accept:"image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt",className:"hidden",onChange:event=>{setStockIssueFiles(Array.from(event.target.files||[]));event.target.value="";}}),stockIssueFiles.length?h("span",{className:"font-normal"},stockIssueFiles.map(file=>file.name).join("، ")):h("span",{className:"font-normal"},"لا توجد مرفقات محددة")),
-    h("div",{className:"flex flex-wrap justify-end gap-2"},button("إلغاء",()=>setStockIssueModal(null),"muted"),button(stockIssueModal.sourceSalesJournalId?"تأكيد وإرسال للمراجعة":stockIssueModal.bulkMode?"اعتماد وإنشاء قيد اليومية":"إضافة البنود إلى إذن الصرف",stockIssueModal.sourceSalesJournalId||stockIssueModal.bulkMode?submitStockIssue:saveStockIssueBasketLines,"primary",busy||!stockIssueModal.lines.length||Boolean(stockIssueModalStockError)||stockIssueModal.lines.some(line=>!line.itemCode||!(Number(line.quantity)>0))))
+    h("div",{className:"sticky bottom-0 z-20 -mx-4 -mb-4 flex flex-wrap justify-end gap-2 border-t border-slate-200 bg-white/95 p-3 backdrop-blur"},button("إلغاء",()=>setStockIssueModal(null),"muted"),button(stockIssueModal.sourceSalesJournalId?"تأكيد وإرسال للمراجعة":stockIssueModal.bulkMode?"حفظ الإذن وفتح قيد اليومية":"إضافة البنود إلى إذن الصرف",stockIssueModal.sourceSalesJournalId||stockIssueModal.bulkMode?submitStockIssue:saveStockIssueBasketLines,"primary",busy||!stockIssueModal.lines.length||Boolean(stockIssueModalStockError)||stockIssueModal.lines.some(line=>!line.itemCode||!(Number(line.quantity)>0))||(stockIssueModal.scope==="project"&&!stockIssueModal.projectCode)))
    )
   ):null;
 
@@ -7901,5 +7904,5 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   h('p',{className:'text-xs text-slate-400'},'الأرصدة القديمة في متابعة المشروعات والعهد لا تُنقل تلقائيًا إلى الحسابات. يلزم إعداد واعتماد الأرصدة الافتتاحية.'))
 }
 window.PEST_FINANCE_MODULE=FinanceModule;
- window.PEST_FINANCE_MODULE_VERSION="20261206-stock-issue-availability-bulk-v1";
+ window.PEST_FINANCE_MODULE_VERSION="20261206-stock-issue-journal-modal-v2";
 })();
