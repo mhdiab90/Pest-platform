@@ -115,6 +115,18 @@ test("submitting a tampered stock issue draft to review rechecks current availab
  assert.equal(h.read("inventory/balances/MAIN/ITEM-01").quantity,10);
 });
 
+test("stock issue approval identifies an oversized account code before the generic financial text limit and preserves inventory",async()=>{
+ const h=harness();
+ const submitted=await h.invoke({action:"submitStockIssue",scope:"internal",expenseAccountCode:"6100",date:"2026-12-06",description:"Validate account code length",lines:[{itemCode:"ITEM-01",warehouseCode:"MAIN",quantity:2,unitCost:100}]});
+ const draft=h.read("documents/"+submitted.id);
+ draft.lines=draft.lines.map(line=>line.accountCode==="6100"?{...line,accountCode:"ACCOUNT-CODE-THAT-IS-LONGER-THAN-32-CHARS"}:line);
+ h.write("documents/"+submitted.id,draft);
+ await assert.rejects(()=>h.invoke({action:"review",id:submitted.id,decision:"approve"}),/كود الحساب في السطر 1 أطول من الحد المسموح/);
+ assert.equal(h.read("documents/"+submitted.id).status,"pending_review");
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-01").quantity,10);
+ assert.equal(Object.keys(h.read("inventory/movements")||{}).length,0);
+});
+
 test("stock issue approval refuses stock changed after the request reached review",async()=>{
  const h=harness();
  const submitted=await h.invoke({action:"submitStockIssue",scope:"internal",expenseAccountCode:"6100",date:"2026-12-06",lines:[{itemCode:"ITEM-01",warehouseCode:"MAIN",quantity:2,unitCost:100}]});
