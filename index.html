@@ -1140,7 +1140,7 @@ function PestCrmModuleSlot(props){
 }
 
 function FinanceModuleSlot(props){
-  const FINANCE_MODULE_BUILD='20261206-stock-issue-drafts-v4';
+  const FINANCE_MODULE_BUILD='20261206-stock-issue-drafts-v5';
   const [FinanceModule,setFinanceModule]=useState(()=>window.PEST_FINANCE_MODULE_VERSION===FINANCE_MODULE_BUILD?window.PEST_FINANCE_MODULE:null);
   const [loadError,setLoadError]=useState('');
   useEffect(()=>{
