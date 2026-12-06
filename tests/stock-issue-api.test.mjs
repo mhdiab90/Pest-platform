@@ -77,6 +77,22 @@ test("project stock issue creates an editable review journal and posts stock, CO
  assert.ok(Object.values(h.readRoot("projects/PRJ-01/events")).some(event=>event.actionCode==="stock_issue"&&event.accountingJournalId===submitted.id));
 });
 
+test("project stock issue approval truncates the generated project event note to its 1000-character field limit",async()=>{
+ const h=harness();
+ const rows=Array.from({length:5},(_,index)=>({itemCode:"ITEM-01",warehouseCode:"MAIN",quantity:1,unitCost:100,description:String(index+1).repeat(250)}));
+ const submitted=await h.invoke({action:"submitStockIssue",scope:"project",projectCode:"PRJ-01",date:"2026-12-06",description:"Bulk issue with long item descriptions",lines:rows});
+ assert.equal(submitted.status,"pending_review");
+ const approved=await h.invoke({action:"review",id:submitted.id,decision:"approve"});
+ assert.equal(approved.status,"posted");
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-01").quantity,5);
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-01").value,500);
+ const event=Object.values(h.readRoot("projects/PRJ-01/events")).find(row=>row.sourceJournalId===submitted.id);
+ assert.ok(event);
+ assert.equal(event.accountingStatus,"posted");
+ assert.equal(event.note.length,1000);
+ assert.equal(event.note.slice(-1),"5");
+});
+
 test("reviewer can edit the expense and inventory value together before approving stock issue",async()=>{
  const h=harness();
  const submitted=await h.invoke({action:"submitStockIssue",scope:"internal",expenseAccountCode:"6200",date:"2026-12-06",description:"Internal maintenance use",lines:[{itemCode:"ITEM-01",warehouseCode:"MAIN",quantity:2,unitCost:100}]});
