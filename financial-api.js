@@ -2416,7 +2416,12 @@ export async function handleFinancialRequest(ctx){
    v.errors.push(...await financingPartyRegistryErrors(j.lines,adminRead));
    v.errors.push(...await securityDepositPartyRegistryErrors(j.lines,chart,adminRead));
    if(previous&&previous.status==="posted"){
-    if(v.errors.length)throw new Error(v.errors.join("؛ "));
+    const isManualSalesJournal=(!doc.sourceType||doc.sourceType==="manual")&&(doc.lines||[]).some(line=>String(line.accountCode)==="1210"&&String(line.partyType||"")==="customer"&&Number(line.debit||0)>0)&&(doc.lines||[]).some(line=>String(line.accountCode)==="4100"&&Number(line.credit||0)>0);
+   if(isManualSalesJournal){
+    const linkedCogsId=id(doc.relatedCogsJournalId||""),linkedCogs=linkedCogsId?(await adminRead("documents/"+linkedCogsId))||(await adminRead("journals/"+linkedCogsId)):null;
+    if(!linkedCogs||linkedCogs.type!=="journal"||linkedCogs.sourceType!=="stockIssue"||String(linkedCogs.stockIssueChange&&linkedCogs.stockIssueChange.sourceSalesJournalId||"")!==String(docId)||!["pending_review","posted"].includes(String(linkedCogs.status||"")))throw new Error("لا يمكن اعتماد قيد المبيعات اليدوي قبل إنشاء قيد تكلفة بضاعة مباعة مرتبط به وتحديد بنود الصرف المخزني.");
+   }
+   if(v.errors.length)throw new Error(v.errors.join("؛ "));
     j.status="posted";j.approvedAt=previous.approvedAt||now;j.approvedBy=previous.approvedBy||claims.sub;j.postedAt=now;j.updatedAt=now;j.updatedBy=claims.sub;
     const updates=journalMaintenanceUpdates(previous,j);updates["documents/"+journalId]=j;updates["reviewQueue/"+journalId]=null;
     updates["audit/"+uid("AUD")]={action:"edit_posted_manual_journal",documentId:journalId,uid:claims.sub,createdAt:now};
