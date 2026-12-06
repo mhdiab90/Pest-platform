@@ -2161,6 +2161,11 @@ export async function handleFinancialRequest(ctx){
     return Object.assign({},line,{quantity,value,unitCost:quantity?rnd(value/quantity):0,description:txt(expense.description||line.description||"",250)});
    });
    next.stockIssueChange=Object.assign({},previous.stockIssueChange,{lines:adjustedLines});
+   next.lines=next.lines.map(row=>{
+    const index=Number(row.stockIssueLineIndex),source=adjustedLines[index];
+    if(!source)return row;
+    return Object.assign({},row,{quantity:Number(source.quantity||0),unitCost:Number(source.unitCost||0)});
+   });
    next.stockIssueTotal=rnd(adjustedLines.reduce((sum,line)=>sum+Number(line.value||0),0));
   }
   const validation=validateJournal(next,chart,centers);
