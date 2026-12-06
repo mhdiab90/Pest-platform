@@ -3992,8 +3992,7 @@ const renderJournal = function() {
    const center=centers.find(item=>String(item.code)===String(line.costCenterId));
    const journal=statementJournalMap.get(String(line.journalId||""));
    const journalLabel=line.journalNumber||journal&&(journal.number||journal.journalNumber)||line.journalId||"—";
-   const partyLabel=line.partyName||((line.partyType==="vendor"?allVendors:line.partyType==="customer"?allClients:line.partyType==="financingParty"?financingParties:line.partyType==="securityDepositParty"?securityDepositParties:staff)
-    .find(item=>String(item.uid||item.employeeUid||item.code||item.id)===String(line.partyId||""))||{}).name||line.partyId||"";
+   const partyLabel=line.partyName||(line.partyType&&line.partyId?accountAnalysisLabelForParty(line.partyType,line.partyId):line.partyId||"");
    return h("tr",Object.assign({key:String(line.journalId||"row")+"-"+String(line.lineNo||index)+"-"+index,className:"border-t hover:bg-blue-50 cursor-pointer"},statementJournalRowProps(line)),
     h("td",{className:"p-2 whitespace-nowrap"},line.date||"—"),
     h("td",{className:"p-2"},line.reference||line.invoiceNumber||"—"),
@@ -4034,8 +4033,7 @@ const renderJournal = function() {
      const account=accounts.find(item=>String(item.code)===String(line.accountCode));
      const center=centers.find(item=>String(item.code)===String(line.costCenterId));
      const journal=statementJournalMap.get(String(line.journalId||""));
-     const partyLabel=line.partyName||((line.partyType==="vendor"?allVendors:line.partyType==="customer"?allClients:line.partyType==="financingParty"?financingParties:line.partyType==="securityDepositParty"?securityDepositParties:staff)
-      .find(item=>String(item.uid||item.employeeUid||item.code||item.id)===String(line.partyId||""))||{}).name||line.partyId||"";
+     const partyLabel=line.partyName||(line.partyType&&line.partyId?accountAnalysisLabelForParty(line.partyType,line.partyId):line.partyId||"");
      data.push([
       line.date||journal&&journal.date||"",
       line.reference||line.invoiceNumber||journal&&journal.reference||"",
