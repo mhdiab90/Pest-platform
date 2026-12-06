@@ -434,6 +434,7 @@ function FinanceModule(props){
  const masterReturnTabRef=React.useRef("overview");
  const [master,setMaster]=React.useState({chartOfAccounts:{},costCenters:{},items:{},itemGroups:{},warehouses:{},bankAccounts:{},taxCodes:{},parties:{},financingParties:{},securityDepositParties:{},employeeAdvances:{},employeeCustodies:{},settings:{},inventory:{balances:{}}});
  const [inventoryMovements,setInventoryMovements]=React.useState([]),[inventoryMovementModal,setInventoryMovementModal]=React.useState(null);
+ const [stockIssueModal,setStockIssueModal]=React.useState(null),[stockIssueFiles,setStockIssueFiles]=React.useState([]),[stockIssueDetail,setStockIssueDetail]=React.useState(null);
  const [documents,setDocuments]=React.useState([]),[journalRecords,setJournalRecords]=React.useState([]),[review,setReview]=React.useState([]),[periodJournals,setPeriodJournals]=React.useState([]),[balanceJournals,setBalanceJournals]=React.useState([]),[accountingStartMonth,setAccountingStartMonth]=React.useState('');
  const [legacyImportDocumentsLoading,setLegacyImportDocumentsLoading]=React.useState(false),[legacyImportDocumentsLoaded,setLegacyImportDocumentsLoaded]=React.useState(false);
  const legacyImportDocumentsRequestRef=React.useRef(0);
@@ -729,8 +730,9 @@ function FinanceModule(props){
   if(!selectedFiles.length)return {uploaded:0,failures:[]};
   if(!entityId){const message='تعذر تحديد رقم القيد لربط المرفق.';if(!quiet)setError(message);return {uploaded:0,failures:[message]};}
   const pending=['pending_review','duplicate_review','needs_correction'].includes(String(record.status||''));
-  const permitted=pending?(canFinance('review','edit')||canFinance('journal','add')||canFinance('journal','edit')):(canFinance('journal','add')||canFinance('journal','edit'));
-  if(!permitted){const message=pending?'إضافة مرفق لقيد المراجعة تتطلب صلاحية المراجعة أو إضافة/تعديل القيود.':'إضافة مرفق لقيد مرحّل تتطلب صلاحية إضافة أو تعديل القيود.';if(!quiet)setError(message);return {uploaded:0,failures:selectedFiles.map(file=>(file.name||'ملف')+': '+message)};}
+  const stockIssue=record&&record.type==='stockIssue';
+  const permitted=stockIssue?(canFinance('inventory','add')||canFinance('inventory','edit')||canFinance('review','edit')):pending?(canFinance('review','edit')||canFinance('journal','add')||canFinance('journal','edit')):(canFinance('journal','add')||canFinance('journal','edit'));
+  if(!permitted){const message=stockIssue?'إضافة مرفق لأمر الصرف تتطلب صلاحية المخزن أو المراجعة.':pending?'إضافة مرفق لقيد المراجعة تتطلب صلاحية المراجعة أو إضافة/تعديل القيود.':'إضافة مرفق لقيد مرحّل تتطلب صلاحية إضافة أو تعديل القيود.';if(!quiet)setError(message);return {uploaded:0,failures:selectedFiles.map(file=>(file.name||'ملف')+': '+message)};}
   if(!keepBusy)setBusy(true);
   if(!quiet)setError('');
   let uploaded=0;const failures=[];
@@ -748,11 +750,12 @@ function FinanceModule(props){
   }finally{if(!keepBusy)setBusy(false);}
  };
  const journalAttachmentUploadControl=record=>{
-  if(!record||record.type!=='journal')return null;
+  if(!record||!["journal","stockIssue"].includes(record.type))return null;
   const pending=['pending_review','duplicate_review','needs_correction'].includes(String(record.status||''));
-  const permitted=pending?(canFinance('review','edit')||canFinance('journal','add')||canFinance('journal','edit')):(canFinance('journal','add')||canFinance('journal','edit'));
+  const stockIssue=record.type==='stockIssue';
+  const permitted=stockIssue?(canFinance('inventory','add')||canFinance('inventory','edit')||canFinance('review','edit')):pending?(canFinance('review','edit')||canFinance('journal','add')||canFinance('journal','edit')):(canFinance('journal','add')||canFinance('journal','edit'));
   if(!permitted)return null;
-  return h('label',{className:'inline-flex items-center gap-2 rounded-lg border border-dashed border-blue-300 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800 cursor-pointer hover:bg-blue-100'},'＋ إضافة مرفق للقيد',h('input',{type:'file',multiple:true,accept:'image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt',disabled:busy,className:'hidden',onChange:event=>{const files=event.target.files;if(files&&files.length)void uploadJournalAttachments(files,record);event.target.value='';}}));
+  return h('label',{className:'inline-flex items-center gap-2 rounded-lg border border-dashed border-blue-300 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800 cursor-pointer hover:bg-blue-100'},(stockIssue?"＋ إضافة مرفق لأمر الصرف":"＋ إضافة مرفق للقيد"),h('input',{type:'file',multiple:true,accept:'image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt',disabled:busy,className:'hidden',onChange:event=>{const files=event.target.files;if(files&&files.length)void uploadJournalAttachments(files,record);event.target.value='';}}));
  };
  const saveInvoiceAttachment=async(file,documentId)=>{
   const uploadResult=await upload(file,documentId),attachment=uploadResult.attachment||uploadResult;
@@ -4896,7 +4899,37 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
   });
   const groupPanel=panel('إجمالي المخزون حسب المجموعة والمخزن','يمكن فتح المجموعة لمشاهدة الإصدارات والأكواد التفصيلية.',table(['المجموعة','المخزن','إجمالي الكمية','متوسط تكلفة المجموعة','قيمة الرصيد'],groupRows));
   const detailsPanel=panel('تفاصيل الأصناف والإصدارات','الرصيد والتكلفة محفوظان على مستوى كود الصنف والإصدار والمخزن.',table(['الكود','الصنف','المجموعة','الإصدار','الوحدة','المخزن','الكمية','متوسط التكلفة','القيمة'],stockRows));
-  return h('div',{className:'space-y-4'},groupPanel,detailsPanel);
+  const projectOptions=projects.filter(project=>project&&project.code).map(project=>({value:String(project.code),label:String(project.name||project.projectName||project.code)}));
+  const issueModal=stockIssueModal?h("div",{className:"fixed inset-0 z-[190] flex items-center justify-center bg-slate-950/60 p-3",onClick:()=>setStockIssueModal(null)},
+   h("section",{className:"w-full max-w-5xl max-h-[92vh] overflow-auto rounded-2xl bg-white p-4 shadow-2xl space-y-3",onClick:event=>event.stopPropagation()},
+    h("div",{className:"flex flex-wrap items-center justify-between gap-2"},h("h3",{className:"text-lg font-extrabold"},"أمر صرف مخزني"),button("إغلاق",()=>setStockIssueModal(null),"muted")),
+    h("div",{className:"grid grid-cols-1 md:grid-cols-4 gap-2"},
+     select("جهة الصرف",stockIssueModal.scope,value=>setStockIssueModal(old=>Object.assign({},old,{scope:value,projectCode:value==="project"?old.projectCode:""})),[{value:"project",label:"صرف على مشروع"},{value:"internal",label:"صرف داخلي للشركة"}]),
+     stockIssueModal.scope==="project"?select("المشروع",stockIssueModal.projectCode,value=>setStockIssueModal(old=>Object.assign({},old,{projectCode:value})),projectOptions):null,
+     field("التاريخ",stockIssueModal.date,value=>setStockIssueModal(old=>Object.assign({},old,{date:value})),"date"),
+     stockIssueModal.scope==="internal"?select("حساب المصروف",stockIssueModal.expenseAccountCode,value=>setStockIssueModal(old=>Object.assign({},old,{expenseAccountCode:value})),posting.filter(account=>account.type==="expense"&&!account.isGroup&&account.active!==false).map(account=>({value:String(account.code),label:String(account.code)+" — "+account.name}))):h("div",{className:"rounded-lg bg-slate-50 p-2 text-xs text-slate-600"},"سيُحمّل الصرف على حساب تكلفة المبيعات 5100 ومركز تكلفة المشروع.")
+    ),
+    field("البيان",stockIssueModal.description,value=>setStockIssueModal(old=>Object.assign({},old,{description:value})),"text",{placeholder:"سبب الصرف / الغرض من الاستخدام"}),
+    h("div",{className:"flex flex-wrap justify-between items-center gap-2"},h("b",{className:"text-sm"},"بنود الأصناف المنصرفة"),button("＋ إضافة صنف",()=>setStockIssueModal(old=>Object.assign({},old,{lines:old.lines.concat([{itemCode:"",warehouseCode:"default",quantity:"1",unitCost:"",description:""}])})),"muted")),
+    h("div",{className:"overflow-x-auto rounded-lg border"},h("table",{className:"w-full min-w-[760px] text-xs"},h("thead",{className:"bg-slate-50"},h("tr",null,...["الصنف","المخزن","الكمية","تكلفة الوحدة","القيمة التقديرية","البيان",""].map(label=>h("th",{className:"p-2 text-start"},label)))),h("tbody",null,...stockIssueModal.lines.map((line,index)=>{
+     const stock=master.inventory&&master.inventory.balances&&master.inventory.balances[line.warehouseCode||"default"]&&master.inventory.balances[line.warehouseCode||"default"][line.itemCode]||{},available=Number(stock.quantity||0),unitCost=line.unitCost===""?Number(stock.averageCost||0):Number(line.unitCost||0),value=Number(line.quantity||0)*unitCost;
+     const warehouseOptions=[{value:"default",label:"المخزن الافتراضي"}].concat(rows(master.warehouses).filter(row=>row.active!==false).map(row=>({value:String(row.code),label:String(row.name||row.code)})));
+     return h("tr",{key:"stock-issue-line-"+index,className:"border-t"},
+      h("td",{className:"p-2 min-w-[190px]"},select("",line.itemCode,value=>{const item=activeItems.find(x=>String(x.code)===String(value)),wh=item&&item.warehouseCode||line.warehouseCode||"default",bal=master.inventory&&master.inventory.balances&&master.inventory.balances[wh]&&master.inventory.balances[wh][value]||{};updateStockIssueLine(index,{itemCode:value,warehouseCode:wh,unitCost:String(Number(bal.averageCost||0)),description:item&&item.name||line.description});},[{value:"",label:"اختر الصنف"},...activeItems.map(item=>({value:String(item.code),label:String(item.code)+" — "+String(item.name||"")}))])),
+      h("td",{className:"p-2"},select("",line.warehouseCode,value=>updateStockIssueLine(index,{warehouseCode:value}),warehouseOptions)),
+      h("td",{className:"p-2"},field("",line.quantity,value=>updateStockIssueLine(index,{quantity:value}),"number",{min:"0",step:"0.001"}),h("div",{className:"text-[10px] text-slate-500"},"المتاح: "+fmt(available))),
+      h("td",{className:"p-2"},field("",line.unitCost,value=>updateStockIssueLine(index,{unitCost:value}),"number",{min:"0",step:"0.01"}),h("div",{className:"text-[10px] text-slate-500"},"متوسط المخزن: "+fmt(stock.averageCost||0))),
+      h("td",{className:"p-2 text-end font-bold"},fmt(value)),
+      h("td",{className:"p-2"},field("",line.description,value=>updateStockIssueLine(index,{description:value}),"text")),
+      h("td",{className:"p-2"},button("حذف",()=>setStockIssueModal(old=>Object.assign({},old,{lines:old.lines.filter((_,i)=>i!==index)})),"danger"))
+     );
+    }))),
+    field("مرجع / رقم المستند",stockIssueModal.reference,value=>setStockIssueModal(old=>Object.assign({},old,{reference:value})),"text"),
+    h("label",{className:"flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-blue-300 bg-blue-50 p-3 text-xs font-bold text-blue-800 cursor-pointer"},"＋ إرفاق مستندات الصرف",h("input",{type:"file",multiple:true,accept:"image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt",className:"hidden",onChange:event=>{setStockIssueFiles(Array.from(event.target.files||[]));event.target.value="";}}),stockIssueFiles.length?h("span",{className:"font-normal"},stockIssueFiles.map(file=>file.name).join("، ")):h("span",{className:"font-normal"},"لا توجد مرفقات محددة")),
+    h("div",{className:"flex flex-wrap justify-end gap-2"},button("إلغاء",()=>setStockIssueModal(null),"muted"),button("تأكيد وإرسال للمراجعة",submitStockIssue,"primary",busy||!stockIssueModal.lines.length||stockIssueModal.lines.some(line=>!line.itemCode||!(Number(line.quantity)>0))))
+   )
+  ):null;
+  return h('div',{className:'space-y-4'},h("div",{className:"flex justify-end"},button("＋ صرف مخزني جديد",openStockIssueForm,"primary",!canFinance("inventory","add")||busy)),groupPanel,detailsPanel,issueModal);
  };
  const openInventoryMovementEditor=movement=>{
   setInventoryMovementModal({mode:"editMovement",movementId:movement.id,itemCode:movement.itemCode,warehouseCode:movement.warehouseCode||"default",
@@ -4918,6 +4951,38 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
    else setNotice("تم تحديث حركة المخزون والرصيد بنجاح.");
    await refresh();
   }catch(error){setError(error.message||String(error));}
+  finally{setBusy(false);}
+ };
+ const openStockIssueForm=()=>{
+  const first=activeItems.find(item=>{const warehouse=item.warehouseCode||"default",stock=master.inventory&&master.inventory.balances&&master.inventory.balances[warehouse]&&master.inventory.balances[warehouse][item.code];return Number(stock&&stock.quantity||0)>0;});
+  const warehouse=first&&first.warehouseCode||"default",stock=first&&master.inventory&&master.inventory.balances&&master.inventory.balances[warehouse]&&master.inventory.balances[warehouse][first.code]||{};
+  setStockIssueFiles([]);
+  setStockIssueModal({scope:"project",projectCode:"",date:today(),description:"",reference:"",expenseAccountCode:"6100",lines:[{itemCode:first&&first.code||"",warehouseCode:warehouse,quantity:"1",unitCost:String(Number(stock.averageCost||0)),description:first&&first.name||""}]});
+ };
+ const updateStockIssueLine=(index,patch)=>{
+  setStockIssueModal(old=>old?Object.assign({},old,{lines:old.lines.map((line,i)=>i===index?Object.assign({},line,patch):line)}):old);
+ };
+ const submitStockIssue=async()=>{
+  const form=stockIssueModal;if(!form||busy)return;
+  if(form.scope==="project"&&!form.projectCode){setError("اختر المشروع قبل إرسال أمر الصرف.");return;}
+  if(!form.lines.length||form.lines.some(line=>!line.itemCode||!(Number(line.quantity)>0))){setError("حدد الصنف والكمية الصحيحة لكل بند.");return;}
+  setBusy(true);setError("");setNotice("");
+  try{
+   const result=await api("","POST",{action:"submitStockIssue",scope:form.scope,projectCode:form.projectCode,date:form.date,description:form.description,reference:form.reference,expenseAccountCode:form.expenseAccountCode,lines:form.lines});
+   let attachmentResult={uploaded:0,failures:[]};
+   if(stockIssueFiles.length)attachmentResult=await uploadJournalAttachments(stockIssueFiles,{id:result.id,type:"stockIssue",status:"pending_review"},{keepBusy:true,quiet:true});
+   setStockIssueModal(null);setStockIssueFiles([]);
+   setNotice("تم حفظ أمر الصرف المخزني وإرساله إلى المراجعة والاعتماد برقم "+result.id+" بقيمة "+fmt(result.totalValue)+". لن يتغير رصيد المخزن قبل الاعتماد."+(attachmentResult.uploaded?" تم ربط "+attachmentResult.uploaded+" مرفق.":""));
+   if(attachmentResult.failures.length)setError("تم إرسال أمر الصرف لكن تعذر رفع بعض المرفقات: "+attachmentResult.failures.join(" · "));
+   await refresh();await loadInventoryMovements();
+  }catch(error){setError(error.message||String(error));}
+  finally{setBusy(false);}
+ };
+ const openStockIssueDetails=async issueId=>{
+  if(!issueId)return;
+  setBusy(true);setError("");
+  try{const result=await api("?resource=document&id="+encodeURIComponent(issueId));if(!result||!result.item)throw new Error("تعذر تحميل بيان الصرف المخزني.");setStockIssueDetail(result.item);void loadStatementAttachments([result.item]);}
+  catch(error){setError(error.message||String(error));}
   finally{setBusy(false);}
  };
  const deleteInventoryMovement=async movement=>{
