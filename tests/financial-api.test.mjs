@@ -3516,6 +3516,9 @@ test("supplier and customer refunds cannot exceed their available advance balanc
 
 test("project stock issues create a review journal, trace linked supplier purchases and change stock only after approval", async () => {
   await invoke("GET","?resource=bootstrap");
+  write("chartOfAccounts/5100",{code:"5100",name:"Cost of goods sold",type:"expense",nature:"debit",parentCode:"5",active:true});
+  write("chartOfAccounts/1300",{code:"1300",name:"Inventory",type:"asset",nature:"debit",parentCode:"1",active:true});
+
   const projectCode="PRJ-STOCK-ISSUE-20261206";
   const costCenterCode="CC-STOCK-ISSUE-20261206";
   const supplierId="VENDOR-STOCK-ISSUE-20261206";
@@ -3558,6 +3561,12 @@ test("project stock issues create a review journal, trace linked supplier purcha
 
 test("manual sales journals cannot be approved before a linked stock issue and COGS journal are created", async () => {
   await invoke("GET","?resource=bootstrap");
+  write("chartOfAccounts/1210",{code:"1210",name:"Accounts receivable",type:"asset",nature:"debit",parentCode:"12",active:true,isControl:true,subledgerType:"customer"});
+  write("chartOfAccounts/4100",{code:"4100",name:"Sales revenue",type:"revenue",nature:"credit",parentCode:"4",active:true});
+  write("chartOfAccounts/2110",{code:"2110",name:"Output VAT",type:"liability",nature:"credit",parentCode:"21",active:true});
+  write("chartOfAccounts/5100",{code:"5100",name:"Cost of goods sold",type:"expense",nature:"debit",parentCode:"5",active:true});
+  write("chartOfAccounts/1300",{code:"1300",name:"Inventory",type:"asset",nature:"debit",parentCode:"1",active:true});
+
   const projectCode="PRJ-MANUAL-SALE-COGS-20261206";
   const costCenterCode="CC-MANUAL-SALE-COGS-20261206";
   const supplierId="VENDOR-MANUAL-SALE-COGS-20261206";
