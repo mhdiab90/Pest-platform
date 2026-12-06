@@ -3049,6 +3049,11 @@ const submitJournal=async()=>{
    if(!canFinance("review","approve")){setError("ليس لديك صلاحية اعتماد أو رفض مستندات المراجعة.");return;}
   }else if(!canFinance("review","edit")){setError("ليس لديك صلاحية إعادة المستند للتصحيح.");return;}
   const documentId=selected.id;
+  if((decision==="approve"||decision==="approveDuplicate")&&selected.type==="invoice"&&selected.invoiceType==="sales"&&(selected.lines||[]).some(line=>line&&line.kind==="stock")&&(!Array.isArray(selected.cogsLines)||selected.cogsLines.length!==(selected.lines||[]).filter(line=>line&&line.kind==="stock").length)){
+   setNotice("حدد الأصناف وتكلفة صرفها من المخزن أولًا، وسيتم فتح شاشة التكلفة الآن.");
+   await openSalesCogsModal(selected);
+   return;
+  }
   if((decision==="approve"||decision==="approveDuplicate")&&selected.type==="journal"&&(!selected.sourceType||selected.sourceType==="manual")&&(selected.lines||[]).some(line=>String(line.accountCode)==="1210"&&String(line.partyType||"")==="customer"&&n(line.debit)>0)&&(selected.lines||[]).some(line=>String(line.accountCode)==="4100"&&n(line.credit)>0)&&!selected.relatedCogsJournalId){setError("لا يمكن اعتماد قيد المبيعات قبل إنشاء قيد تكلفة البضاعة المباعة وتحديد الأصناف التي خرجت من المخزن.");return;}
   setBusy(true);setError('');
   try{
