@@ -851,9 +851,11 @@ test("refundable third-party deposits have a separate analytic registry, picker,
   assert.match(source, /securityDepositParties:\{label:'جهات التأمينات المستردة'/);
   assert.match(source, /\["securityDepositParties","جهات التأمينات المستردة"\]/);
   assert.match(source, /title="دليل جهات التأمينات المستردة"/);
-  assert.match(source, /value:"securityDepositParty",label:"تأمينات مستردة لدى الغير"/);
-  assert.match(source, /securityDepositParty:"كشف حساب تأمينات مستردة لدى الغير"/);
-  assert.match(source, /securityDepositParties:\{\}/);
+  const statementStart=source.indexOf("const renderPartyStatements = function() {");
+  const statementEnd=source.indexOf("const renderPartnerCurrent=()=>{",statementStart);
+  const statementScreen=source.slice(statementStart,statementEnd);
+  assert.match(statementScreen, /select\("نوع كشف الحساب",selectedCode/);
+  assert.doesNotMatch(statementScreen, /securityDepositParty|employeeCustody|employeeAdvance|costCenter|vendor|customer/);
   assert.match(indexHtml, /20261206-account-statement-inventory-unified-v2/);
 });
 
