@@ -2336,7 +2336,7 @@ export async function handleFinancialRequest(ctx){
    const journal={id:journalId,number:journalNumberFor(journalDate,journalId),type:"journal",sourceType:"manual",date:journalDate,
     description:description+" — "+itemCode+" / "+warehouseCode,reference:"INV-ADJ-"+movementId,currency:"EGP",
     lines,status:"pending_review",inventoryMovementChange:changeRecord,createdAt:now,createdBy:claims.sub,createdByName:txt(profile.fullName||profile.username||profile.email,120)};
-   const chart=(await adminRead("chartOfAccounts"))||{},centers=(await adminRead("costCenters"))||{},validation=validateJournal(journal,chart,centers);
+   const centers=(await adminRead("costCenters"))||{},validation=validateJournal(journal,chart,centers);
    if(validation.errors.length)throw new Error(validation.errors.join("؛ "));
    journal.balance=validation.balance;journal.errors=[];
    const updates={};updates["documents/"+journalId]=journal;updates["reviewQueue/"+journalId]=reviewRecord(journal);
