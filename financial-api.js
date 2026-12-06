@@ -2898,9 +2898,10 @@ export async function handleFinancialRequest(ctx){
       const saleId=id(change.sourceSalesJournalId);
       updates["documents/"+saleId+"/relatedCogsJournalId"]=null;updates["journals/"+saleId+"/relatedCogsJournalId"]=null;
      }
-     if(change.projectCode&&adminPatchRootAt){
-      const eventId="STOCKISSUE_"+String(issueId).replace(/[^A-Za-z0-9_-]/g,"_");
-      await adminPatchRootAt("projects/"+id(change.projectCode)+"/events",{[eventId]:{accountingStatus:"cancelled",accountingImpact:false,status:"cancelled",accountingCancelledAt:now,accountingCancelledBy:claims.sub}});
+     if(change.projectCode&&adminReadRoot&&adminPatchRootAt){
+      const project=await adminReadRoot("projects/"+id(change.projectCode)),events=project&&project.events||{},patches={};
+      Object.entries(events).forEach(([eventId,event])=>{if(event&&([event.sourceJournalId,event.accountingJournalId,event.sourceDocumentId].some(value=>String(value||"")===String(issueId))))patches[eventId]={...event,accountingStatus:"cancelled",accountingImpact:false,status:"cancelled",accountingCancelledAt:now,accountingCancelledBy:claims.sub};});
+      if(Object.keys(patches).length)await adminPatchRootAt("projects/"+id(change.projectCode)+"/events",patches);
      }
     }
    }else if(isPosted&&(sourceType==="cash"||sourceType==="bankLine")&&sourceId){
