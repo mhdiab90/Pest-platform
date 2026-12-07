@@ -207,6 +207,18 @@ function journalMaintenanceUpdates(previous,next){
  });
  return updates;
 }
+async function resolveSalesJournalCogsLink(journal,adminRead){
+ if(!journal||String(journal.type||"")!=="journal")return "";
+ const direct=String(journal.relatedCogsJournalId||journal.cogsJournalId||"").trim();
+ if(direct)return direct;
+ const invoiceId=String(journal.sourceId||"").trim(),sourceType=String(journal.sourceType||"");
+ if(invoiceId&&(sourceType==="invoice"||sourceType==="")){
+  const invoice=await adminRead("documents/"+invoiceId),linked=String(invoice&&invoice.cogsJournalId||"").trim();
+  if(linked)return linked;
+ }
+ return "";
+}
+
 function containsMasterReference(value,fields,code,parentKey="") {
  const target=String(code);
  if(Array.isArray(value)){
@@ -3589,7 +3601,8 @@ if(action==="submitStockIssue"){
     const customerSale=(sourceSalesJournal.lines||[]).some(line=>String(line.accountCode)==="1210"&&String(line.partyType||"")==="customer"&&Number(line.debit||0)>0);
     const revenueSale=(sourceSalesJournal.lines||[]).some(line=>{const account=(chart||{})[String(line.accountCode||"")];return account&&account.type==="revenue"&&Number(line.credit||0)>0;});
     if(!customerSale||!revenueSale)throw new Error("القيد المرتبط لا يحتوي على عميل تحليلي وإيراد مبيعات؛ لا يمكن إنشاء قيد تكلفة له.");
-    if(sourceSalesJournal.relatedCogsJournalId)throw new Error("تم إنشاء طلب تكلفة بضاعة مباعة مرتبط بهذا القيد بالفعل.");
+    const existingCogsLink=await resolveSalesJournalCogsLink(sourceSalesJournal,adminRead);
+    if(existingCogsLink)throw new Error("تم إنشاء قيد تكلفة بضاعة مباعة مرتبط بقيد المبيعات هذا بالفعل: "+existingCogsLink+".");
     const sourceProjectCodes=(sourceSalesJournal.lines||[]).map(line=>String(line.projectCode||line.costCenterId||"")).filter(Boolean).map(code=>String(centers[code]&&(centers[code].projectCode||centers[code].code)||code));
     if(sourceProjectCodes.length&&scope==="project"&&!sourceProjectCodes.includes(projectCode))throw new Error("المشروع المحدد في أمر الصرف لا يطابق مركز التكلفة الموجود في قيد المبيعات.");
     if(sourceProjectCodes.length&&scope==="internal")throw new Error("قيد المبيعات مرتبط بمشروع؛ يجب أن يكون صرف تكلفة المبيعات على المشروع نفسه.");
@@ -3668,7 +3681,7 @@ if(action==="submitStockIssue"){
    if(sourceSalesJournalId){
     const sale=(await adminRead("documents/"+id(sourceSalesJournalId)))||(await adminRead("journals/"+id(sourceSalesJournalId)));
     if(!sale||sale.type!=="journal"||!["pending_review","posted"].includes(String(sale.status||"")))throw new Error("قيد المبيعات المرتبط غير موجود أو غير متاح للمراجعة.");
-    if(sale.relatedCogsJournalId&&String(sale.relatedCogsJournalId)!==docId)throw new Error("تم ربط قيد تكلفة آخر بقيد المبيعات المحدد.");
+    const saleCogsLink=await resolveSalesJournalCogsLink(sale,adminRead);if(saleCogsLink&&String(saleCogsLink)!==String(docId))throw new Error("تم ربط قيد تكلفة آخر بقيد المبيعات المحدد: "+saleCogsLink+".");
     updates["documents/"+sourceSalesJournalId+"/relatedCogsJournalId"]=docId;updates["journals/"+sourceSalesJournalId+"/relatedCogsJournalId"]=docId;
    }
    updates["documents/"+docId]=next;updates["reviewQueue/"+docId]=reviewRecord(next);
@@ -4670,7 +4683,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     if(Math.abs(cogsBalance.difference)>0.01)throw new Error("قيد تكلفة البضاعة المباعة الناتج عن الفاتورة غير متوازن.");
     cogsJournal={id:cogsId,number:journalNumberFor(inv.date,cogsId),type:"journal",sourceType:"salesInvoiceCogs",sourceId:doc.id,relatedJournalId:j.id,date:inv.date,description:"قيد تكلفة البضاعة المباعة — فاتورة "+inv.number,reference:inv.number,currency:inv.currency||"EGP",lines:cogsLines,status:"posted",balance:cogsBalance,createdAt:inv.createdAt,createdBy:inv.createdBy,approvedAt:now,approvedBy:claims.sub,postedAt:now,projectCode:resolvedInvoiceProjectCode||"",sourceSalesInvoiceId:doc.id};
     Object.assign(updates,journalUpdates(cogsJournal));
-    updates["journals/"+j.id+"/relatedJournalId"]=cogsId;
+    updates["journals/"+j.id+"/relatedJournalId"]=cogsId;updates["journals/"+j.id+"/relatedCogsJournalId"]=cogsId;
     updates["documents/"+doc.id+"/cogsJournalId"]=cogsId;
     updates["documents/"+doc.id+"/cogsJournalNumber"]=cogsJournal.number;
     updates["audit/"+uid("AUD")]={action:"create_sales_invoice_cogs_journal",documentId:doc.id,salesJournalId:j.id,cogsJournalId:cogsId,total:cogsBalance.debit,uid:claims.sub,createdAt:now};
