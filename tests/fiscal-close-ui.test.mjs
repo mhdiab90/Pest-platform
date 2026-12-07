@@ -23,11 +23,14 @@ test("nothing in the app closes a year on its own", () => {
 test("the server refuses a closed year at every posting entry point", () => {
   assert.match(apiSource, /const assertYearOpen=async dateValue=>/);
   const guards = apiSource.match(/await assertYearOpen\(/g) || [];
-  assert.ok(guards.length >= 20, "closed-year checks cover posting, review, inventory, imports and journal maintenance routes");
-  assert.match(apiSource, /await assertYearOpen\(next\.date\)/, "reviewed journal and invoice dates are guarded");
+  const recordGuards = apiSource.match(/await assertFinancialRecordYearOpen\(/g) || [];
+  assert.ok(guards.length >= 15, "direct posting and date-specific routes are guarded");
+  assert.ok(recordGuards.length >= 8, "journal maintenance and approval routes also guard the underlying stock movement date");
+  assert.match(apiSource, /const assertFinancialRecordYearOpen=async record=>/);
+  assert.match(apiSource, /await assertFinancialRecordYearOpen\(next\)/, "reviewed inventory journals check their effective date");
+  assert.match(apiSource, /await assertFinancialRecordYearOpen\(doc\)/, "review approval checks the source movement date");
+  assert.match(apiSource, /await assertFinancialRecordYearOpen\(firstTarget\)/, "journal unpost and delete check the effective stock movement date");
   assert.match(apiSource, /await assertYearOpen\(reversalDate\)/, "journal reversal dates are guarded");
-  assert.match(apiSource, /await assertYearOpen\(firstTarget\.date\)/, "journal unpost and delete dates are guarded");
-  assert.match(apiSource, /await assertYearOpen\(doc\.date\)/, "approval and bank import source dates are guarded");
 });
 
 
