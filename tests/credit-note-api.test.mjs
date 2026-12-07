@@ -117,7 +117,7 @@ test("a purchase return splits the value between stock still on hand and cost al
     documents: { "PINV-1": purchase },
     inventory: {
       balances: { MAIN: { "ITEM-02": { quantity: 4, value: 200, averageCost: 50 } } },
-      movements: { M1: { id: "M1", itemCode: "ITEM-02", warehouseCode: "MAIN", quantity: -6, value: -300, supplierAllocations: [{ sourcePurchaseInvoiceId: "PINV-1" }] } },
+      movements: { M1: { id: "M1", itemCode: "ITEM-02", warehouseCode: "MAIN", quantity: -6, value: -300, supplierAllocations: [{ sourcePurchaseInvoiceId: "PINV-1", quantity: 6, itemCode: "ITEM-02" }] } },
     },
   });
   const submitted = await h.invoke({ action: "submitCreditNote", sourceInvoiceId: "PINV-1", date: "2026-11-05", reason: "مرتجع مورد", goodsReturned: true, lines: [{ lineIndex: 0, quantity: 6, amount: 300 }] });
@@ -150,7 +150,7 @@ test("a purchase return refuses when the consumed quantity cannot be attributed 
       movements: { M2: { id: "M2", itemCode: "ITEM-03", warehouseCode: "MAIN", quantity: -6, value: -300, supplierAllocations: [] } },
     },
   });
-  await assert.rejects(() => h.invoke({ action: "submitCreditNote", sourceInvoiceId: "PINV-2", date: "2026-11-05", reason: "x", goodsReturned: true, lines: [{ lineIndex: 0, quantity: 6, amount: 300 }] }), /بدون ربط بمورد/);
+  await assert.rejects(() => h.invoke({ action: "submitCreditNote", sourceInvoiceId: "PINV-2", date: "2026-11-05", reason: "x", goodsReturned: true, lines: [{ lineIndex: 0, quantity: 6, amount: 300 }] }), /دون توزيع كامل/);
 });
 
 test("a rejection leaves the source invoice untouched", async () => {
@@ -161,4 +161,50 @@ test("a rejection leaves the source invoice untouched", async () => {
   assert.equal(h.read("documents/INV-1/creditedLines"), null);
   assert.equal(h.read("documents/" + submitted.id + "/journalId"), null);
   assert.equal(h.read("inventory/balances/MAIN/ITEM-01").quantity, 4);
+});
+
+
+test("purchase credit without a physical return allocates the price reduction between stock and consumed cost", async () => {
+  const purchase={id:"PINV-PRICE-1",type:"invoice",invoiceType:"purchase",status:"posted",date:"2026-10-01",number:"P-PRICE-1",partyId:"VEND-1",partyName:"Supplier",taxCode:"VAT-IN-14",lines:[{kind:"stock",itemCode:"ITEM-PRICE",warehouseCode:"MAIN",quantity:10,unitPrice:50,discount:0,description:"Stock item"}],totals:{net:500,vat:70,total:570}};
+  const h=harness({documents:{"PINV-PRICE-1":purchase},inventory:{balances:{MAIN:{"ITEM-PRICE":{quantity:4,value:200,averageCost:50}}},movements:{M1:{id:"M1",itemCode:"ITEM-PRICE",warehouseCode:"MAIN",quantity:-6,value:-300,supplierAllocations:[{sourcePurchaseInvoiceId:"PINV-PRICE-1",quantity:6,itemCode:"ITEM-PRICE"}]}}}});
+  const submitted=await h.invoke({action:"submitCreditNote",sourceInvoiceId:"PINV-PRICE-1",date:"2026-10-05",reason:"تخفيض سعر",goodsReturned:false,lines:[{lineIndex:0,amount:100}]});
+  const approved=await h.invoke({action:"review",id:submitted.id,decision:"approve"}),journal=h.read("journals/"+approved.journalId);
+  const debit=code=>journal.lines.filter(line=>line.accountCode===code).reduce((sum,line)=>sum+Number(line.debit||0),0),credit=code=>journal.lines.filter(line=>line.accountCode===code).reduce((sum,line)=>sum+Number(line.credit||0),0);
+  assert.equal(debit("281"),114);assert.equal(credit("1410"),14);assert.equal(credit("1300"),40);assert.equal(credit("5100"),60);
+  const stock=h.read("inventory/balances/MAIN/ITEM-PRICE");assert.equal(stock.quantity,4);assert.equal(stock.value,160);
+  const movement=Object.values(h.database.inventory.movements).find(row=>row.creditNoteId===submitted.id);assert.equal(movement.kind,"supplierPriceAdjustment");assert.equal(movement.quantity,0);assert.equal(movement.value,-40);
+});
+
+test("purchase credit without a physical return reverses the original expense account for service lines", async () => {
+  const purchase={id:"PINV-SERVICE-1",type:"invoice",invoiceType:"purchase",status:"posted",date:"2026-10-01",number:"P-SERVICE-1",partyId:"VEND-1",partyName:"Supplier",taxCode:"VAT-IN-14",lines:[{kind:"service",accountCode:"6200",quantity:1,unitPrice:200,discount:0,description:"Consulting"}],totals:{net:200,vat:28,total:228}};
+  const h=harness({documents:{"PINV-SERVICE-1":purchase}});
+  const submitted=await h.invoke({action:"submitCreditNote",sourceInvoiceId:"PINV-SERVICE-1",date:"2026-10-05",reason:"خصم خدمة",goodsReturned:false,lines:[{lineIndex:0,amount:50}]});
+  const approved=await h.invoke({action:"review",id:submitted.id,decision:"approve"}),journal=h.read("journals/"+approved.journalId);
+  const debit=code=>journal.lines.filter(line=>line.accountCode===code).reduce((sum,line)=>sum+Number(line.debit||0),0),credit=code=>journal.lines.filter(line=>line.accountCode===code).reduce((sum,line)=>sum+Number(line.credit||0),0);
+  assert.equal(debit("281"),57);assert.equal(credit("1410"),7);assert.equal(credit("6200"),50);assert.equal(Object.values(h.database.inventory.movements).length,0);
+});
+
+test("purchase returns use weighted-average on-hand cost and actual attributed consumed cost", async () => {
+  const purchase={id:"PINV-AVG-1",type:"invoice",invoiceType:"purchase",status:"posted",date:"2026-10-01",number:"P-AVG-1",partyId:"VEND-1",partyName:"Supplier",taxCode:"VAT-IN-14",lines:[{kind:"stock",itemCode:"ITEM-AVG",warehouseCode:"MAIN",quantity:10,unitPrice:50,discount:0,description:"Weighted stock"}],totals:{net:500,vat:70,total:570}};
+  const h=harness({documents:{"PINV-AVG-1":purchase},inventory:{balances:{MAIN:{"ITEM-AVG":{quantity:4,value:240,averageCost:60}}},movements:{M1:{id:"M1",itemCode:"ITEM-AVG",warehouseCode:"MAIN",quantity:-6,value:-360,supplierAllocations:[{sourcePurchaseInvoiceId:"PINV-AVG-1",quantity:6,itemCode:"ITEM-AVG"}]}}}});
+  const submitted=await h.invoke({action:"submitCreditNote",sourceInvoiceId:"PINV-AVG-1",date:"2026-10-05",reason:"مرتجع مورد",goodsReturned:true,lines:[{lineIndex:0,quantity:6,amount:300}]});
+  const approved=await h.invoke({action:"review",id:submitted.id,decision:"approve"}),journal=h.read("journals/"+approved.journalId);
+  const credit5100=journal.lines.filter(line=>line.accountCode==="5100").reduce((sum,line)=>sum+Number(line.credit||0),0),debit5100=journal.lines.filter(line=>line.accountCode==="5100").reduce((sum,line)=>sum+Number(line.debit||0),0);
+  assert.equal(journal.lines.find(line=>line.accountCode==="1300").credit,240);assert.equal(credit5100-debit5100,60);
+  const stock=h.read("inventory/balances/MAIN/ITEM-AVG");assert.equal(stock.quantity,0);assert.equal(stock.value,0);
+  const movement=Object.values(h.database.inventory.movements).find(row=>row.creditNoteId===submitted.id);assert.equal(movement.quantity,-4);assert.equal(movement.value,-240);
+});
+
+test("credit notes retain the source invoice VAT code and account when the source uses five percent", async () => {
+  const source=salesInvoice({taxCode:"VAT-OUT-05",taxRate:5,totals:{net:100,vat:5,total:105},journalId:"SALE-JRN-5",lines:[{kind:"service",quantity:1,unitPrice:100,discount:0,description:"Service"}]});
+  const h=harness({documents:{"INV-1":source},journals:{"SALE-JRN-5":{id:"SALE-JRN-5",type:"journal",status:"posted",lines:[{accountCode:"2110",taxCode:"VAT-OUT-05",taxType:"vat_output",credit:5,debit:0}]}}});
+  const submitted=await h.invoke({action:"submitCreditNote",sourceInvoiceId:"INV-1",date:"2026-11-20",reason:"خصم",goodsReturned:false,lines:[{lineIndex:0,amount:50}]});
+  const approved=await h.invoke({action:"review",id:submitted.id,decision:"approve"}),journal=h.read("journals/"+approved.journalId),vatLine=journal.lines.find(line=>line.taxType==="vat_output");
+  assert.equal(vatLine.taxCode,"VAT-OUT-05");assert.equal(vatLine.debit,2.5);
+});
+
+test("credit note amounts cannot exceed each original invoice line net after discounts", async () => {
+  const source=salesInvoice({lines:[{kind:"service",quantity:2,unitPrice:500,discount:100,description:"Discounted service"}],totals:{net:900,vat:126,total:1026},taxCode:"VAT-OUT-14"});
+  const h=harness({documents:{"INV-1":source}});
+  await assert.rejects(()=>h.invoke({action:"submitCreditNote",sourceInvoiceId:"INV-1",date:"2026-11-20",reason:"تخفيض",goodsReturned:false,lines:[{lineIndex:0,amount:950}]}),/بعد الخصومات/);
 });
