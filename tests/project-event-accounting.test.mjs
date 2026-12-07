@@ -7,7 +7,7 @@ function harness(){
   chartOfAccounts:Object.fromEntries(DEFAULT_FINANCE_ACCOUNTS.map(account=>[account.code,{...account,active:true}])),
   costCenters:{},items:{"ITEM-01":{code:"ITEM-01",name:"Test item",active:true}},warehouses:{MAIN:{code:"MAIN",name:"Main warehouse",active:true}},
   inventory:{balances:{MAIN:{"ITEM-01":{quantity:10,value:1000,averageCost:100}}},movements:{}},
-  documents:{},reviewQueue:{},journals:{},periods:{},ledger:{},partyLedger:{},costLedger:{},sourceLocks:{},settings:{},parties:{"CUSTOMER-01":{code:"CUSTOMER-01",partyType:"customer",name:"Customer One"}},taxCodes:{"VAT-OUT-14":{code:"VAT-OUT-14",taxType:"vat_output",rate:14,active:true,effectiveFrom:"2017-07-01"}}
+  documents:{},reviewQueue:{},journals:{},periods:{},ledger:{},partyLedger:{},costLedger:{},sourceLocks:{},settings:{},parties:{"CUSTOMER-01":{code:"CUSTOMER-01",partyType:"customer",name:"Customer One"}},taxCodes:{"VAT-OUT-14":{code:"VAT-OUT-14",taxType:"vat_output",rate:14,active:true,effectiveFrom:"2017-07-01"},"VAT-OUT-00":{code:"VAT-OUT-00",taxType:"vat_output",rate:0,active:true,effectiveFrom:"2017-07-01"},"VAT-IN-14":{code:"VAT-IN-14",taxType:"vat_input",rate:14,active:true,effectiveFrom:"2017-07-01"}}
  };
  const root={
   projects:{"PRJ-01":{code:"PRJ-01",name:"Project Alpha",vendorCodes:["VENDOR-01"],clientCodes:["CUSTOMER-01"],events:{}}},
@@ -91,4 +91,23 @@ test("a sales invoice COGS that resolves to a project vendor records no supplier
  await h.invoke({action:"review",id:submitted.id,decision:"approve"});
  const cogs=h.read("journals/"+h.read("documents/"+submitted.id+"/cogsJournalId"));
  assert.ok(!Array.isArray(cogs.warnings)||!cogs.warnings.some(text=>text.includes("بدون ربط بمورد")));
+});
+
+test("a zero rated VAT code is accepted and posts no output VAT line",async()=>{
+ const h=harness();
+ const submitted=await h.invoke({action:"submitInvoice",type:"sales",date:"2026-12-06",number:"S-200",partyId:"CUSTOMER-01",currency:"EGP",taxCode:"VAT-OUT-00",lines:[{description:"Zero rated sale",kind:"stock",itemCode:"ITEM-01",quantity:1,unitPrice:100,warehouseCode:"MAIN"}]});
+ assert.deepEqual(submitted.errors,[]);
+ assert.equal(submitted.totals.vat,0);
+ assert.equal(h.read("documents/"+submitted.id).taxCode,"VAT-OUT-00");
+ assert.equal(h.read("documents/"+submitted.id).taxRate,0);
+ await h.invoke({action:"review",id:submitted.id,decision:"approve"});
+ const journal=Object.values(h.database.journals).find(row=>row.sourceId===submitted.id&&row.sourceType==="invoice");
+ assert.ok(journal,"the sales journal is posted");
+ assert.equal(journal.lines.find(line=>line.accountCode==="2110"),undefined);
+});
+
+test("a VAT code of the wrong type is rejected",async()=>{
+ const h=harness();
+ const submitted=await h.invoke({action:"submitInvoice",type:"sales",date:"2026-12-06",number:"S-201",partyId:"CUSTOMER-01",currency:"EGP",taxCode:"VAT-IN-14",lines:[{description:"Wrong code",kind:"stock",itemCode:"ITEM-01",quantity:1,unitPrice:100,warehouseCode:"MAIN"}]});
+ assert.ok(submitted.errors.some(text=>text.includes("لا يطابق نوع الفاتورة")));
 });

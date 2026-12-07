@@ -558,11 +558,10 @@ function invoiceReviewErrors(inv,taxCodes,chart,items,warehouses={}){
   else{const expected=inv.invoiceType==="purchase"?"expense":"revenue",override=invoiceJournalOverrideRow(inv,"invoiceLine:"+index),code=String(override&&override.accountCode|| (inv.invoiceType==="purchase"?(line.accountCode||""):(line.incomeAccountCode||""))),account=chart[code];if(!account||account.isGroup||account.active===false)errors.push("حدد حسابًا مرحّلًا ونشطًا للبند "+(index+1)+".");}
  });
  const rate=Number(inv.taxRate||0),expectedTaxType=inv.invoiceType==="purchase"?"vat_input":"vat_output";
- const standardVatCode=inv.invoiceType==="purchase"?"VAT-IN-14":"VAT-OUT-14",standardVat=taxCodes[standardVatCode];
- if(inv.taxCode!==standardVatCode)errors.push("يجب استخدام كود ضريبة القيمة المضافة الأساسي الثابت 14%.");
- if(!standardVat||standardVat.active===false||standardVat.taxType!==expectedTaxType||Math.abs(Number(standardVat.rate||0)-14)>0.01)errors.push("كود ضريبة القيمة المضافة الأساسي 14% غير موجود أو غير نشط أو غير مطابق لنوع الفاتورة.");
- else if(standardVat.effectiveFrom&&rawDate&&rawDate<String(standardVat.effectiveFrom))errors.push("كود ضريبة القيمة المضافة الأساسي غير سارٍ بتاريخ الفاتورة.");
- if(Math.abs(rate-14)>0.01)errors.push("نسبة ضريبة القيمة المضافة الأساسية ثابتة عند 14%.");
+ const selectedVatCode=String(inv.taxCode||""),selectedVat=taxCodes[selectedVatCode];
+ if(!selectedVat||selectedVat.active===false||selectedVat.taxType!==expectedTaxType)errors.push("كود ضريبة القيمة المضافة المحدد غير موجود أو غير نشط أو لا يطابق نوع الفاتورة.");
+ else if(selectedVat.effectiveFrom&&rawDate&&rawDate<String(selectedVat.effectiveFrom))errors.push("كود ضريبة القيمة المضافة المحدد غير سارٍ بتاريخ الفاتورة.");
+ else if(Math.abs(rate-Number(selectedVat.rate||0))>0.01)errors.push("نسبة ضريبة القيمة المضافة لا تطابق الكود المختار.");
  normalizeInvoiceOtherTaxes(inv.otherTaxes).forEach((tax,index)=>{
   const override=invoiceJournalOverrideRow(inv,"otherTax:"+index);
   if(override&&override.deleted===true)return;
@@ -3495,11 +3494,11 @@ if(action==="forwardInvoiceAssignment"){
     inv.createdAt=previous.createdAt||inv.createdAt;inv.createdBy=previous.createdBy||inv.createdBy;inv.createdByName=previous.createdByName||inv.createdByName||"";
     for(const field of ["attachments","attachmentUploadStatus","attachmentFileName","attachmentUploadError","returnedTaskId","assignmentId","assignmentSenderUid","assignmentChain","lastAssignedTo"])if(previous[field]!==undefined)inv[field]=previous[field];
    }else requireFinanceArea("invoices","add");
-   const standardVatCode=inv.invoiceType==="purchase"?"VAT-IN-14":"VAT-OUT-14",standardVatType=inv.invoiceType==="purchase"?"vat_input":"vat_output";
+   const standardVatType=inv.invoiceType==="purchase"?"vat_input":"vat_output",requestedVatCode=txt(body.taxCode||"",32),standardVatCode=requestedVatCode||(inv.invoiceType==="purchase"?"VAT-IN-14":"VAT-OUT-14");
    const standardVat=await adminRead("taxCodes/"+standardVatCode);
-   inv.taxCode=standardVatCode;inv.taxType=standardVatType;inv.taxRate=14;inv.otherTaxes=normalizeInvoiceOtherTaxes(body.otherTaxes);
-   if(!standardVat||standardVat.active===false||standardVat.taxType!==standardVatType||Math.abs(Number(standardVat.rate||0)-14)>0.01)errors.push("كود ضريبة القيمة المضافة الأساسي 14% غير موجود أو غير نشط أو غير مطابق لنوع الفاتورة.");
-   else if(standardVat.effectiveFrom&&inv.date&&inv.date<String(standardVat.effectiveFrom))errors.push("كود ضريبة القيمة المضافة الأساسي غير سارٍ بتاريخ الفاتورة.");
+   inv.taxCode=standardVatCode;inv.taxType=standardVatType;inv.taxRate=Number(standardVat&&standardVat.rate!==undefined?standardVat.rate:14);inv.otherTaxes=normalizeInvoiceOtherTaxes(body.otherTaxes);
+   if(!standardVat||standardVat.active===false||standardVat.taxType!==standardVatType)errors.push("كود ضريبة القيمة المضافة المحدد غير موجود أو غير نشط أو لا يطابق نوع الفاتورة.");
+   else if(standardVat.effectiveFrom&&inv.date&&inv.date<String(standardVat.effectiveFrom))errors.push("كود ضريبة القيمة المضافة المحدد غير سارٍ بتاريخ الفاتورة.");
    if(!inv.number)errors.push("رقم الفاتورة مطلوب");
    if(!/^\d{4}-\d{2}-\d{2}$/.test(inv.date)||!Number.isFinite(Date.parse(inv.date+"T00:00:00Z")))errors.push("تاريخ الفاتورة مطلوب أو غير صحيح.");
    if(inv.currency!=="EGP")errors.push("لا يمكن اعتماد فاتورة بعملة أجنبية قبل تفعيل أسعار الصرف وإعادة تقييم أرصدة العملات.");

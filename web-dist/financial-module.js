@@ -3611,6 +3611,7 @@ const renderJournal = function() {
   return h('div',{className:'space-y-4'},journalEditorPanel,accountFilterPanel,draftsPanel,modal,renderReviewJournalEditor());
  };
  const renderInvoices = function() {
+  const eligibleVatCodes=rows(master.taxCodes).filter(x=>x.taxType===vatTypeForInvoice(invoice.type)&&x.active!==false&&(!x.effectiveFrom||!invoice.date||String(x.effectiveFrom)<=String(invoice.date)));
   const headFields = h('div',{className:'grid md:grid-cols-3 gap-3'},
    select('نوع الفاتورة',invoice.type,function(v){setInvoiceTypeManuallySelected(true);setInvoicePartySearch('');setInvoice(function(old){return Object.assign({},old,{type:v,partyId:'',partyName:'',partyTaxNumber:'',taxCode:defaultVatCodeForInvoice(v),taxType:vatTypeForInvoice(v),taxRate:'14',taxAmount:''});});},[{value:'purchase',label:'مشتريات / مورد'},{value:'sales',label:'مبيعات / عميل'}]),
    select('العملة',invoice.currency||'EGP',function(v){setInvoice(old=>Object.assign({},old,{currency:v}));},[{value:'EGP',label:'EGP — جنيه مصري'}].concat(invoice.currency&&invoice.currency!=='EGP'?[{value:invoice.currency,label:invoice.currency+' — موقوف حتى تفعيل أسعار الصرف'}]:[])),
@@ -3618,8 +3619,8 @@ const renderJournal = function() {
    field('التاريخ',invoice.date,function(v){setInvoice(function(old){return Object.assign({},old,{date:v});});},'date'),
    partyPicker(invoice.type==='purchase'?'المورد':'العميل',parties,invoice.partyId,function(p){setInvoice(old=>Object.assign({},old,{partyId:p.code||p.id||'',partyName:partyName(p)||'',partyTaxNumber:partyTaxNumber(p)||''}));},invoicePartySearch,setInvoicePartySearch,invoice.type==='purchase'?'vendor':'customer',false),
    select('المشروع المرتبط',invoice.projectCode,function(v){setInvoice(function(old){return Object.assign({},old,{projectCode:v});});},[{value:'',label:'بدون مشروع'}].concat(projects.filter(p=>p.active!==false).map(function(p){return {value:p.code||p.id,label:(p.name||p.code)+' ('+(p.code||p.id)+')'};}))),
-   select('كود ضريبة القيمة المضافة (ثابت 14%)',defaultVatCodeForInvoice(invoice.type),function(){},[{value:defaultVatCodeForInvoice(invoice.type),label:(invoice.type==='purchase'?'مدخلات':'مخرجات')+' — السعر العام 14%'}]),
-   h('div',{className:'rounded-lg border bg-slate-50 p-2 text-sm flex flex-col justify-center'},h('span',{className:'text-xs text-slate-500'},'نسبة الكود الثابت'),h('strong',null,'14%')),
+   select('كود ضريبة القيمة المضافة',invoice.taxCode||defaultVatCodeForInvoice(invoice.type),function(v){const chosen=rows(master.taxCodes).find(x=>String(x.code)===String(v));setInvoice(function(old){return Object.assign({},old,{taxCode:v,taxType:chosen&&chosen.taxType?chosen.taxType:vatTypeForInvoice(old.type),taxRate:chosen&&chosen.rate!==undefined?String(chosen.rate):'14'});});},eligibleVatCodes.map(function(code){return {value:code.code,label:code.code+' — '+(code.name||'')+' ('+Number(code.rate||0)+'%)'};})),
+   h('div',{className:'rounded-lg border bg-slate-50 p-2 text-sm flex flex-col justify-center'},h('span',{className:'text-xs text-slate-500'},'نسبة الكود المختار'),h('strong',null,String(invoice.taxRate||'14')+'%')),
    field('الضريبة (قيمة ثابتة اختيارية)',invoice.taxAmount,function(v){setInvoice(function(old){return Object.assign({},old,{taxAmount:v});});},'number'),
    field('خصم الفاتورة',invoice.discount,function(v){setInvoice(function(old){return Object.assign({},old,{discount:v});});},'number'),
    h('div',{className:'md:col-span-3 flex flex-wrap items-end gap-3 p-3 border rounded-xl bg-blue-50/50'},
