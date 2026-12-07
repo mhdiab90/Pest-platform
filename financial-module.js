@@ -485,7 +485,7 @@ function FinanceModule(props){
  const legacyImportDocumentsRequestRef=React.useRef(0);
  const [journalModal,setJournalModal]=React.useState(null),[journalModalDraft,setJournalModalDraft]=React.useState(null),[journalModalAutoBalance,setJournalModalAutoBalance]=React.useState(null);
  const [clients,setClients]=React.useState([]),[vendors,setVendors]=React.useState([]),[projects,setProjects]=React.useState([]);
- const [period,setPeriod]=React.useState({from:today().slice(0,7),to:today().slice(0,7)}),[report,setReport]=React.useState('trial'),[agingAsOf,setAgingAsOf]=React.useState(today());
+ const [period,setPeriod]=React.useState({from:today().slice(0,7),to:today().slice(0,7)}),[report,setReport]=React.useState('trial'),[agingAsOf,setAgingAsOf]=React.useState(today()),[closeYear,setCloseYear]=React.useState(String(today()).slice(0,4)),[closeRetainedCode,setCloseRetainedCode]=React.useState(''),[closedYears,setClosedYears]=React.useState([]),[closeBusy,setCloseBusy]=React.useState(false);
  const [taxPeriod,setTaxPeriod]=React.useState(()=>({from:today().slice(0,7)+'-01',to:today()})),[taxReportDocuments,setTaxReportDocuments]=React.useState([]),[taxReportJournals,setTaxReportJournals]=React.useState([]),[taxReportLoading,setTaxReportLoading]=React.useState(false),[taxReportLoaded,setTaxReportLoaded]=React.useState(false),[taxReportError,setTaxReportError]=React.useState('');
  const [assignmentItems,setAssignmentItems]=React.useState([]),[sentAssignmentItems,setSentAssignmentItems]=React.useState([]),[selectedAssignmentId,setSelectedAssignmentId]=React.useState(''),[assignmentLines,setAssignmentLines]=React.useState([]),[assignmentHeader,setAssignmentHeader]=React.useState({}),[assignmentBusy,setAssignmentBusy]=React.useState(false),[assignmentInstruction,setAssignmentInstruction]=React.useState('مراجعة تصنيف البنود وتحديد الأكواد المخزنية أو حسابات المصروفات'),[assignmentUserUid,setAssignmentUserUid]=React.useState(''),[forwardUserUid,setForwardUserUid]=React.useState(''),[forwardInstruction,setForwardInstruction]=React.useState('استكمال ومراجعة بيانات الفاتورة'),[selectedAssignmentSource,setSelectedAssignmentSource]=React.useState('received'),[assignmentEditInstruction,setAssignmentEditInstruction]=React.useState('');
  const [selected,setSelected]=React.useState(null),[offset,setOffset]=React.useState('6100');
@@ -6966,6 +6966,77 @@ const fullStatementsExportNode=()=>{
   forceExpandAllFinancialPanels=false;
   return node;
 };
+React.useEffect(()=>{
+ if(report!=='yearClose')return undefined;
+ let cancelled=false;
+ api('?resource=closedYears').then(result=>{if(!cancelled)setClosedYears(result&&result.years||[]);}).catch(()=>{if(!cancelled)setClosedYears([]);});
+ return ()=>{cancelled=true;};
+},[report]);
+const yearCloseContent=()=>{
+ const year=String(closeYear||today()).slice(0,4);
+ const equityAccounts=accounts.filter(account=>account&&account.type==='equity'&&!account.isGroup&&account.active!==false&&!account.subledgerType&&!account.isControl).map(account=>({value:String(account.code),label:String(account.code)+' — '+account.name}));
+ const revenueRows=new Map(),expenseRows=new Map();
+ balanceFlat.filter(line=>String(line.date||'').slice(0,4)===year).forEach(line=>{
+  const account=accounts.find(item=>String(item.code)===String(line.accountCode));
+  if(!account||account.isGroup)return;
+  const bucket=account.type==='revenue'?revenueRows:account.type==='expense'?expenseRows:null;
+  if(!bucket)return;
+  const code=String(account.code),current=bucket.get(code)||{code:code,name:String(account.name||''),debit:0,credit:0};
+  current.debit+=n(line.debit);current.credit+=n(line.credit);bucket.set(code,current);
+ });
+ const revenueTotal=Array.from(revenueRows.values()).reduce((sum,row)=>sum+row.credit-row.debit,0);
+ const expenseTotal=Array.from(expenseRows.values()).reduce((sum,row)=>sum+row.debit-row.credit,0);
+ const netIncome=Math.round((revenueTotal-expenseTotal)*100)/100;
+ const closedRecord=closedYears.find(record=>String(record.year)===year)||null;
+ const previewRows=Array.from(revenueRows.values()).concat(Array.from(expenseRows.values())).filter(row=>Math.abs(row.credit-row.debit)>0.009).map(row=>{
+  const isRevenue=revenueRows.has(row.code);
+  return h('tr',{key:row.code,className:'border-t'},
+   h('td',{className:'p-2'},row.code),
+   h('td',{className:'p-2'},row.name),
+   h('td',{className:'p-2'},isRevenue?'إيراد':'مصروف'),
+   h('td',{className:'p-2 text-end'},fmt(Math.abs(isRevenue?row.credit-row.debit:row.debit-row.credit)))
+  );
+ });
+ const runClose=async()=>{
+  if(!closeRetainedCode){setError('اختر حساب الأرباح المحتجزة أولًا.');return;}
+  if(typeof window!=='undefined'&&window.confirm&&!window.confirm('سيتم إنشاء قيد إقفال واحد للسنة '+year+' وقفلها. راجع الأرقام قبل المتابعة. هل تريد المتابعة؟'))return;
+  setCloseBusy(true);setError('');setNotice('');
+  try{
+   const result=await api('','POST',{action:'closeFiscalYear',year:year,retainedEarningsCode:closeRetainedCode});
+   setNotice('تم إقفال السنة '+year+' بقيد رقم '+String(result.journalNumber||result.journalId)+' — صافي '+(result.netIncome>=0?'ربح':'خسارة')+' '+fmt(Math.abs(result.netIncome))+' ج.م.');
+   const refreshed=await api('?resource=closedYears').catch(()=>null);
+   if(refreshed)setClosedYears(refreshed.years||[]);
+   await loadPeriod();
+  }catch(error){setError(String(error&&error.message||error));}
+  finally{setCloseBusy(false);}
+ };
+ const closedRows=closedYears.map(record=>h('tr',{key:record.year,className:'border-t'},
+  h('td',{className:'p-2 font-bold'},String(record.year)),
+  h('td',{className:'p-2'},record.journalNumber||record.journalId||'—'),
+  h('td',{className:'p-2'},record.retainedEarningsCode||'—'),
+  h('td',{className:'p-2 text-end'},fmt(record.netIncome||0)),
+  h('td',{className:'p-2'},record.closedAt?new Date(Number(record.closedAt)).toLocaleString('ar-EG'):'—')
+ ));
+ return panel('إقفال السنة المالية','إقفال صريح ينشئ قيدًا واحدًا لكل سنة: يصفّر أرصدة الإيرادات والمصروفات المرحّلة ويحوّل صافي الربح أو الخسارة إلى حساب الأرباح المحتجزة، ثم يقفل السنة فلا تُقبل فيها حركة جديدة. لا يعمل تلقائيًا، ولا يعدّل أي قيد مرحّل سابق.',h('div',{className:'space-y-3'},
+  h('div',{className:'grid md:grid-cols-3 gap-3 items-end'},
+   field('السنة المالية',closeYear,value=>setCloseYear(value)),
+   select('حساب الأرباح المحتجزة',closeRetainedCode,value=>setCloseRetainedCode(value),[{value:'',label:'اختر حسابًا من حقوق الملكية'}].concat(equityAccounts)),
+   button('إقفال السنة وإنشاء القيد',runClose,'primary',closeBusy||!equityAccounts.length||Boolean(closedRecord))
+  ),
+  !equityAccounts.length?h('p',{className:'rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900'},'لا يوجد حساب أرباح محتجزة قابل للترحيل في حقوق الملكية. أضف حسابًا مثل «أرباح مرحلة» من دليل الحسابات ثم عد إلى هنا.'):null,
+  closedRecord?h('p',{className:'rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900'},'السنة '+year+' مقفلة بقيد رقم '+String(closedRecord.journalNumber||closedRecord.journalId)+'. لا تُقبل حركة جديدة بتاريخ داخلها.'):null,
+  h('div',{className:'rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1 text-xs text-slate-700'},
+   h('p',null,'إيرادات '+year+' المرحّلة: '+fmt(revenueTotal)+' ج.م — المصروفات: '+fmt(expenseTotal)+' ج.م'),
+   h('p',{className:'font-bold '+(netIncome>=0?'text-emerald-700':'text-rose-700')},'صافي '+(netIncome>=0?'الربح':'الخسارة')+' المتوقع: '+fmt(Math.abs(netIncome))+' ج.م'),
+   h('p',null,'هذه معاينة من القيود المرحلة المعروضة في الشاشة؛ الخادم يعيد حسابها عند الإقفال ويرفض الإقفال إن وجد مستند غير مرحّل في السنة.')
+  ),
+  previewRows.length?table(['الكود','الحساب','النوع','الرصيد'],previewRows,{maxHeight:'min(40dvh, 360px)',overflowY:'auto'}):null,
+  h('div',{className:'space-y-2'},
+   h('p',{className:'text-sm font-bold text-slate-800'},'السنوات المقفلة'),
+   closedRows.length?table(['السنة','رقم القيد','حساب الأرباح المحتجزة','الصافي','تاريخ الإقفال'],closedRows,{hideSearch:true}):h('p',{className:'text-xs text-slate-500'},'لا توجد سنوات مقفلة بعد.')
+  )
+ ));
+};
 const salesRegisterContent=()=>{
  const data=buildSalesRegister(documents,period.from,period.to);
  const bodyRows=data.rows.map(row=>h('tr',{key:row.id||row.number+row.date,className:'border-t hover:bg-blue-50'},
@@ -7062,7 +7133,7 @@ const customerAgingContent=()=>{
 const renderReports=()=>panel('القوائم والتقارير المالية','تقارير تفصيلية من القيود المرحلة فقط. ميزان المراجعة والمركز المالي تراكميان حتى نهاية الفترة، وقائمة الدخل والتدفقات لحركة الفترة المحددة. اضغط أسماء الحسابات أو أرقام القيود للانتقال إلى التفاصيل.',h('div',{className:'space-y-3'},
   h('div',{className:'rounded-2xl border bg-slate-50 p-3 space-y-2'},
    h('div',{className:'flex flex-wrap justify-between items-center gap-2'},h('p',{className:'text-xs text-slate-500'},'عملة العرض: جنيه مصري · الفترة: '+period.from+' إلى '+period.to+' · بداية الدفاتر: '+(accountingStartMonth||'غير محددة')),button('تصدير جميع القوائم إلى ملف Excel واحد',()=>{const node=document.querySelector('[data-pest-export-scope="all-statements"]');exportSectionContent(node,'excel');},'success',!canExportFinancialReport())),
-   h('div',{className:'grid md:grid-cols-4 gap-3'},field('من شهر',period.from,v=>setPeriod(o=>Object.assign({},o,{from:v})),'month'),field('إلى شهر',period.to,v=>setPeriod(o=>Object.assign({},o,{to:v})),'month'),select('القائمة المالية',report,v=>setReport(v),[{value:'trial',label:'ميزان المراجعة التفصيلي'},{value:'income',label:'قائمة الدخل التفصيلية'},{value:'balance',label:'قائمة المركز المالي التفصيلية'},{value:'cashflow',label:'قائمة التدفقات النقدية'},{value:'ledger',label:'دفتر الأستاذ العام'},{value:'aging',label:'أعمار أرصدة العملاء'},{value:'salesRegister',label:'سجل فواتير المبيعات'}]),button('تحديث البيانات',loadPeriod,'primary'))),
+   h('div',{className:'grid md:grid-cols-4 gap-3'},field('من شهر',period.from,v=>setPeriod(o=>Object.assign({},o,{from:v})),'month'),field('إلى شهر',period.to,v=>setPeriod(o=>Object.assign({},o,{to:v})),'month'),select('القائمة المالية',report,v=>setReport(v),[{value:'trial',label:'ميزان المراجعة التفصيلي'},{value:'income',label:'قائمة الدخل التفصيلية'},{value:'balance',label:'قائمة المركز المالي التفصيلية'},{value:'cashflow',label:'قائمة التدفقات النقدية'},{value:'ledger',label:'دفتر الأستاذ العام'},{value:'aging',label:'أعمار أرصدة العملاء'},{value:'salesRegister',label:'سجل فواتير المبيعات'},{value:'yearClose',label:'إقفال السنة المالية'}]),button('تحديث البيانات',loadPeriod,'primary'))),
   trialBalanceTotals,
   fullStatementsExportNode(),
   report==='trial'?h('div',{className:'space-y-3'},panel('ميزان المراجعة — حسابات تفصيلية وتجميعية','الافتتاحي + حركة الفترة = الختامي. الأرصدة التجميعية تتضمن الأرصدة التابعة ولا تدخل مرتين في الإجماليات.',table(['كود','الحساب (اضغط لفتح الكشف)','افتتاحي مدين','افتتاحي دائن','حركة مدين','حركة دائن','ختامي مدين','ختامي دائن'],trialBalanceRows))):null,
@@ -7072,6 +7143,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   report==='ledger'?ledgerContent():null,
   report==='aging'?customerAgingContent():null,
   report==='salesRegister'?salesRegisterContent():null,
+  report==='yearClose'?yearCloseContent():null,
   button('تصدير ميزان المراجعة CSV',()=>dl('financial-trial-balance.csv',[['Code','Account','Opening Debit','Opening Credit','Period Debit','Period Credit','Closing Debit','Closing Credit'],...balanceTrial.map(x=>[x.account.code,x.account.name,x.opening.debit,x.opening.credit,x.activity.debit,x.activity.credit,x.ending.debit,x.ending.credit])].map(row=>row.map(value=>'"'+String(value==null?'':value).replace(/"/g,'""')+'"').join(',')).join('\n'))),
   null
  ));
