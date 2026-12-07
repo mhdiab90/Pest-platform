@@ -7054,7 +7054,7 @@ const creditNoteContent=()=>{
 };
 const yearCloseContent=()=>{
  const year=String(closeYear||today()).slice(0,4);
- const equityAccounts=accounts.filter(account=>account&&account.type==='equity'&&!account.isGroup&&account.active!==false&&!account.subledgerType&&!account.isControl).map(account=>({value:String(account.code),label:String(account.code)+' — '+account.name}));
+ const equityAccounts=accounts.filter(account=>account&&account.type==='equity'&&String(account.code)!=='3100'&&!account.isGroup&&account.active!==false&&!account.subledgerType&&!account.isControl&&(/أرباح|ارباح|retained\s+earnings/i.test(String(account.name||''))||account.isRetainedEarnings===true)).map(account=>({value:String(account.code),label:String(account.code)+' — '+account.name}));
  const revenueRows=new Map(),expenseRows=new Map();
  balanceFlat.filter(line=>String(line.date||'').slice(0,4)===year).forEach(line=>{
   const account=accounts.find(item=>String(item.code)===String(line.accountCode));
@@ -7103,7 +7103,7 @@ const yearCloseContent=()=>{
    select('حساب الأرباح المحتجزة',closeRetainedCode,value=>setCloseRetainedCode(value),[{value:'',label:'اختر حسابًا من حقوق الملكية'}].concat(equityAccounts)),
    button('إقفال السنة وإنشاء القيد',runClose,'primary',closeBusy||!equityAccounts.length||Boolean(closedRecord))
   ),
-  !equityAccounts.length?h('p',{className:'rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900'},'لا يوجد حساب أرباح محتجزة قابل للترحيل في حقوق الملكية. أضف حسابًا مثل «أرباح مرحلة» من دليل الحسابات ثم عد إلى هنا.'):null,
+  !equityAccounts.length?h('p',{className:'rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900'},'لا يوجد حساب أرباح مرحلة مستقل. أضف حساب حقوق ملكية باسم «أرباح مرحلة» أو «أرباح محتجزة» من دليل الحسابات. لا تستخدم حساب 3100 الخاص برأس المال والأرصدة الافتتاحية.'):null,
   closedRecord?h('p',{className:'rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900'},'السنة '+year+' مقفلة بقيد رقم '+String(closedRecord.journalNumber||closedRecord.journalId)+'. لا تُقبل حركة جديدة بتاريخ داخلها.'):null,
   h('div',{className:'rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1 text-xs text-slate-700'},
    h('p',null,'إيرادات '+year+' المرحّلة: '+fmt(revenueTotal)+' ج.م — المصروفات: '+fmt(expenseTotal)+' ج.م'),
