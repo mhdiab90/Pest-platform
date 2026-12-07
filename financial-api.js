@@ -760,6 +760,12 @@ export async function handleFinancialRequest(ctx){
   if(!closedYearCache.has(key))closedYearCache.set(key,await adminRead("closedYears/"+key));
   return closedYearCache.get(key);
  };
+ const assertYearOpen=async dateValue=>{
+  const year=String(dateValue||"").slice(0,4);
+  if(!/^[0-9]{4}$/.test(year))return;
+  const lock=await closedYearRecord(year);
+  if(lock&&lock.journalId)throw new Error("السنة المالية "+year+" مقفلة بقيد الإقفال "+String(lock.journalNumber||lock.journalId)+". لا يمكن إضافة أو ترحيل حركة بتاريخ "+String(dateValue)+".");
+ };
  
  const financialRecordEffectiveDate=record=>{
   const change=record&&record.inventoryMovementChange||null,movement=change&&(change.afterMovement||change.beforeMovement)||null;
