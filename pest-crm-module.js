@@ -40,7 +40,7 @@
     ['payment','شروط السداد غير مناسبة','Payment terms'],
     ['other','أخرى','Other']
   ];
-  const emptyCustomer = () => ({companyName:'',contactPerson:'',jobTitle:'',department:'',phone:'',email:'',sector:'',tags:'',stage:'preview',nextFollowUpDate:'',nextFollowUpTime:'',notes:'',pinned:false});
+  const emptyCustomer = () => ({companyName:'',contactPerson:'',jobTitle:'',department:'',phone:'',email:'',sector:'',tags:'',stage:'preview',nextFollowUpDate:'',nextFollowUpTime:'',notes:'',pinned:false,financeClientCode:''});
   const emptySupplier = () => ({companyName:'',contactPerson:'',category:'',tags:'',phone:'',email:'',notes:'',pinned:false});
   const emptyOffer = () => ({name:'',number:'',customerId:'',supplierIds:[],amount:'',currency:'EGP',date:today(),status:'pending',rejectionReason:'',notes:''});
   const button = (label,onClick,variant,disabled) => h('button',{type:'button',onClick: onClick,disabled:!!disabled,className:cx('rounded-lg px-3 py-2 text-sm font-bold border transition',variant==='primary'?'bg-blue-600 text-white border-blue-600 hover:bg-blue-700':variant==='danger'?'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100':variant==='success'?'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700':'bg-white text-slate-700 border-slate-200 hover:bg-slate-50')},label);
@@ -134,6 +134,23 @@
     const [showAll,setShowAll]=React.useState(false);
     const [reportCurrency,setReportCurrency]=React.useState('EGP');
 
+    const [financeClientOptions,setFinanceClientOptions]=React.useState([]);
+    const [financeClientLoadState,setFinanceClientLoadState]=React.useState('idle');
+    React.useEffect(()=>{
+      if(!customerFormOpen||!db||financeClientLoadState!=='idle')return;
+      setFinanceClientLoadState('loading');
+      (async()=>{
+        try{
+          const [clientsSnap,partiesSnap]=await Promise.all([db.ref('clients').once('value'),db.ref('parties').once('value')]);
+          const options=new Map();
+          const addOption=(code,label)=>{const key=String(code||'').trim();if(key&&!options.has(key))options.set(key,String(label||key));};
+          rowsFrom(clientsSnap&&clientsSnap.val()).forEach(row=>addOption(row&&(row.code||row.id),row&&(row.name||row.companyName||row.legalName)));
+          rowsFrom(partiesSnap&&partiesSnap.val()).filter(row=>String(row&&row.partyType||'')==='customer').forEach(row=>addOption(row&&(row.code||row.id),row&&row.name));
+          setFinanceClientOptions(Array.from(options.entries()).map(entry=>[entry[0],entry[0]+' — '+entry[1]]));
+          setFinanceClientLoadState('ready');
+        }catch(error){console.warn('PEST CRM finance clients unavailable',error);setFinanceClientLoadState('failed');}
+      })();
+    },[customerFormOpen,db,financeClientLoadState]);
     const canAdd=can('pestCrm','add');
     const canEdit=can('pestCrm','edit');
     const canDelete=can('pestCrm','delete');
@@ -221,7 +238,7 @@
       if(duplicate&&!window.confirm(t('يوجد سجل مشابه: ','A possible duplicate exists: ')+(duplicate.companyName||'')+t('. هل تريد الحفظ رغم ذلك؟',' . Save anyway?'))){return;}
       try{
         const id=editingCustomer||db.ref('pestCrm/customers').push().key;
-        const form=Object.assign({},customerForm,{companyName:name,phone:phone,tags:clean(customerForm.tags).split(',').map(x=>x.trim()).filter(Boolean)});
+        const form=Object.assign({},customerForm,{companyName:name,phone:phone,financeClientCode:clean(customerForm.financeClientCode),tags:clean(customerForm.tags).split(',').map(x=>x.trim()).filter(Boolean)});
         const record=await writeRecord('pestCrm/customers',form,customers.find(x=>x.id===editingCustomer),id);
         setCustomerForm(emptyCustomer());setEditingCustomer('');setCustomerFormOpen(false);setNotice(t('تم حفظ بيانات العميل.','Customer saved.'));
         audit(editingCustomer?'تعديل عميل':'إضافة عميل','customer',record.id);
@@ -460,6 +477,9 @@
         input(t('البريد الإلكتروني','Email'),customerForm.email,v=>setCustomerForm(old=>({...old,email:v})),{type:'email'}),
         input(t('القطاع','Sector'),customerForm.sector,v=>setCustomerForm(old=>({...old,sector:v}))),
         input(t('وسوم (مفصولة بفاصلة)','Tags (comma separated)'),customerForm.tags,v=>setCustomerForm(old=>({...old,tags:v}))),
+        financeClientLoadState==='ready'
+          ?select(t('كود العميل في النظام المالي','Finance client code'),customerForm.financeClientCode||'',v=>setCustomerForm(old=>({...old,financeClientCode:v})),[['',t('بدون ربط','Not linked')]].concat(financeClientOptions))
+          :input(t('كود العميل في النظام المالي','Finance client code'),customerForm.financeClientCode||'',v=>setCustomerForm(old=>({...old,financeClientCode:v})),{placeholder:t('كود العميل كما هو في النظام المالي','The code used in the finance system')}),
         select(t('مرحلة العميل','Customer stage'),customerForm.stage,v=>setCustomerForm(old=>({...old,stage:v})),stages.map(x=>[x[0],rtl?x[1]:x[2]])),
         input(t('موعد المتابعة','Next follow-up date'),customerForm.nextFollowUpDate,v=>setCustomerForm(old=>({...old,nextFollowUpDate:v})),{type:'date'}),
         input(t('وقت المتابعة','Follow-up time'),customerForm.nextFollowUpTime,v=>setCustomerForm(old=>({...old,nextFollowUpTime:v})),{type:'time'}),
@@ -475,6 +495,7 @@
       h('td',{className:'p-2'},c.sector||'—'),
       h('td',{className:'p-2'},stageLabel(c.stage)),
       h('td',{className:'p-2'},c.nextFollowUpDate||'—'),
+      h('td',{className:'p-2',dir:'ltr'},c.financeClientCode||'—'),
       h('td',{className:'p-2'},h('div',{className:'flex flex-wrap gap-1'},c.phone?h('button',{type:'button',className:'text-emerald-700 underline text-xs',onClick:()=>window.open('https://wa.me/'+c.phone.replace(/[^\d]/g,''),'_blank','noopener')},'WhatsApp'):null,mayEdit(c)?h('button',{type:'button',className:'text-blue-700 underline text-xs',onClick:()=>startCustomerEdit(c)},t('تعديل','Edit')):null,mayDelete(c)?h('button',{type:'button',className:'text-rose-700 underline text-xs',onClick:()=>deleteRecord('customers',c)},t('حذف','Delete')):null))
     ));
     const customerDetail=selectedCustomerRecord?h('section',{className:'bg-white border rounded-xl p-4 mt-4 space-y-3'},
@@ -505,7 +526,7 @@
         select(t('القطاع','Sector'),sectorFilter,setSectorFilter,[['all',t('كل القطاعات','All sectors')],...sectors.map(x=>[x,x])]),
         select(t('فلاتر المتابعة','Follow-up filters'),followFilter,setFollowFilter,[['all',t('كل العملاء','All customers')],['overdue',t('متابعة متأخرة','Overdue follow-up')],['today',t('متابعة اليوم','Due today')],['missing',t('بيانات ناقصة','Missing contact data')],['novisit',t('بدون زيارات','No visits')]])
       ),
-      h('div',{className:'overflow-x-auto rounded-xl border bg-white'},h('table',{className:'w-full min-w-[850px] text-sm text-start'},h('thead',{className:'bg-slate-50'},h('tr',null,['الشركة','المسؤول','الهاتف','القطاع','المرحلة','موعد المتابعة','الإجراءات'].map((x,i)=>h('th',{key:i,className:'p-2 text-start'},t(x,['Company','Contact','Phone','Sector','Stage','Follow-up','Actions'][i]))))),h('tbody',null,customerRows))),
+      h('div',{className:'overflow-x-auto rounded-xl border bg-white'},h('table',{className:'w-full min-w-[850px] text-sm text-start'},h('thead',{className:'bg-slate-50'},h('tr',null,['الشركة','المسؤول','الهاتف','القطاع','المرحلة','موعد المتابعة','كود العميل المالي','الإجراءات'].map((x,i)=>h('th',{key:i,className:'p-2 text-start'},t(x,['Company','Contact','Phone','Sector','Stage','Follow-up','Actions'][i]))))),h('tbody',null,customerRows))),
       visibleCustomers.length===0?h('p',{className:'text-sm text-slate-500 p-4 text-center'},t('لا توجد سجلات مطابقة.','No matching records.')):null,
       customerDetail
     );

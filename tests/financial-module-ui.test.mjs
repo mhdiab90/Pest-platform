@@ -1787,3 +1787,10 @@ test("balance sheet liability and equity subtotals use the credit side", () => {
   assert.match(source, /totalRow\('إجمالي الالتزامات وحقوق الملكية',liabilities\+equity,true,'credit'\)/);
   assert.match(source, /totalRow\('إجمالي الأصول',assets,true\)/);
 });
+
+test("the CRM customer carries a finance client code without writing to the finance master", () => {
+  assert.match(crmSource, /financeClientCode/);
+  assert.match(crmSource, /db\.ref\('clients'\)\.once\('value'\)/);
+  assert.ok(!/db\.ref\('clients'\)\.(set|update|push|remove)\(/.test(crmSource), "the CRM never writes finance clients");
+  assert.ok(!/db\.ref\('parties'\)\.(set|update|push|remove)\(/.test(crmSource), "the CRM never writes finance parties");
+});
