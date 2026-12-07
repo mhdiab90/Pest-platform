@@ -208,3 +208,19 @@ test("credit note amounts cannot exceed each original invoice line net after dis
   const h=harness({documents:{"INV-1":source}});
   await assert.rejects(()=>h.invoke({action:"submitCreditNote",sourceInvoiceId:"INV-1",date:"2026-11-20",reason:"تخفيض",goodsReturned:false,lines:[{lineIndex:0,amount:950}]}),/بعد الخصومات/);
 });
+
+
+test("subsequent partial supplier returns exclude quantities already returned from the source lot", async () => {
+  const purchase={id:"PINV-REPEAT-1",type:"invoice",invoiceType:"purchase",status:"posted",date:"2026-10-01",number:"P-REPEAT-1",partyId:"VEND-1",partyName:"Supplier",taxCode:"VAT-IN-14",lines:[{kind:"stock",itemCode:"ITEM-REPEAT",warehouseCode:"MAIN",quantity:10,unitPrice:50,discount:0,description:"Repeat return item"}],totals:{net:500,vat:70,total:570}};
+  const h=harness({documents:{"PINV-REPEAT-1":purchase},inventory:{balances:{MAIN:{"ITEM-REPEAT":{quantity:4,value:240,averageCost:60}}},movements:{M1:{id:"M1",itemCode:"ITEM-REPEAT",warehouseCode:"MAIN",quantity:-6,value:-360,stockIssueLines:[{itemCode:"ITEM-REPEAT",warehouseCode:"MAIN",supplierAllocations:[{sourcePurchaseInvoiceId:"PINV-REPEAT-1",quantity:6,itemCode:"ITEM-REPEAT"}]}]}}}});
+  const first=await h.invoke({action:"submitCreditNote",sourceInvoiceId:"PINV-REPEAT-1",date:"2026-10-05",reason:"مرتجع أول",goodsReturned:true,lines:[{lineIndex:0,quantity:2,amount:100}]});
+  await h.invoke({action:"review",id:first.id,decision:"approve"});
+  const second=await h.invoke({action:"submitCreditNote",sourceInvoiceId:"PINV-REPEAT-1",date:"2026-10-06",reason:"مرتجع ثان",goodsReturned:true,lines:[{lineIndex:0,quantity:3,amount:150}]});
+  const approved=await h.invoke({action:"review",id:second.id,decision:"approve"});
+  assert.equal(approved.status,"posted");
+  const stock=h.read("inventory/balances/MAIN/ITEM-REPEAT");assert.equal(stock.quantity,0);assert.equal(stock.value,0);
+  const returns=Object.values(h.database.inventory.movements).filter(row=>row.kind==="purchaseReturn");
+  assert.equal(returns.length,2);
+  assert.equal(returns.reduce((sum,row)=>sum+Math.abs(Number(row.quantity||0)),0),4);
+  assert.equal(returns.reduce((sum,row)=>sum+Math.abs(Number(row.value||0)),0),240);
+});
