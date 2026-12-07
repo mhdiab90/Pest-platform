@@ -118,6 +118,7 @@
     const [fromDate,setFromDate]=React.useState('');
     const [toDate,setToDate]=React.useState('');
     const [usdRate,setUsdRate]=React.useState('50');
+    const [usdRateHistory,setUsdRateHistory]=React.useState({});
     const [customerForm,setCustomerForm]=React.useState(emptyCustomer());
     const [editingCustomer,setEditingCustomer]=React.useState('');
     const [customerFormOpen,setCustomerFormOpen]=React.useState(false);
@@ -184,6 +185,7 @@
         Object.keys(value||{}).forEach(customerId=>Object.keys(value[customerId]||{}).forEach(id=>output.push(Object.assign({id,customerId},value[customerId][id]||{}))));
         return output;
       });
+      listen('pestCrm/settings/usdRates',setUsdRateHistory,value=>value&&typeof value==='object'?value:{});
       const timer=setTimeout(()=>setLoading(false),650);
       return ()=>{clearTimeout(timer);refs.forEach(fn=>fn());};
     },[db,uid,can('pestCrm','view')]);
@@ -311,7 +313,13 @@
     }
     const bounds=range();
     const inPeriod=value=>{const stamp=dateMs(value);return stamp>0&&stamp>=bounds[0]&&stamp<=bounds[1];};
-    const toEgp=(amount,currency)=>String(currency||'EGP').toUpperCase()==='USD'?(Number(amount)||0)*(Number(usdRate)||0):(Number(amount)||0);
+    const usdRateForDate=date=>{
+      const day=String(date||'').slice(0,10),stored=usdRateHistory&&typeof usdRateHistory==='object'?usdRateHistory:{};
+      const keys=Object.keys(stored).filter(key=>!day||String(key)<=day).sort();
+      const picked=keys.length?Number(stored[keys[keys.length-1]]&&stored[keys[keys.length-1]].rate||stored[keys[keys.length-1]]||0):0;
+      return picked>0?picked:Number(usdRate)||0;
+    };
+    const toEgp=(amount,currency,date)=>String(currency||'EGP').toUpperCase()==='USD'?(Number(amount)||0)*usdRateForDate(date):(Number(amount)||0);
     const displayAmount=(amount)=>reportCurrency==='USD'?fmt((Number(amount)||0)/Math.max(0.000001,Number(usdRate)||0.000001),'USD'):fmt(Number(amount)||0,'EGP');
     const sectors=Array.from(new Set(scopedCustomers.map(x=>clean(x.sector)).filter(Boolean))).sort();
     const filteredCustomers=scopedCustomers.filter(c=>{
@@ -328,14 +336,14 @@
     const converted=periodOffers.filter(o=>['purchased','installed'].includes(o.status));
     const rejected=periodOffers.filter(o=>o.status==='rejected');
     const pipeline=periodOffers.filter(o=>o.status==='pending');
-    const totalValue=periodOffers.reduce((sum,o)=>sum+toEgp(o.amount,o.currency),0);
-    const wonValue=converted.reduce((sum,o)=>sum+toEgp(o.amount,o.currency),0);
+    const totalValue=periodOffers.reduce((sum,o)=>sum+toEgp(o.amount,o.currency,o.date||o.createdAt),0);
+    const wonValue=converted.reduce((sum,o)=>sum+toEgp(o.amount,o.currency,o.date||o.createdAt),0);
     const winRate=(converted.length+rejected.length)?(converted.length/(converted.length+rejected.length)*100):0;
     const staleOffers=scopedOffers.filter(o=>o.status==='pending'&&dateMs(o.date)>0&&Date.now()-dateMs(o.date)>14*86400000);
     const dueCustomers=scopedCustomers.filter(c=>c.nextFollowUpDate&&c.nextFollowUpDate<=today());
-    const topCustomers=scopedCustomers.map(c=>({name:c.companyName||'—',value:scopedOffers.filter(o=>o.customerId===c.id&&['purchased','installed'].includes(o.status)).reduce((sum,o)=>sum+toEgp(o.amount,o.currency),0)})).filter(x=>x.value>0).sort((a,b)=>b.value-a.value).slice(0,5);
+    const topCustomers=scopedCustomers.map(c=>({name:c.companyName||'—',value:scopedOffers.filter(o=>o.customerId===c.id&&['purchased','installed'].includes(o.status)).reduce((sum,o)=>sum+toEgp(o.amount,o.currency,o.date||o.createdAt),0)})).filter(x=>x.value>0).sort((a,b)=>b.value-a.value).slice(0,5);
     const rejectionCounts=rejectionReasons.map(([id,ar,en])=>({id,label:t(ar,en),count:rejected.filter(o=>o.rejectionReason===id).length})).filter(x=>x.count>0);
-    const salesPeople=Array.from(new Set(periodOffers.map(o=>o.createdByName||o.ownerName||o.createdBy||''))).filter(Boolean).map(name=>({name,count:periodOffers.filter(o=>(o.createdByName||o.ownerName||o.createdBy||'')===name).length,value:periodOffers.filter(o=>(o.createdByName||o.ownerName||o.createdBy||'')===name).reduce((sum,o)=>sum+toEgp(o.amount,o.currency),0)})).sort((a,b)=>b.value-a.value);
+    const salesPeople=Array.from(new Set(periodOffers.map(o=>o.createdByName||o.ownerName||o.createdBy||''))).filter(Boolean).map(name=>({name,count:periodOffers.filter(o=>(o.createdByName||o.ownerName||o.createdBy||'')===name).length,value:periodOffers.filter(o=>(o.createdByName||o.ownerName||o.createdBy||'')===name).reduce((sum,o)=>sum+toEgp(o.amount,o.currency,o.date||o.createdAt),0)})).sort((a,b)=>b.value-a.value);
 
     async function exportWorkbook(){
       if(!window.XLSX){setNotice(t('مكتبة Excel غير متاحة.','Excel library is unavailable.'));return;}
@@ -441,7 +449,7 @@
       select(t('الفترة','Period'),period,setPeriod,[['month',t('الشهر الحالي','Current month')],['3m',t('آخر 3 أشهر','Last 3 months')],['6m',t('آخر 6 أشهر','Last 6 months')],['year',t('السنة الحالية','Current year')],['custom',t('فترة مخصصة','Custom range')]]),
       period==='custom'?input(t('من تاريخ','From'),fromDate,setFromDate,{type:'date'}):null,
       period==='custom'?input(t('إلى تاريخ','To'),toDate,setToDate,{type:'date'}):null,
-      input(t('سعر الدولار مقابل الجنيه','USD to EGP rate'),usdRate,setUsdRate,{type:'number',min:'0',step:'0.01'}),
+      h('div',{className:'flex items-end gap-2'},input(t('سعر الدولار مقابل الجنيه','USD to EGP rate'),usdRate,setUsdRate,{type:'number',min:'0',step:'0.01',className:'flex-1'}),button(t('حفظ سعر اليوم','Save today rate'),async()=>{const rate=Number(usdRate);if(!(rate>0)){setNotice(t('أدخل سعرًا صحيحًا.','Enter a valid rate.'));return;}try{await db.ref('pestCrm/settings/usdRates/'+today()).set({rate:rate,updatedAt:Date.now(),updatedBy:uid});setNotice(t('تم حفظ سعر اليوم ومُنح للتقارير.','Today rate saved and applied to reports.'));}catch(error){setNotice(t('تعذر حفظ السعر: ','Could not save the rate: ')+String(error&&error.message||error));}})),
       select(t('عملة عرض التقارير','Report currency'),reportCurrency,setReportCurrency,[['EGP','EGP'],['USD','USD']])
     );
     const overview=h('div',{className:'space-y-4'},
@@ -580,7 +588,7 @@
       h('section',{className:'bg-white border rounded-xl p-4 space-y-3'},h('h4',{className:'font-bold'},t('مقارنة الأداء حسب القطاع','Sector performance comparison')),sectors.map(sector=>{
         const sectorCustomers=scopedCustomers.filter(c=>c.sector===sector);
         const sectorOffers=periodOffers.filter(o=>sectorCustomers.some(c=>c.id===o.customerId));
-        const value=sectorOffers.reduce((sum,o)=>sum+toEgp(o.amount,o.currency),0);
+        const value=sectorOffers.reduce((sum,o)=>sum+toEgp(o.amount,o.currency,o.date||o.createdAt),0);
         return h('div',{key:sector,className:'grid grid-cols-3 gap-2 border-b py-2 text-sm'},h('b',null,sector),h('span',null,t('عملاء: ','Customers: ')+sectorCustomers.length),h('span',{dir:'ltr',className:'text-end'},fmt(value,'EGP')));
       })),
       h('section',{className:'bg-white border rounded-xl p-4 space-y-2'},h('h4',{className:'font-bold'},t('تفاصيل مؤشرات الفترة','Selected period KPI details')),h('p',{className:'text-sm'},t('إجمالي الزيارات: ','Total visits: ')+periodVisits.length),h('p',{className:'text-sm'},t('العروض المفتوحة: ','Open offers: ')+pipeline.length),h('p',{className:'text-sm'},t('العروض المرفوضة: ','Rejected offers: ')+rejected.length),h('p',{className:'text-sm'},t('متوسط قيمة العرض: ','Average offer size: ')+fmt(periodOffers.length?totalValue/periodOffers.length:0,'EGP')),h('p',{className:'text-sm'},t('قيمة الصفقات المحولة: ','Converted sales value: ')+fmt(wonValue,'EGP'))),
