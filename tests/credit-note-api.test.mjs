@@ -117,7 +117,7 @@ test("a purchase return splits the value between stock still on hand and cost al
     documents: { "PINV-1": purchase },
     inventory: {
       balances: { MAIN: { "ITEM-02": { quantity: 4, value: 200, averageCost: 50 } } },
-      movements: { M1: { id: "M1", itemCode: "ITEM-02", warehouseCode: "MAIN", quantity: -6, value: -300, supplierAllocations: [{ sourcePurchaseInvoiceId: "PINV-1", quantity: 6, itemCode: "ITEM-02" }] } },
+      movements: { M1: { id: "M1", itemCode: "ITEM-02", warehouseCode: "MAIN", quantity: -6, value: -300, stockIssueLines: [{ itemCode:"ITEM-02", warehouseCode:"MAIN", supplierAllocations: [{ sourcePurchaseInvoiceId: "PINV-1", quantity: 6, itemCode: "ITEM-02" }] }] } },
     },
   });
   const submitted = await h.invoke({ action: "submitCreditNote", sourceInvoiceId: "PINV-1", date: "2026-11-05", reason: "مرتجع مورد", goodsReturned: true, lines: [{ lineIndex: 0, quantity: 6, amount: 300 }] });
