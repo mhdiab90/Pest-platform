@@ -51,3 +51,21 @@ test("a customer invoice recorded on the project timeline posts to sales revenue
  assert.ok(Array.isArray(event.warnings)&&event.warnings.some(text=>text.includes("تكلفة بضاعة مباعة")));
 });
 
+
+test("a supplier invoice marked as goods keeps the 6100 posting but records a warning pointing to the invoices screen",async()=>{
+ const h=harness();
+ const result=await h.invoke({action:"submitProjectEvent",projectCode:"PRJ-01",event:{actionCode:"supplier_invoice",actionName:"Supplier invoice",partyType:"vendor",partyCode:"VENDOR-01",date:"2026-12-06",amount:1140,netTotal:1000,taxAmount:140,isGoods:true,currency:"EGP",status:"open"}});
+ const event=h.readRoot("projects/PRJ-01/events")[result.id];
+ assert.equal(event.isGoods,true);
+ assert.ok(Array.isArray(event.warnings)&&event.warnings.some(text=>text.includes("1300")));
+ const journal=h.read("documents/"+result.journalId);
+ assert.equal(journal.lines.find(line=>line.accountCode==="6100").debit,1000);
+});
+
+test("a supplier invoice marked as a service records no goods warning",async()=>{
+ const h=harness();
+ const result=await h.invoke({action:"submitProjectEvent",projectCode:"PRJ-01",event:{actionCode:"supplier_invoice",actionName:"Supplier service invoice",partyType:"vendor",partyCode:"VENDOR-01",date:"2026-12-06",amount:1140,netTotal:1000,taxAmount:140,isGoods:false,currency:"EGP",status:"open"}});
+ const event=h.readRoot("projects/PRJ-01/events")[result.id];
+ assert.equal(event.isGoods,false);
+ assert.ok(!Array.isArray(event.warnings)||!event.warnings.some(text=>text.includes("1300")));
+});

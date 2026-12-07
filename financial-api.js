@@ -1989,7 +1989,7 @@ export async function handleFinancialRequest(ctx){
   const event={
    ...(previous||{}),...submitted,id:eventId,projectCode,type:effect==="cash_in"?"customer_collection":effect==="cash_out"?"supplier_payment":effect==="receivable"?"customer_receivable":effect==="payable"?"supplier_commitment":actionCode,
    actionCode,actionName:txt(submitted.actionName||actionCode,180),financialEffect:effect,date:dateValue,dueDate:txt(submitted.dueDate||"",10),
-   partyType,partyCode,referenceNo:txt(submitted.referenceNo||"",120),quantity:num(submitted.quantity||0),unit:txt(submitted.unit||"",40),
+   partyType,partyCode,isGoods:submitted.isGoods===true,referenceNo:txt(submitted.referenceNo||"",120),quantity:num(submitted.quantity||0),unit:txt(submitted.unit||"",40),
    amount,netTotal:isInvoiceEvent?invoiceNetTotal:num(submitted.netTotal||0),taxAmount:isInvoiceEvent?invoiceTaxAmount:num(submitted.taxAmount||0),settledAmount,currency,status:txt(submitted.status||"open",40),paymentMethod:txt(submitted.paymentMethod||"",40),
    responsible:txt(submitted.responsible||"",120),priority:txt(submitted.priority||"normal",20),note:txt(submitted.note||"",2000),
    createdBy:previous&&previous.createdBy||claims.sub,createdByName:previous&&previous.createdByName||txt(profile.fullName||profile.username||profile.email,120),
@@ -2119,6 +2119,7 @@ export async function handleFinancialRequest(ctx){
    journal.balance=validation.balance;journal.errors=journalErrors;journal.status="pending_review";journal.title="حدث مشروع مؤثر — "+event.actionName;
  const eventWarnings=[];
  if(actionCode==="customer_invoice")eventWarnings.push("فاتورة مبيعات مسجلة على تايم لاين المشروع: لا تُنشئ قيد تكلفة بضاعة مباعة ولا حركة مخزون. سجّل فواتير بضاعة المشروع من شاشة «فواتير العملاء والموردين» ليُرحّل قيد التكلفة.");
+ if(actionCode==="supplier_invoice"&&event.isGoods)eventWarnings.push("الحدث مسجل كبضاعة لكن أثره المحاسبي يذهب إلى 6100 مصروفات تشغيلية ولا يدخل المخزون 1300. سجّل فواتير بضاعة المشروع من شاشة «فواتير العملاء والموردين».");
  if(eventWarnings.length){journal.warnings=[...new Set([...(Array.isArray(journal.warnings)?journal.warnings:[]),...eventWarnings])];event.warnings=eventWarnings;}
    journalId=journal.id;event.accountingDocumentId=journalId;event.accountingJournalId=journalId;event.accountingErrors=journalErrors;
    rootUpdates["financial/costCenters/"+projectCode]=centerUpdates["costCenters/"+projectCode]||null;
