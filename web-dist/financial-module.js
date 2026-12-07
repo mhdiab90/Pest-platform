@@ -6810,11 +6810,11 @@ const criticalAccountConfiguration=[
     h('td',{className:'p-2 text-end font-bold tabular-nums'},fmt(Math.abs(netOf(row)))+(Math.abs(netOf(row))>0.004?(netOf(row)>=0?' مدين':' دائن'):''))
    );
   };
-  const totalRow=(label,net,emphasis)=>{
-   const debit=Math.max(Number(net)||0,0),credit=Math.max(-(Number(net)||0),0),amount=Math.abs(Number(net)||0);
+  const totalRow=(label,net,emphasis,side)=>{
+  const value=Number(net)||0,creditSide=side==='credit',debit=creditSide?Math.max(-value,0):Math.max(value,0),credit=creditSide?Math.max(value,0):Math.max(-value,0),amount=Math.abs(value);
    const isDifference=label.includes('فرق المركز المالي'),isMajor=['إجمالي الأصول','إجمالي الالتزامات وحقوق الملكية'].includes(label);
    const rowClass=isDifference?(amount<0.01?'pest-statement-difference-ok':'pest-statement-difference-warning'):isMajor?'pest-statement-final-total':emphasis?'pest-statement-total':'pest-statement-subtotal';
-   return h('tr',{className:rowClass},h('td',{className:'p-2'},label),h('td',{className:'p-2 text-end tabular-nums'},fmt(debit)),h('td',{className:'p-2 text-end tabular-nums'},fmt(credit)),h('td',{className:'p-2 text-end font-extrabold tabular-nums'},fmt(amount)+(amount>0.004?(Number(net)>=0?' مدين':' دائن'):'')));
+   return h('tr',{className:rowClass},h('td',{className:'p-2'},label),h('td',{className:'p-2 text-end tabular-nums'},fmt(debit)),h('td',{className:'p-2 text-end tabular-nums'},fmt(credit)),h('td',{className:'p-2 text-end font-extrabold tabular-nums'},fmt(amount)+(amount>0.004?(creditSide?(value>=0?' دائن':' مدين'):(value>=0?' مدين':' دائن')):'')));
   };
   const currentAssets=classifyRows(assetRows,'current'),nonCurrentAssets=classifyRows(assetRows,'nonCurrent'),unclassifiedAssets=classifyRows(assetRows,'unclassified');
   const currentLiabilities=classifyRows(liabilityRows,'current'),nonCurrentLiabilities=classifyRows(liabilityRows,'nonCurrent'),unclassifiedLiabilities=classifyRows(liabilityRows,'unclassified');
@@ -6830,13 +6830,13 @@ const criticalAccountConfiguration=[
    totalRow('إجمالي الأصول',assets,true),
    sectionRow('الالتزامات'),sectionRow('الالتزامات المتداولة'),...currentLiabilities.map(accountRow),
    ...(vatNetPayable>0.005?[h('tr',{key:'vat-current-liability-net',className:'border-t'},h('td',{className:'p-2'},h('span',null,'صافي ضريبة القيمة المضافة — '),h('button',{type:'button',className:'text-blue-700 underline',onClick:()=>openStatementAccount('1410')},'1410'),h('span',null,' / '),h('button',{type:'button',className:'text-blue-700 underline',onClick:()=>openStatementAccount('2110')},'2110')),h('td',{className:'p-2 text-end'},fmt(0)),h('td',{className:'p-2 text-end'},fmt(vatNetPayable)),h('td',{className:'p-2 text-end font-bold'},fmt(vatNetPayable)+' دائن'))]:[]),
-   totalRow('إجمالي الالتزامات المتداولة',currentLiabilitiesNet,true),
-   sectionRow('الالتزامات غير المتداولة'),...nonCurrentLiabilities.map(accountRow),totalRow('إجمالي الالتزامات غير المتداولة',nonCurrentLiabilitiesNet,true),
-   ...(unclassifiedLiabilities.length?[sectionRow('التزامات — تصنيف الحركة غير محدد'),...unclassifiedLiabilities.map(accountRow),totalRow('إجمالي الالتزامات غير المصنفة',unclassifiedLiabilitiesNet,false)]:[]),
-   totalRow('إجمالي الالتزامات',liabilities,true),
+   totalRow('إجمالي الالتزامات المتداولة',currentLiabilitiesNet,true,'credit'),
+   sectionRow('الالتزامات غير المتداولة'),...nonCurrentLiabilities.map(accountRow),totalRow('إجمالي الالتزامات غير المتداولة',nonCurrentLiabilitiesNet,true,'credit'),
+   ...(unclassifiedLiabilities.length?[sectionRow('التزامات — تصنيف الحركة غير محدد'),...unclassifiedLiabilities.map(accountRow),totalRow('إجمالي الالتزامات غير المصنفة',unclassifiedLiabilitiesNet,false,'credit')]:[]),
+   totalRow('إجمالي الالتزامات',liabilities,true,'credit'),
    sectionRow('حقوق الملكية'),...equityRows.map(accountRow),
    h('tr',{key:'accumulated-profit',className:'border-t'},h('td',{className:'p-2'},'الأرباح / الخسائر المتراكمة منذ بداية الدفاتر'),h('td',{className:'p-2 text-end'},fmt(Math.max(-accumulatedProfit,0))),h('td',{className:'p-2 text-end'},fmt(Math.max(accumulatedProfit,0))),h('td',{className:'p-2 text-end font-bold'},fmt(Math.abs(accumulatedProfit))+(accumulatedProfit>=0?' دائن':' مدين'))),
-   totalRow('إجمالي حقوق الملكية',equity,true),totalRow('إجمالي الالتزامات وحقوق الملكية',liabilities+equity,true),
+   totalRow('إجمالي حقوق الملكية',equity,true,'credit'),totalRow('إجمالي الالتزامات وحقوق الملكية',liabilities+equity,true,'credit'),
    totalRow('فرق المركز المالي (الأصول − الالتزامات − حقوق الملكية)',assets-liabilities-equity,true)
   ];
   const unmappedRows=unmappedBalanceRows.map(row=>h('tr',{key:'unmapped-'+row.code,className:'border-t'},
