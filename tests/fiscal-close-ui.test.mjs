@@ -4,6 +4,7 @@ import fs from "node:fs";
 
 const moduleSource = fs.readFileSync(new URL("../financial-module.js", import.meta.url), "utf8");
 const apiSource = fs.readFileSync(new URL("../financial-api.js", import.meta.url), "utf8");
+const deployedModuleSource = fs.readFileSync(new URL("../web-dist/financial-module.js", import.meta.url), "utf8");
 
 test("the year close screen is reachable and calls the close action explicitly", () => {
   assert.match(moduleSource, /\{value:'yearClose',label:'إقفال السنة المالية'\}/);
@@ -27,4 +28,12 @@ test("the server refuses a closed year at every posting entry point", () => {
   assert.match(apiSource, /await assertYearOpen\(reversalDate\)/, "journal reversal dates are guarded");
   assert.match(apiSource, /await assertYearOpen\(firstTarget\.date\)/, "journal unpost and delete dates are guarded");
   assert.match(apiSource, /await assertYearOpen\(doc\.date\)/, "approval and bank import source dates are guarded");
+});
+
+
+test("the retained earnings selector excludes capital and is synchronized to the deployed web module", () => {
+  const retainedFilter = /String\(account\.code\)!==\x273100\x27[\s\S]*?أرباح\|ارباح\|retained/;
+  assert.match(moduleSource, retainedFilter);
+  assert.match(deployedModuleSource, retainedFilter);
+  assert.ok(deployedModuleSource.includes("لا يوجد حساب أرباح مرحلة مستقل"), "the deployed web module contains the retained earnings guidance");
 });
