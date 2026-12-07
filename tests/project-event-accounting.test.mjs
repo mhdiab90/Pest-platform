@@ -1,0 +1,53 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { handleFinancialRequest, DEFAULT_FINANCE_ACCOUNTS } from "../financial-api.js";
+
+function harness(){
+ const database={
+  chartOfAccounts:Object.fromEntries(DEFAULT_FINANCE_ACCOUNTS.map(account=>[account.code,{...account,active:true}])),
+  costCenters:{},items:{"ITEM-01":{code:"ITEM-01",name:"Test item",active:true}},warehouses:{MAIN:{code:"MAIN",name:"Main warehouse",active:true}},
+  inventory:{balances:{MAIN:{"ITEM-01":{quantity:10,value:1000,averageCost:100}}},movements:{}},
+  documents:{},reviewQueue:{},journals:{},periods:{},ledger:{},partyLedger:{},costLedger:{},sourceLocks:{},settings:{},parties:{}
+ };
+ const root={
+  projects:{"PRJ-01":{code:"PRJ-01",name:"Project Alpha",vendorCodes:["VENDOR-01"],clientCodes:["CUSTOMER-01"],events:{}}},
+  clients:{"CUSTOMER-01":{code:"CUSTOMER-01",name:"Customer One"}},
+  vendors:{"VENDOR-01":{code:"VENDOR-01",name:"Vendor One"}}
+ };
+ const parts=path=>String(path||"").split("/").filter(Boolean);
+ const readFrom=(source,path)=>parts(path).reduce((value,key)=>value&&Object.prototype.hasOwnProperty.call(value,key)?value[key]:null,source);
+ const writeTo=(source,path,value)=>{
+  const keys=parts(path);if(!keys.length)return;
+  const last=keys.pop();let parent=source;
+  for(const key of keys){if(!parent[key]||typeof parent[key]!=="object")parent[key]={};parent=parent[key];}
+  if(value===null)delete parent[last];else parent[last]=value;
+ };
+ const adminRead=async path=>readFrom(database,path);
+ const adminPatch=async updates=>{for(const [path,value] of Object.entries(updates||{}))writeTo(database,path,value);return true;};
+ const adminReadRoot=async path=>readFrom(root,path);
+ const adminPatchRoot=async updates=>{for(const [path,value] of Object.entries(updates||{})){if(String(path).startsWith("financial/"))writeTo(database,String(path).slice("financial/".length),value);else writeTo(root,path,value);}return true;};
+ const adminPatchRootAt=async(path,updates)=>{for(const [key,value] of Object.entries(updates||{}))writeTo(root,String(path)+"/"+key,value);return true;};
+ const adminPutRoot=async(path,value)=>{writeTo(root,path,value);return true;};
+ const profile={uid:"project-event-admin",role:"admin",status:"active",fullName:"Project Event Test"};
+ const claims={sub:profile.uid};
+ const invoke=body=>handleFinancialRequest({
+  request:{method:"POST"},url:new URL("https://example.test/finance"),body,claims,profile,env:{},
+  hasPermission:()=>true,requirePermission:()=>true,adminRead,adminPatch,adminReadRoot,adminPatchRoot,adminPatchRootAt,adminPutRoot
+ });
+ return {database,root,read:path=>readFrom(database,path),readRoot:path=>readFrom(root,path),write:(path,value)=>writeTo(database,path,value),invoke};
+}
+
+test("a customer invoice recorded on the project timeline posts to sales revenue 4100 and warns about the missing COGS",async()=>{
+ const h=harness();
+ const result=await h.invoke({action:"submitProjectEvent",projectCode:"PRJ-01",event:{actionCode:"customer_invoice",actionName:"Customer invoice",partyType:"client",partyCode:"CUSTOMER-01",date:"2026-12-06",amount:1140,netTotal:1000,taxAmount:140,currency:"EGP",status:"open"}});
+ assert.equal(result.success,true);
+ const journal=h.read("documents/"+result.journalId);
+ assert.equal(journal.lines.find(line=>line.accountCode==="1210").debit,1140);
+ assert.equal(journal.lines.find(line=>line.accountCode==="4100").credit,1000);
+ assert.equal(journal.lines.find(line=>line.accountCode==="4200"),undefined);
+ assert.equal(journal.lines.find(line=>line.accountCode==="2110").credit,140);
+ assert.ok(Array.isArray(journal.warnings)&&journal.warnings.some(text=>text.includes("تكلفة بضاعة مباعة")));
+ const event=h.readRoot("projects/PRJ-01/events")[result.id];
+ assert.ok(Array.isArray(event.warnings)&&event.warnings.some(text=>text.includes("تكلفة بضاعة مباعة")));
+});
+

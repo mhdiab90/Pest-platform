@@ -2065,7 +2065,7 @@ export async function handleFinancialRequest(ctx){
    }else if(effect==="receivable"){
     const baseAmount=actionCode==="customer_invoice"?invoiceNetTotal:amount,taxAmount=actionCode==="customer_invoice"?invoiceTaxAmount:0;
     lines.push({accountCode:"1210",debit:amount,credit:0,description:event.actionName,costCenterId:projectCode,projectCode,partyType:"customer",partyId:partyCode});
-    lines.push({accountCode:"4200",debit:0,credit:baseAmount,description:event.actionName,costCenterId:projectCode,projectCode});
+    lines.push({accountCode:actionCode==="customer_invoice"?"4100":"4200",debit:0,credit:baseAmount,description:event.actionName,costCenterId:projectCode,projectCode});
     if(taxAmount>0)lines.push({accountCode:"2110",debit:0,credit:taxAmount,description:"ضريبة قيمة مضافة مخرجات — "+event.actionName,costCenterId:projectCode,projectCode});
    }else if(effect==="cheque_outstanding"){
     if(actionCode==="advance_paid"){
@@ -2117,6 +2117,9 @@ export async function handleFinancialRequest(ctx){
    };
    const validation=validateJournal(journal,chart,centers);journalErrors=[...new Set([...journalErrors,...validation.errors])];
    journal.balance=validation.balance;journal.errors=journalErrors;journal.status="pending_review";journal.title="حدث مشروع مؤثر — "+event.actionName;
+ const eventWarnings=[];
+ if(actionCode==="customer_invoice")eventWarnings.push("فاتورة مبيعات مسجلة على تايم لاين المشروع: لا تُنشئ قيد تكلفة بضاعة مباعة ولا حركة مخزون. سجّل فواتير بضاعة المشروع من شاشة «فواتير العملاء والموردين» ليُرحّل قيد التكلفة.");
+ if(eventWarnings.length){journal.warnings=[...new Set([...(Array.isArray(journal.warnings)?journal.warnings:[]),...eventWarnings])];event.warnings=eventWarnings;}
    journalId=journal.id;event.accountingDocumentId=journalId;event.accountingJournalId=journalId;event.accountingErrors=journalErrors;
    rootUpdates["financial/costCenters/"+projectCode]=centerUpdates["costCenters/"+projectCode]||null;
    if(centerUpdates["costCenters/"+projectCode]===undefined)delete rootUpdates["financial/costCenters/"+projectCode];
