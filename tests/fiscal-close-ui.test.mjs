@@ -22,5 +22,5 @@ test("nothing in the app closes a year on its own", () => {
 test("the server refuses a closed year at every posting entry point", () => {
   assert.match(apiSource, /const assertYearOpen=async dateValue=>/);
   const guards = apiSource.match(/await assertYearOpen\(/g) || [];
-  assert.equal(guards.length, 5, "project events, invoices, cash, review approval and manual journals are all guarded");
+  assert.equal(guards.length, 6, "project events, invoices, cash, review approval, manual journals and credit notes are all guarded");
 });

@@ -2534,6 +2534,112 @@ export async function handleFinancialRequest(ctx){
   await adminPatch(updates);
   return {success:true,year:year,journalId:journalId,journalNumber:closing.number,netIncome:netIncome,revenueTotal:closing.revenueTotal,expenseTotal:closing.expenseTotal,lines:closingLines.length,retainedEarningsCode:retainedCode};
  }
+ if(action==="submitCreditNote"){
+  requireFinanceArea("invoices","add");
+  const now=Date.now();
+  const sourceId=id(body.sourceInvoiceId||"");
+  const source=await adminRead("documents/"+sourceId);
+  if(!source||source.type!=="invoice"||source.status!=="posted")throw new Error("اختر فاتورة مرحّلة لإنشاء إشعار دائن عليها.");
+  const invoiceType=source.invoiceType==="purchase"?"purchase":"sales";
+  const noteDate=date(body.date||source.date||"");
+  await assertYearOpen(noteDate);
+  const goodsReturned=body.goodsReturned===true;
+  const reason=txt(body.reason||"",160);
+  if(!reason)throw new Error("حدد سبب الإشعار الدائن.");
+  const sourceLines=Array.isArray(source.lines)?source.lines:[];
+  const sourceCogs=Array.isArray(source.cogsLines)?source.cogsLines:[];
+  const creditedBefore=source.creditedLines&&typeof source.creditedLines==="object"?source.creditedLines:{};
+  const sourceNet=Number(source.totals&&source.totals.net||0),sourceVat=Number(source.totals&&source.totals.vat||0);
+  const vatRate=sourceNet>0?sourceVat/sourceNet:Number(source.taxRate||0)/100;
+  const requested=Array.isArray(body.lines)?body.lines.slice(0,100):[];
+  if(!requested.length)throw new Error("أضف سطرًا واحدًا على الأقل للإشعار.");
+  const balances=(await adminRead("inventory/balances"))||{};
+  const movements=(await adminRead("inventory/movements"))||{};
+  const lines=[];let netTotal=0,vatTotal=0,costTotal=0,onHandValueTotal=0,consumedValueTotal=0;
+  for(let rowIndex=0;rowIndex<requested.length;rowIndex++){
+   const row=requested[rowIndex]||{};
+   const index=Number(row.lineIndex);
+   if(!Number.isInteger(index)||index<0||index>=sourceLines.length)throw new Error("سطر الفاتورة المحدد في الصف "+String(rowIndex+1)+" غير صحيح.");
+   const sourceLine=sourceLines[index],kind=sourceLine.kind==="stock"?"stock":"service";
+   const invoicedQty=num(sourceLine.quantity||0),qty=num(row.quantity||0),price=num(sourceLine.unitPrice||0);
+   const before=creditedBefore[String(index)]||{};
+   const creditedQty=num(before.quantity||0),creditedAmount=num(before.amount||0);
+   const hasAmount=row.amount!==undefined&&row.amount!==null&&String(row.amount).trim()!=="";
+   const lineAmount=hasAmount?num(row.amount):rnd(qty*price);
+   if(!(lineAmount>0))throw new Error("قيمة الصف "+String(rowIndex+1)+" يجب أن تكون أكبر من صفر.");
+   if(kind==="stock"){
+    if(goodsReturned&&!(qty>0))throw new Error("أدخل الكمية المرتجعة للصف "+String(rowIndex+1)+".");
+    if(qty>0&&qty>invoicedQty-creditedQty+0.0001)throw new Error("الكمية المرتجعة من الصف "+String(rowIndex+1)+" أكبر من الكمية المتبقية غير المرتجعة.");
+   }
+   const lineNet=rnd(invoicedQty*price);
+   if(lineAmount>lineNet-creditedAmount+0.01)throw new Error("قيمة الإشعار للصف "+String(rowIndex+1)+" أكبر من القيمة المتبقية غير المُدْخلة في إشعارات سابقة.");
+   let unitCost=0,warehouseCode="",itemCode="",onHandQty=0,consumedQty=0;
+   if(kind==="stock"&&goodsReturned){
+    if(invoiceType==="sales"){
+     const cogsRow=sourceCogs.find(item=>Number(item.invoiceLineIndex)===index)||null;
+     if(!source.cogsJournalId)throw new Error("الفاتورة المصدر بلا قيد تكلفة مبيعات؛ لا يمكن إرجاع البضاعة للمخزن بأمان.");
+     if(!cogsRow)throw new Error("لا يوجد سطر تكلفة مبيعات للصف "+String(rowIndex+1)+" في الفاتورة المصدر.");
+     unitCost=num(cogsRow.unitCost||0);
+     warehouseCode=id(cogsRow.warehouseCode||sourceLine.warehouseCode||"default");
+     itemCode=id(cogsRow.itemCode||sourceLine.itemCode||"");
+     if(!(unitCost>0))throw new Error("تكلفة الوحدة للصف "+String(rowIndex+1)+" غير معروفة؛ لا يمكن حساب قيمة الإرجاع.");
+    }else{
+     unitCost=price;
+     warehouseCode=id(sourceLine.warehouseCode||"default");
+     itemCode=id(sourceLine.itemCode||"");
+     if(!(unitCost>0))throw new Error("تكلفة الوحدة للصف "+String(rowIndex+1)+" غير معروفة؛ لا يمكن حساب قيمة الإرجاع.");
+     const stock=balances[warehouseCode]&&balances[warehouseCode][itemCode]||{quantity:0,value:0,averageCost:0};
+     onHandQty=Math.min(qty,Math.max(0,Number(stock.quantity||0)));
+     consumedQty=rnd(qty-onHandQty);
+     if(consumedQty>0.0001){
+      const attributed=Object.values(movements).filter(movement=>movement&&typeof movement==="object"&&String(movement.itemCode||"")===itemCode&&String(movement.warehouseCode||"default")===warehouseCode&&Number(movement.quantity||0)<0&&Array.isArray(movement.supplierAllocations)&&movement.supplierAllocations.some(allocation=>String(allocation&&allocation.sourcePurchaseInvoiceId||"")===String(source.id))).reduce((sum,movement)=>sum+Math.abs(Number(movement.quantity||0)),0);
+      if(attributed+0.0001<consumedQty)throw new Error("لا يمكن توزيع قيمة الإرجاع للصف "+String(rowIndex+1)+": الكمية المتبقية في المخزن "+String(onHandQty)+" والكمية الخارجة من هذه الفاتورة بدون ربط بمورد "+String(attributed)+". راجع حركات المخزون قبل الإشعار.");
+     }
+    }
+   }
+   const cost=rnd(qty*unitCost);
+   const onHandValue=rnd(qty>0?lineAmount*(onHandQty/qty):0);
+   const consumedValue=rnd(lineAmount-onHandValue);
+   lines.push({sourceLineIndex:index,sourceInvoiceId:String(source.id),kind:kind,itemCode:itemCode||String(sourceLine.itemCode||""),warehouseCode:warehouseCode||String(sourceLine.warehouseCode||""),quantity:qty,unitPrice:price,unitCost:unitCost,amount:lineAmount,cost:cost,goodsReturned:Boolean(goodsReturned&&kind==="stock"),onHandQuantity:onHandQty,consumedQuantity:consumedQty,onHandValue:onHandValue,consumedValue:consumedValue,sourceCogsJournalId:kind==="stock"?String(source.cogsJournalId||""):"",description:txt(sourceLine.description||"",250)});
+   netTotal=rnd(netTotal+lineAmount);
+   vatTotal=rnd(vatTotal+rnd(lineAmount*vatRate));
+   if(goodsReturned&&kind==="stock"){
+    if(invoiceType==="sales")costTotal=rnd(costTotal+cost);
+    else{onHandValueTotal=rnd(onHandValueTotal+onHandValue);consumedValueTotal=rnd(consumedValueTotal+consumedValue);}
+   }
+  }
+  const total=rnd(netTotal+vatTotal);
+  if(!(total>0))throw new Error("إجمالي الإشعار يجب أن يكون أكبر من صفر.");
+  const partyType=invoiceType==="sales"?"customer":"vendor",controlCode=invoiceType==="sales"?"1210":"281",vatCode=invoiceType==="sales"?"2110":"1410";
+  const postingLines=[];
+  if(invoiceType==="sales"){
+   postingLines.push({accountCode:"4100",debit:netTotal,credit:0,description:"إشعار دائن "+reason});
+   if(vatTotal>0)postingLines.push({accountCode:vatCode,debit:vatTotal,credit:0,description:"ضريبة قيمة مضافة — إشعار دائن",taxCode:"VAT-OUT-14",taxType:"vat_output"});
+   postingLines.push({accountCode:controlCode,debit:0,credit:total,description:"إشعار دائن "+reason,partyType:partyType,partyId:String(source.partyId||""),partyName:String(source.partyName||"")});
+   if(costTotal>0){
+    postingLines.push({accountCode:"1300",debit:costTotal,credit:0,description:"إرجاع مخزون — إشعار دائن"});
+    postingLines.push({accountCode:"5100",debit:0,credit:costTotal,description:"عكس تكلفة مبيعات — إشعار دائن"});
+   }
+  }else{
+   postingLines.push({accountCode:controlCode,debit:total,credit:0,description:"إشعار دائن مورد "+reason,partyType:partyType,partyId:String(source.partyId||""),partyName:String(source.partyName||"")});
+   if(vatTotal>0)postingLines.push({accountCode:vatCode,debit:0,credit:vatTotal,description:"ضريبة قيمة مضافة مدخلات — إشعار دائن",taxCode:"VAT-IN-14",taxType:"vat_input"});
+   if(onHandValueTotal>0)postingLines.push({accountCode:"1300",debit:0,credit:onHandValueTotal,description:"إرجاع مخزون لم يُستهلك — إشعار دائن"});
+   if(consumedValueTotal>0)postingLines.push({accountCode:"5100",debit:0,credit:consumedValueTotal,description:"إرجاع مخزون مستهلك — إشعار دائن"});
+  }
+  const check=balance(postingLines);
+  if(Math.abs(check.difference)>0.01)throw new Error("قيد الإشعار الدائن غير متوازن: "+check.difference);
+  const noteId=uid("CN"),yearToken=noteDate.slice(0,4),counterPath="counters/creditNoteNumber/"+invoiceType+"/"+yearToken;
+  const counter=await adminRead(counterPath),seq=Number(counter&&counter.last||0)+1;
+  const number="CN-"+yearToken+"-"+String(seq).padStart(4,"0");
+  const doc={id:noteId,type:"creditNote",number:number,date:noteDate,invoiceType:invoiceType,sourceInvoiceId:String(source.id),sourceInvoiceNumber:String(source.number||""),partyId:String(source.partyId||""),partyName:String(source.partyName||""),currency:"EGP",reason:reason,note:txt(body.note||"",500),goodsReturned:goodsReturned,lines:lines,postingLines:postingLines,totals:{net:netTotal,vat:vatTotal,total:total},status:"pending_review",createdAt:now,createdBy:claims.sub,createdByName:txt(profile.fullName||profile.username||profile.email,120),errors:[],warnings:[]};
+  const updates={};
+  updates["documents/"+noteId]=doc;
+  updates["reviewQueue/"+noteId]=reviewRecord(doc);
+  updates[counterPath]={last:seq,updatedAt:now,updatedBy:claims.sub};
+  updates["audit/"+uid("AUD")]={action:"submit_credit_note",documentId:noteId,number:number,sourceInvoiceId:String(source.id),uid:claims.sub,createdAt:now};
+  await adminPatch(updates);
+  return {success:true,id:noteId,number:number,status:"pending_review",totals:doc.totals};
+ }
  if(action==="submitJournal"){
    const journalId=id(body.id||uid("DOC"));let previous=null,postedRecord=null;
    if(body.id){
@@ -4204,6 +4310,61 @@ if(action==="submitStockIssue"){
   const now=Date.now();
   const docId=id(body.id),decision=txt(body.decision,20),doc=await adminRead("documents/"+docId);if(!doc)throw new Error("مستند المراجعة غير موجود");
   if(["approve","approveDuplicate"].includes(decision))await assertYearOpen(doc.date);
+  if(doc.type==="creditNote"){
+   const approved=decision==="approve"||decision==="approveDuplicate";
+   if(!approved){
+    const statusValue=decision==="reject"?"rejected":"needs_correction";
+    const u={};
+    u["documents/"+docId+"/status"]=statusValue;
+    u["documents/"+docId+"/reviewedAt"]=now;
+    u["documents/"+docId+"/reviewedBy"]=claims.sub;
+    u["documents/"+docId+"/reviewReason"]=txt(body.reason,1000);
+    u["reviewQueue/"+docId]=null;
+    u["audit/"+uid("AUD")]={action:"review_credit_note",documentId:docId,status:statusValue,uid:claims.sub,createdAt:now};
+    await adminPatch(u);
+    return {success:true,id:docId,status:statusValue};
+   }
+   const chart=(await adminRead("chartOfAccounts"))||{},centers=(await adminRead("costCenters"))||{};
+   const journalId=uid("JRN");
+   const journal={id:journalId,number:journalNumberFor(doc.date,journalId),type:"journal",date:doc.date,description:"إشعار دائن "+String(doc.number||"")+" — "+String(doc.partyName||""),reference:String(doc.number||""),sourceType:"creditNote",sourceId:docId,currency:"EGP",lines:(doc.postingLines||[]).map(line=>Object.assign({},line)),status:"posted",createdAt:doc.createdAt,createdBy:doc.createdBy,approvedAt:now,approvedBy:claims.sub,postedAt:now};
+   const validation=validateJournal(journal,chart,centers);
+   if(validation.errors.length)throw new Error(validation.errors.join("؛ "));
+   const updates=journalUpdates(journal);
+   const returnLines=(doc.lines||[]).filter(line=>line&&line.goodsReturned&&line.kind==="stock"&&Number(line.quantity||0)>0);
+   if(returnLines.length){
+    const balances=(await adminRead("inventory/balances"))||{};
+    const groups=new Map();
+    const purchaseReturn=doc.invoiceType==="purchase";
+    returnLines.forEach(line=>{const movedQty=purchaseReturn?-Number(line.onHandQuantity||0):Number(line.quantity||0);const movedValue=purchaseReturn?-Number(line.onHandValue||0):Number(line.cost||0);if(Math.abs(movedQty)<0.0001)return;const key=String(line.warehouseCode||"default")+"|"+String(line.itemCode||"");const group=groups.get(key)||{warehouseCode:String(line.warehouseCode||"default"),itemCode:String(line.itemCode||""),quantity:0,value:0};group.quantity=rnd(group.quantity+movedQty);group.value=rnd(group.value+movedValue);groups.set(key,group);});
+    for(const [key,group] of groups){
+     const stock=balances[group.warehouseCode]&&balances[group.warehouseCode][group.itemCode]||{quantity:0,value:0,averageCost:0};
+     const oldQty=Number(stock.quantity||0),oldValue=Number(stock.value||0),nextQty=rnd(oldQty+group.quantity),nextValue=rnd(oldValue+group.value);
+     if(nextQty<-0.005||nextValue<-0.01)throw new Error("الإشعار سيؤدي إلى رصيد مخزون سالب للصنف "+group.itemCode+" في المخزن "+group.warehouseCode+".");
+     const unitCost=group.quantity>0?rnd(group.value/group.quantity):0;
+     const movementId=uid("MOV");
+     updates["inventory/balances/"+group.warehouseCode+"/"+group.itemCode]={quantity:nextQty,value:nextValue,averageCost:nextQty>0.005?rnd(nextValue/nextQty):0,updatedAt:now};
+     updates["inventory/movements/"+movementId]={id:movementId,date:doc.date,kind:"saleReturn",quantity:group.quantity,value:group.value,unitCost:unitCost,itemCode:group.itemCode,warehouseCode:group.warehouseCode,journalId:journalId,creditNoteId:docId,creditNoteNumber:String(doc.number||""),sourceInvoiceId:String(doc.sourceInvoiceId||""),createdAt:now,createdBy:claims.sub};
+    }
+   }
+   const source=await adminRead("documents/"+id(doc.sourceInvoiceId));
+   if(!source||source.type!=="invoice"||source.status!=="posted")throw new Error("الفاتورة المصدر لم تعد مرحّلة؛ لا يمكن ترحيل الإشعار.");
+   const credited=Object.assign({},source.creditedLines&&typeof source.creditedLines==="object"?source.creditedLines:{});
+   (doc.lines||[]).forEach(line=>{const key=String(line.sourceLineIndex),current=credited[key]||{quantity:0,amount:0};credited[key]={quantity:rnd(Number(current.quantity||0)+Number(line.quantity||0)),amount:rnd(Number(current.amount||0)+Number(line.amount||0))};});
+   updates["documents/"+source.id+"/creditedLines"]=credited;
+   updates["documents/"+source.id+"/creditedTotal"]=rnd(Number(source.creditedTotal||0)+Number(doc.totals&&doc.totals.total||0));
+   updates["documents/"+source.id+"/creditNoteIds"]=[...new Set([...(Array.isArray(source.creditNoteIds)?source.creditNoteIds:[]),docId])];
+   updates["documents/"+docId+"/status"]="posted";
+   updates["documents/"+docId+"/journalId"]=journalId;
+   updates["documents/"+docId+"/journalNumber"]=journal.number;
+   updates["documents/"+docId+"/approvedAt"]=now;
+   updates["documents/"+docId+"/approvedBy"]=claims.sub;
+   updates["documents/"+docId+"/postedAt"]=now;
+   updates["reviewQueue/"+docId]=null;
+   updates["audit/"+uid("AUD")]={action:"approve_and_post_credit_note",documentId:docId,journalId:journalId,sourceInvoiceId:String(source.id),uid:claims.sub,createdAt:now};
+   await adminPatch(updates);
+   return {success:true,id:docId,status:"posted",journalId:journalId,journalNumber:journal.number};
+  }
+
   const lockType=doc.type==="invoice"?"invoice":doc.type==="cash"?"cash":doc.type==="bankLine"?"bankLine":"";
   if(lockType){
    const sourceLock=await adminRead("sourceLocks/"+lockType+"_"+docId);
