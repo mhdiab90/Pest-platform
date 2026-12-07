@@ -2612,9 +2612,13 @@ export async function handleFinancialRequest(ctx){
     const cost=rnd(qty*unitCost);stockMovementQuantity=qty;stockMovementValue=cost;costTotal=rnd(costTotal+cost);
    }else if(invoiceType==="purchase"&&kind==="stock"){
     const stock=balances[warehouseCode]&&balances[warehouseCode][itemCode]||{quantity:0,value:0,averageCost:0};
-    let attributedQty=0,attributedValue=0;
+    let attributedQty=0,attributedValue=0,previouslyReturnedQty=0;
     Object.values(movements).forEach(movement=>{
      if(!inventoryMovementIsActive(movement)||String(movement.itemCode||"")!==itemCode||String(movement.warehouseCode||"default")!==warehouseCode||Number(movement.quantity||0)>=0)return;
+     if(String(movement.kind||"")==="purchaseReturn"&&String(movement.sourceInvoiceId||"")===String(source.id)){
+      previouslyReturnedQty+=Math.abs(Number(movement.quantity||0));
+      return;
+     }
      const nestedAllocations=Array.isArray(movement.stockIssueLines)?movement.stockIssueLines.filter(row=>row&&String(row.itemCode||itemCode)===itemCode&&String(row.warehouseCode||warehouseCode)===warehouseCode).flatMap(row=>Array.isArray(row.supplierAllocations)?row.supplierAllocations:Array.isArray(row.stockLotAllocations)?row.stockLotAllocations:[]):[];
      const allocations=Array.isArray(movement.supplierAllocations)&&movement.supplierAllocations.length?movement.supplierAllocations:Array.isArray(movement.stockLotAllocations)&&movement.stockLotAllocations.length?movement.stockLotAllocations:nestedAllocations;
      if(!allocations.length)throw new Error("توجد حركة صرف للصنف "+itemCode+" دون توزيع كامل على فواتير الموردين؛ لا يمكن تحديد الكمية المتبقية من الفاتورة بأمان.");
@@ -2624,8 +2628,8 @@ export async function handleFinancialRequest(ctx){
      if(matchedQty<=0)return;
      attributedQty+=matchedQty;attributedValue+=Math.abs(Number(movement.value||0))*(matchedQty/allocatedQty);
     });
-    if(attributedQty>invoicedQty+0.005)throw new Error("الكمية المسجلة كمستهلكة من فاتورة المورد تتجاوز كمية الفاتورة للصنف "+itemCode+".");
-    const sourceOnHandQty=Math.max(0,rnd(invoicedQty-attributedQty));
+    if(attributedQty+previouslyReturnedQty>invoicedQty+0.005)throw new Error("الكمية المسجلة كمستهلكة أو مردودة من فاتورة المورد تتجاوز كمية الفاتورة للصنف "+itemCode+".");
+    const sourceOnHandQty=Math.max(0,rnd(invoicedQty-attributedQty-previouslyReturnedQty));
     if(sourceOnHandQty>Number(stock.quantity||0)+0.005)throw new Error("رصيد المخزون الحالي لا يكفي لإثبات الجزء المتبقي من فاتورة المورد للصنف "+itemCode+". راجع حركات المخزون ومصادر الصرف قبل الإشعار.");
     if(goodsReturned){
      if(!(qty>0))throw new Error("أدخل الكمية المرتجعة للصف "+String(rowIndex+1)+".");
