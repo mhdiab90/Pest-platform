@@ -48,7 +48,7 @@ jobs:
         with:
           node-version: "24"
       - name: Install JSX parser
-        run: npm install --no-save @babel/parser
+        run: npm install --no-save @babel/parser jsdom react react-dom
       - name: Validate Worker JavaScript syntax
         run: |
           node --input-type=module --check < cloudflare/worker.js

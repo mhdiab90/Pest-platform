@@ -259,3 +259,23 @@ test("internal stock issue on the COGS account debits 5100 and credits inventory
  assert.equal(movement.quantity,-3);
  assert.equal(movement.value,-300);
 });
+
+test("stock issue linked to a sales journal that already generated COGS is rejected",async()=>{
+ const h=harness();
+ h.write("journals/JRN-SALE-01",{id:"JRN-SALE-01",type:"journal",sourceType:"invoice",sourceId:"INV-SALE-01",status:"posted",lines:[{accountCode:"1210",partyType:"customer",partyId:"CUSTOMER-01",debit:1140},{accountCode:"4100",credit:1000},{accountCode:"2110",credit:140}],relatedCogsJournalId:"COGS-01"});
+ await assert.rejects(
+  ()=>h.invoke({action:"submitStockIssue",scope:"project",projectCode:"PRJ-01",sourceSalesJournalId:"JRN-SALE-01",date:"2026-12-06",lines:[{itemCode:"ITEM-01",warehouseCode:"MAIN",quantity:2,unitCost:100}]}),
+  /تكلفة بضاعة مباعة/
+ );
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-01").quantity,10);
+});
+
+test("legacy COGS link stored only on the invoice document also blocks a second cost entry",async()=>{
+ const h=harness();
+ h.write("documents/INV-SALE-02",{id:"INV-SALE-02",type:"invoice",invoiceType:"sales",status:"posted",cogsJournalId:"COGS-02"});
+ h.write("journals/JRN-SALE-02",{id:"JRN-SALE-02",type:"journal",sourceType:"invoice",sourceId:"INV-SALE-02",status:"posted",lines:[{accountCode:"1210",partyType:"customer",partyId:"CUSTOMER-01",debit:1140},{accountCode:"4100",credit:1000},{accountCode:"2110",credit:140}]});
+ await assert.rejects(
+  ()=>h.invoke({action:"submitStockIssue",scope:"project",projectCode:"PRJ-01",sourceSalesJournalId:"JRN-SALE-02",date:"2026-12-06",lines:[{itemCode:"ITEM-01",warehouseCode:"MAIN",quantity:2,unitCost:100}]}),
+  /تكلفة بضاعة مباعة/
+ );
+});

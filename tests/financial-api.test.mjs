@@ -273,9 +273,9 @@ test("financial workflow: bootstrap, double-entry review, invoice stock costing 
   assert.equal(read("documents/"+purchase.id).taxCode,"VAT-IN-14","input VAT code is retained on the purchase invoice");
   const earlySpecialRate=await invoke("POST","",{action:"submitInvoice",type:"purchase",date:"2026-07-01",number:"PUR-5-EARLY",partyId:"VENDOR-001",partyName:"Supplier Test",currency:"EGP",taxCode:"VAT-IN-05",lines:[{description:"Production machine",kind:"stock",itemCode:"ITEM-001",quantity:1,unitPrice:100}]});
   assert.equal(earlySpecialRate.status,"pending_review");
-  assert.equal(read("documents/"+earlySpecialRate.id).taxCode,"VAT-IN-14","purchase invoices always use the fixed standard input VAT code");
-  assert.equal(read("documents/"+earlySpecialRate.id).taxRate,14,"the primary VAT rate is fixed at 14%, even when OCR suggests another rate");
-  assert.ok(!earlySpecialRate.errors.some(x=>x.includes("غير سارٍ بتاريخ الفاتورة")));
+  assert.equal(read("documents/"+earlySpecialRate.id).taxCode,"VAT-IN-05","the selected VAT code is kept on the invoice");
+  assert.equal(read("documents/"+earlySpecialRate.id).taxRate,5,"the rate follows the selected code");
+  assert.ok(earlySpecialRate.errors.some(x=>x.includes("غير سارٍ بتاريخ الفاتورة")),"a code that is not effective on the invoice date is rejected");
   assert.ok(read("reviewQueue/"+earlySpecialRate.id));
   const unclassifiedVat=await invoke("POST","",{action:"submitInvoice",type:"purchase",date:"2026-11-18",number:"PUR-VAT-NO-CODE",partyId:"VENDOR-001",partyName:"Supplier Test",currency:"EGP",taxRate:5,lines:[{description:"Equipment",kind:"stock",itemCode:"ITEM-001",quantity:1,unitPrice:100}]});
   assert.equal(unclassifiedVat.status,"pending_review","a missing or nonstandard VAT choice is normalized to the fixed 14% code");

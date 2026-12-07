@@ -1779,3 +1779,24 @@ test("current warehouse balances create an editable COGS stock issue journal",()
   assert.match(source,/if\(!form\.balanceAction\)\{setStockIssueBasket\(null\);setStockIssueFiles\(\[\]\);\}/);
   assert.match(source,/const clearInventoryBalance=async\(itemCode,warehouseCode\)=>\{[\s\S]*?mode:"setBalance"[,\s\S]*?quantity:"0",value:"0"/);
 });
+
+test("balance sheet liability and equity subtotals use the credit side", () => {
+  assert.match(source, /const totalRow=\(label,net,emphasis,side\)=>\{/);
+  assert.match(source, /totalRow\('إجمالي الالتزامات',liabilities,true,'credit'\)/);
+  assert.match(source, /totalRow\('إجمالي حقوق الملكية',equity,true,'credit'\)/);
+  assert.match(source, /totalRow\('إجمالي الالتزامات وحقوق الملكية',liabilities\+equity,true,'credit'\)/);
+  assert.match(source, /totalRow\('إجمالي الأصول',assets,true\)/);
+});
+
+test("the CRM customer carries a finance client code without writing to the finance master", () => {
+  assert.match(crmSource, /financeClientCode/);
+  assert.match(crmSource, /db\.ref\('clients'\)\.once\('value'\)/);
+  assert.ok(!/db\.ref\('clients'\)\.(set|update|push|remove)\(/.test(crmSource), "the CRM never writes finance clients");
+  assert.ok(!/db\.ref\('parties'\)\.(set|update|push|remove)\(/.test(crmSource), "the CRM never writes finance parties");
+});
+
+test("the company tax registration number comes from company settings, not a fixed literal", () => {
+  assert.match(source, /window\.PEST_COMPANY_TAX_REGISTRATION_NUMBER/);
+  assert.match(source, /DEFAULT_COMPANY_TAX_REGISTRATION_NUMBER='589845268'/);
+  assert.match(indexHtml, /window\.PEST_COMPANY_TAX_REGISTRATION_NUMBER=String\(value\.taxNumber/);
+});
