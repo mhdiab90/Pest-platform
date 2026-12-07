@@ -25,7 +25,7 @@ test("returned stock is labelled in the inventory movement log", () => {
 });
 
 test("the reports tab loads documents for the credit-note, register and aging reports", () => {
-  assert.match(source, /if\(tab!=='reports'\)return;/, "the reports tab fetches the documents it needs");
+  assert.match(source, /if\(tab!=='reports'&&tab!=='invoices'\)return;/, "the reports and invoices tabs fetch the documents they need");
   assert.match(source, /\['aging','salesRegister','creditNotes'\]\.includes\(report\)/);
   assert.match(source, /api\(.\?resource=documents.\)/, "documents are fetched for these reports");
 });
