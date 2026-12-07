@@ -6,9 +6,10 @@ const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const mod = fs.readFileSync(new URL('../financial-module.js', import.meta.url), 'utf8');
 
 test('top navigation is the default shape for users without a saved preference', () => {
-  assert.ok(html.includes("if(!localStorage.getItem('pestNavigation:'+uid))setNavPreferences(old=>({...old,uid,mode:'top'}))"), 'top-mode default missing');
+  assert.ok(html.includes("return {uid,mode:'top',recent:"), 'top mode is not forced for every user');
+  assert.ok(html.includes("localStorage.setItem('pestNavigation:'+uid,JSON.stringify({mode:'top'"), 'stale sidebar preference not overwritten');
   assert.ok(html.includes("document.body.dataset.pestNavMode=navMode"), 'nav mode body flag missing');
-  assert.ok(html.includes('body[data-pest-nav-mode="top"] .pest-fin-tabs{display:none!important}'), 'finance strip not retired in top mode');
+  assert.ok(html.includes('.pest-fin-tabs{display:none!important}'), 'finance strip can still draw');
   assert.ok(html.includes('.app-nav-icon-rail.is-horizontal{display:none!important}'), 'duplicate icon rail not hidden');
 });
 

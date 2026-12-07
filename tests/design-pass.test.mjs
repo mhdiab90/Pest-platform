@@ -7,10 +7,11 @@ const mod = fs.readFileSync(new URL('../financial-module.js', import.meta.url), 
 
 test('design pass defines a readable type scale for the workspace', () => {
   assert.ok(html.includes('Design pass: readable type scale'), 'design pass block missing');
-  assert.ok(html.includes('.app-workspace .text-xs{font-size:.86rem!important'), 'text-xs scale missing');
-  assert.ok(html.includes('.app-workspace table{font-size:.93rem!important'), 'table type scale missing');
-  assert.ok(html.includes('.app-workspace th,.app-workspace td{padding:7px 9px!important}'), 'row padding missing');
+  assert.ok(html.includes('.app-workspace .text-xs{font-size:.8rem!important'), 'text-xs scale missing');
+  assert.ok(html.includes('.app-workspace table{font-size:.893rem!important'), 'table type scale missing');
+  assert.ok(html.includes('.app-workspace th,.app-workspace td{padding:10px 9px!important}'), 'row padding missing');
   assert.ok(html.includes('font-variant-numeric:tabular-nums!important'), 'tabular figures missing');
+  assert.ok(html.includes('--zebra-row:color-mix(in srgb,var(--brand) 7%,#fff)'), 'themed zebra rows missing');
 });
 
 test('design pass lifts the low-contrast tokens', () => {

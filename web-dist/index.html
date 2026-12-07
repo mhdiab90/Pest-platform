@@ -470,16 +470,17 @@
       --ink-faint:#5b6b7f;
       --data-line:color-mix(in srgb,var(--brand) 32%,#9fb0c4);
     }
-    .app-workspace{font-size:.95rem;line-height:1.5}
-    .app-workspace .text-xs{font-size:.86rem!important;line-height:1.45}
-    .app-workspace .text-sm{font-size:.93rem!important;line-height:1.45}
+    .app-workspace{font-size:.93rem;line-height:1.45}
+    .app-workspace .text-xs{font-size:.8rem!important;line-height:1.4}
+    .app-workspace .text-sm{font-size:.89rem!important;line-height:1.4}
     .app-workspace .text-base{font-size:1rem!important}
     .app-workspace .text-lg{font-size:1.07rem!important}
     .app-workspace .text-xl{font-size:1.14rem!important}
     .app-workspace .text-2xl{font-size:1.29rem!important}
     .app-workspace .text-3xl{font-size:1.43rem!important}
-    .app-workspace table{font-size:.93rem!important;line-height:1.4}
-    .app-workspace th,.app-workspace td{padding:7px 9px!important}
+    .app-workspace table{font-size:.893rem!important;line-height:1.45}
+    .app-workspace th{font-size:.857rem!important}
+    .app-workspace th,.app-workspace td{padding:10px 9px!important}
     .app-workspace table td,.app-workspace table th,.app-workspace .tabular-nums{font-variant-numeric:tabular-nums!important}
     .app-workspace .text-slate-400,.pest-finance-workspace .text-slate-400{color:var(--ink-faint)!important}
     .app-workspace .text-slate-500,.pest-finance-workspace .text-slate-500{color:var(--ink-muted)!important}
@@ -502,7 +503,11 @@
     .app-recent-item.active{border-color:color-mix(in srgb,var(--brand) 45%,#d7e0ea);background:var(--brand-soft);color:var(--brand)}
     .app-recent-remove{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;font-size:.72rem;line-height:1;color:#94a3b8}
     .app-recent-remove:hover{background:#e2e8f0;color:#334155}
-    body[data-pest-nav-mode="top"] .pest-fin-tabs{display:none!important}
+    .pest-fin-tabs{display:none!important}
+    /* Zebra rows tinted from the chosen theme colour */
+    :root{--zebra-row:color-mix(in srgb,var(--brand) 7%,#fff)}
+    .app-workspace table tbody tr:nth-child(even):not([class*="total"]):not([class*="subtotal"]){background:var(--zebra-row)!important}
+    .app-workspace table tbody tr:nth-child(even):not([class*="total"]):not([class*="subtotal"])>td{background:var(--zebra-row)!important}
     /* RTL numbers: keep the minus sign on the left of the figure and stop digits reordering */
     .app-workspace .tabular-nums,
     .pest-finance-workspace .tabular-nums{direction:ltr;unicode-bidi:isolate;text-align:inherit}
@@ -1079,7 +1084,7 @@
 <script src="./capacitor-bridge.js" defer></script>
 <script>
 (() => {
-  const bundleUrl = "./app.8755309c504564fd.js";
+  const bundleUrl = "./app.56996206a9a21c4f.js";
   const root = () => document.getElementById("root");
   let lastStartupError = "";
   let finished = false;
