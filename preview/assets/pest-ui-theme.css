@@ -1,0 +1,172 @@
+/* Pest Platform — high-contrast section system for screen contents only.
+   Navigation bars continue to use the user's existing color picker.
+   The navy tone from the earlier concept is retained as the first section color. */
+:root{
+  --pest-ink:#172b43;
+  --pest-navy-bg:#e3eaf3;--pest-navy-line:#23476d;--pest-navy-ink:#102a46;--pest-navy-body:#f0f4f9;
+  --pest-blue-bg:#e3efff;--pest-blue-line:#3978c9;--pest-blue-ink:#174578;--pest-blue-body:#f0f6ff;
+  --pest-teal-bg:#dff4f1;--pest-teal-line:#168d89;--pest-teal-ink:#075d5b;--pest-teal-body:#effaf8;
+  --pest-purple-bg:#eee7ff;--pest-purple-line:#8056c7;--pest-purple-ink:#512a91;--pest-purple-body:#f7f3ff;
+  --pest-amber-bg:#fff0d2;--pest-amber-line:#c88a20;--pest-amber-ink:#79500c;--pest-amber-body:#fff9ed;
+  --pest-green-bg:#e3f3e6;--pest-green-line:#39915a;--pest-green-ink:#175a31;--pest-green-body:#f2faf3;
+  --pest-orange-bg:#ffeadf;--pest-orange-line:#c56a39;--pest-orange-ink:#853e1d;--pest-orange-body:#fff6f0;
+}
+
+/* Screen canvas only: no selector below targets header or navigation. */
+.app-workspace{
+  color:var(--pest-ink);
+  background:linear-gradient(145deg,#f6f8fb 0%,#edf2f7 100%)!important;
+}
+.app-workspace .app-workspace-title{color:#183957}
+.app-workspace .app-screen-navigation,
+.app-workspace .app-report-toolbar{
+  background:#fff;border-color:#cbd8e6;
+  box-shadow:0 4px 13px rgba(26,53,82,.075);
+}
+
+/* Every collapsible section gets a strong title band, colored frame and softly
+   tinted body. nth-of-type cycles separately inside each screen panel. */
+.app-workspace details.app-collapsible{
+  --section-bg:var(--pest-navy-bg);
+  --section-line:var(--pest-navy-line);
+  --section-ink:var(--pest-navy-ink);
+  --section-body:var(--pest-navy-body);
+  background:var(--section-body)!important;
+  border:2px solid var(--section-line)!important;
+  border-inline-start-width:7px!important;
+  border-radius:12px!important;
+  overflow:hidden;
+  box-shadow:0 4px 13px rgba(22,48,76,.085)!important;
+  margin:0 0 12px!important;
+}
+.app-workspace details.app-collapsible:nth-of-type(7n + 1){
+  --section-bg:var(--pest-navy-bg);--section-line:var(--pest-navy-line);--section-ink:var(--pest-navy-ink);--section-body:var(--pest-navy-body);
+}
+.app-workspace details.app-collapsible:nth-of-type(7n + 2){
+  --section-bg:var(--pest-blue-bg);--section-line:var(--pest-blue-line);--section-ink:var(--pest-blue-ink);--section-body:var(--pest-blue-body);
+}
+.app-workspace details.app-collapsible:nth-of-type(7n + 3){
+  --section-bg:var(--pest-teal-bg);--section-line:var(--pest-teal-line);--section-ink:var(--pest-teal-ink);--section-body:var(--pest-teal-body);
+}
+.app-workspace details.app-collapsible:nth-of-type(7n + 4){
+  --section-bg:var(--pest-purple-bg);--section-line:var(--pest-purple-line);--section-ink:var(--pest-purple-ink);--section-body:var(--pest-purple-body);
+}
+.app-workspace details.app-collapsible:nth-of-type(7n + 5){
+  --section-bg:var(--pest-amber-bg);--section-line:var(--pest-amber-line);--section-ink:var(--pest-amber-ink);--section-body:var(--pest-amber-body);
+}
+.app-workspace details.app-collapsible:nth-of-type(7n + 6){
+  --section-bg:var(--pest-green-bg);--section-line:var(--pest-green-line);--section-ink:var(--pest-green-ink);--section-body:var(--pest-green-body);
+}
+.app-workspace details.app-collapsible:nth-of-type(7n){
+  --section-bg:var(--pest-orange-bg);--section-line:var(--pest-orange-line);--section-ink:var(--pest-orange-ink);--section-body:var(--pest-orange-body);
+}
+.app-workspace details.app-collapsible>summary{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  min-height:46px;padding:11px 15px!important;
+  color:var(--section-ink)!important;
+  background:linear-gradient(105deg,var(--section-bg) 0%,color-mix(in srgb,var(--section-bg) 84%,white) 100%)!important;
+  border:0!important;
+  border-bottom:2px solid color-mix(in srgb,var(--section-line) 45%,white)!important;
+  font-size:13px!important;font-weight:900!important;
+  box-shadow:inset 0 -1px rgba(255,255,255,.65);
+}
+.app-workspace details.app-collapsible>summary:after{
+  color:var(--section-ink)!important;font-size:16px!important;font-weight:900;
+}
+.app-workspace details.app-collapsible>summary:hover{filter:saturate(1.13) brightness(.985)}
+.app-workspace details.app-collapsible>.app-collapsible-body{
+  display:block;
+  background:linear-gradient(180deg,var(--section-body) 0%,#fff 100px)!important;
+  padding:13px 15px 15px!important;
+}
+
+/* Separate the cards inside an open section from the tinted section body. */
+.app-workspace details.app-collapsible>.app-collapsible-body>section.bg-white,
+.app-workspace details.app-collapsible>.app-collapsible-body>article.bg-white,
+.app-workspace details.app-collapsible>.app-collapsible-body>form{
+  background:#fff!important;
+  border:1px solid color-mix(in srgb,var(--section-line) 40%,#e1e8f0)!important;
+  border-inline-start:4px solid color-mix(in srgb,var(--section-line) 78%,white)!important;
+  border-radius:10px!important;
+  box-shadow:0 2px 8px rgba(24,48,76,.055)!important;
+}
+
+/* Standalone content cards also receive a restrained alternating identity,
+   so screens that do not use collapsible sections remain clearly organized. */
+.app-workspace section.bg-white:nth-of-type(7n + 1),
+.app-workspace article.bg-white:nth-of-type(7n + 1){
+  background:#f0f4f9!important;border-color:#b8c7d8!important;border-inline-start:4px solid #23476d!important;
+}
+.app-workspace section.bg-white:nth-of-type(7n + 2),
+.app-workspace article.bg-white:nth-of-type(7n + 2){
+  background:#f0f6ff!important;border-color:#b4cbed!important;border-inline-start:4px solid #3978c9!important;
+}
+.app-workspace section.bg-white:nth-of-type(7n + 3),
+.app-workspace article.bg-white:nth-of-type(7n + 3){
+  background:#effaf8!important;border-color:#a9d9d3!important;border-inline-start:4px solid #168d89!important;
+}
+.app-workspace section.bg-white:nth-of-type(7n + 4),
+.app-workspace article.bg-white:nth-of-type(7n + 4){
+  background:#f7f3ff!important;border-color:#cdbdec!important;border-inline-start:4px solid #8056c7!important;
+}
+.app-workspace section.bg-white:nth-of-type(7n + 5),
+.app-workspace article.bg-white:nth-of-type(7n + 5){
+  background:#fff9ed!important;border-color:#efd39d!important;border-inline-start:4px solid #c88a20!important;
+}
+.app-workspace section.bg-white:nth-of-type(7n + 6),
+.app-workspace article.bg-white:nth-of-type(7n + 6){
+  background:#f2faf3!important;border-color:#b5d9bc!important;border-inline-start:4px solid #39915a!important;
+}
+.app-workspace section.bg-white:nth-of-type(7n),
+.app-workspace article.bg-white:nth-of-type(7n){
+  background:#fff6f0!important;border-color:#efc3aa!important;border-inline-start:4px solid #c56a39!important;
+}
+
+/* Input controls retain the currently selected accent color, not a forced theme. */
+.app-workspace input:not([type="checkbox"]):not([type="radio"]),
+.app-workspace select,.app-workspace textarea{
+  border:1px solid #b9c9da!important;border-radius:7px!important;
+  background:#fff!important;color:#172b43!important;
+}
+.app-workspace input:focus,.app-workspace select:focus,.app-workspace textarea:focus{
+  outline:2px solid color-mix(in srgb,var(--brand) 24%,transparent)!important;
+  outline-offset:1px;border-color:var(--brand)!important;
+  box-shadow:0 0 0 1px color-mix(in srgb,var(--brand) 15%,transparent)!important;
+}
+.app-workspace button:focus-visible{outline:2px solid var(--brand)!important;outline-offset:2px}
+
+/* Distinct table header and readable row boundaries inside every section. */
+.app-workspace .app-table-scroll{
+  border:1px solid #b9cbdc!important;border-radius:10px!important;
+  box-shadow:0 2px 8px rgba(30,57,84,.045);
+}
+.app-workspace table thead th{
+  background:#e4edf6!important;color:#1d3b59!important;
+  border-bottom:2px solid #bdcddd!important;font-weight:900!important;
+}
+.app-workspace table tbody tr:nth-child(even){background:#edf3f8!important}
+.app-workspace table tbody tr:nth-child(odd){background:#fff!important}
+.app-workspace table tbody tr:hover{background:#dcebf5!important}
+.app-workspace table td,.app-workspace table th{border-color:#d4e0ea!important}
+
+/* Financial module shares the stronger section hierarchy. */
+.app-workspace .pest-finance-workspace{color:var(--pest-ink)}
+.app-workspace .pest-finance-workspace .app-collapsible{margin-bottom:12px!important}
+.app-workspace .pest-finance-workspace .app-collapsible>summary{font-size:13px!important}
+.app-workspace .pest-finance-workspace .pest-finance-table thead th{
+  background:#e4edf6!important;color:#1d3b59!important;
+}
+.app-workspace .pest-finance-workspace .pest-finance-table tfoot td,
+.app-workspace .pest-finance-workspace .pest-finance-table tr:has(td[colspan]){
+  background:#e1f1ee!important;font-weight:900;
+}
+.app-workspace .pest-finance-workspace :is(.rounded-xl,.rounded-2xl)[class*="border"]{border-color:#c7d7e6}
+@media(max-width:767px){
+  .app-workspace details.app-collapsible{border-radius:10px!important;margin-bottom:9px!important}
+  .app-workspace details.app-collapsible>summary{min-height:42px;padding:9px 11px!important;font-size:12px!important}
+  .app-workspace details.app-collapsible>.app-collapsible-body{padding:10px!important}
+  .app-workspace .app-table-scroll thead th{font-size:11px}
+}
+@media(prefers-reduced-motion:reduce){
+  .app-workspace details.app-collapsible>summary{transition:none!important}
+}
