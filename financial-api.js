@@ -2536,114 +2536,136 @@ export async function handleFinancialRequest(ctx){
  }
  if(action==="submitCreditNote"){
   requireFinanceArea("invoices","add");
-  const now=Date.now();
-  const sourceId=id(body.sourceInvoiceId||"");
+  const now=Date.now(),sourceId=id(body.sourceInvoiceId||"");
   const source=await adminRead("documents/"+sourceId);
   if(!source||source.type!=="invoice"||source.status!=="posted")throw new Error("اختر فاتورة مرحّلة لإنشاء إشعار دائن عليها.");
   const invoiceType=source.invoiceType==="purchase"?"purchase":"sales";
-  const noteDate=date(body.date||source.date||"");
-  await assertYearOpen(noteDate);
-  const goodsReturned=body.goodsReturned===true;
-  const reason=txt(body.reason||"",160);
+  const noteDate=date(body.date||source.date||"");await assertYearOpen(noteDate);
+  const goodsReturned=body.goodsReturned===true,reason=txt(body.reason||"",160);
   if(!reason)throw new Error("حدد سبب الإشعار الدائن.");
-  const sourceLines=Array.isArray(source.lines)?source.lines:[];
+  const sourceLines=Array.isArray(source.lines)?source.lines:[],sourceAmounts=invoiceLineAmounts(source);
   const sourceCogs=Array.isArray(source.cogsLines)?source.cogsLines:[];
   const creditedBefore=source.creditedLines&&typeof source.creditedLines==="object"?source.creditedLines:{};
   const sourceNet=Number(source.totals&&source.totals.net||0),sourceVat=Number(source.totals&&source.totals.vat||0);
+  const sourceOtherTax=Number(source.totals&&source.totals.otherTax||0);
+  if(sourceOtherTax>0.01)throw new Error("الفاتورة المصدر تحتوي على ضرائب أو رسوم إضافية غير مهيأة للإشعارات الدائنة التلقائية. أنشئ قيد تسوية يدويًا بعد مراجعة الضريبة الإضافية.");
+  const sourceJournalId=String(source.journalId||"").trim();
+  const sourceJournal=sourceJournalId?(await adminRead("journals/"+id(sourceJournalId))||await adminRead("documents/"+id(sourceJournalId))):null;
+  const vatType=invoiceType==="purchase"?"vat_input":"vat_output";
+  const sourceVatLine=(sourceJournal&&Array.isArray(sourceJournal.lines)?sourceJournal.lines:[]).find(line=>String(line&&line.taxType||"")===vatType)||null;
+  const defaultVatCode=invoiceType==="purchase"?"VAT-IN-14":"VAT-OUT-14";
+  const vatTaxCode=String(sourceVatLine&&sourceVatLine.taxCode||source.taxCode||defaultVatCode);
+  const vatAccountCode=String(sourceVatLine&&sourceVatLine.accountCode||source.vatAccountCode||(invoiceType==="purchase"?"1410":"2110"));
   const vatRate=sourceNet>0?sourceVat/sourceNet:Number(source.taxRate||0)/100;
   const requested=Array.isArray(body.lines)?body.lines.slice(0,100):[];
   if(!requested.length)throw new Error("أضف سطرًا واحدًا على الأقل للإشعار.");
-  const balances=(await adminRead("inventory/balances"))||{};
-  const movements=(await adminRead("inventory/movements"))||{};
-  const lines=[];let netTotal=0,vatTotal=0,costTotal=0,onHandValueTotal=0,consumedValueTotal=0;
+  const balances=(await adminRead("inventory/balances"))||{},movements=(await adminRead("inventory/movements"))||{},chart=(await adminRead("chartOfAccounts"))||{};
+  if(sourceVat>0.01){
+   const vatAccount=chart[vatAccountCode];
+   if(!vatAccount||vatAccount.isGroup||vatAccount.active===false)throw new Error("حساب ضريبة القيمة المضافة الأصلي "+vatAccountCode+" غير موجود أو غير نشط؛ لا يمكن ترحيل الإشعار بأمان.");
+  }
+  const lines=[];let netTotal=0,vatTotal=0,costTotal=0;
   for(let rowIndex=0;rowIndex<requested.length;rowIndex++){
-   const row=requested[rowIndex]||{};
-   const index=Number(row.lineIndex);
+   const row=requested[rowIndex]||{},index=Number(row.lineIndex);
    if(!Number.isInteger(index)||index<0||index>=sourceLines.length)throw new Error("سطر الفاتورة المحدد في الصف "+String(rowIndex+1)+" غير صحيح.");
    const sourceLine=sourceLines[index],kind=sourceLine.kind==="stock"?"stock":"service";
    const invoicedQty=num(sourceLine.quantity||0),qty=num(row.quantity||0),price=num(sourceLine.unitPrice||0);
-   const before=creditedBefore[String(index)]||{};
-   const creditedQty=num(before.quantity||0),creditedAmount=num(before.amount||0);
+   const prior=creditedBefore[String(index)]||{},creditedQty=num(prior.quantity||0),creditedAmount=num(prior.amount||0);
+   const lineNet=rnd(sourceAmounts[index]&&sourceAmounts[index].amount||0);
    const hasAmount=row.amount!==undefined&&row.amount!==null&&String(row.amount).trim()!=="";
-   const lineAmount=hasAmount?num(row.amount):rnd(qty*price);
+   const defaultAmount=qty>0&&invoicedQty>0?rnd(lineNet*qty/invoicedQty):0;
+   const lineAmount=hasAmount?num(row.amount):defaultAmount;
    if(!(lineAmount>0))throw new Error("قيمة الصف "+String(rowIndex+1)+" يجب أن تكون أكبر من صفر.");
-   if(kind==="stock"){
-    if(goodsReturned&&!(qty>0))throw new Error("أدخل الكمية المرتجعة للصف "+String(rowIndex+1)+".");
-    if(qty>0&&qty>invoicedQty-creditedQty+0.0001)throw new Error("الكمية المرتجعة من الصف "+String(rowIndex+1)+" أكبر من الكمية المتبقية غير المرتجعة.");
-   }
-   const lineNet=rnd(invoicedQty*price);
-   if(lineAmount>lineNet-creditedAmount+0.01)throw new Error("قيمة الإشعار للصف "+String(rowIndex+1)+" أكبر من القيمة المتبقية غير المُدْخلة في إشعارات سابقة.");
-   let unitCost=0,warehouseCode="",itemCode="",onHandQty=0,consumedQty=0;
-   if(kind==="stock"&&goodsReturned){
-    if(invoiceType==="sales"){
-     let cogsRow=sourceCogs.find(item=>Number(item.invoiceLineIndex)===index)||null;
-     if(!cogsRow&&source.cogsJournalId){
-      const cogsJournal=await adminRead("documents/"+id(source.cogsJournalId))||await adminRead("journals/"+id(source.cogsJournalId));
-      const cogsLine=((cogsJournal&&cogsJournal.lines)||[]).find(line=>String(line.accountCode||"")==="5100"&&String(line.itemCode||"")===String(sourceLine.itemCode||""));
-      if(cogsLine)cogsRow={invoiceLineIndex:index,itemCode:cogsLine.itemCode,warehouseCode:cogsLine.warehouseCode||sourceLine.warehouseCode,unitCost:Number(cogsLine.unitCost||0)||(Number(cogsLine.quantity||0)>0?Number(cogsLine.debit||0)/Number(cogsLine.quantity):0)};
-     }
-     if(!source.cogsJournalId)throw new Error("الفاتورة المصدر بلا قيد تكلفة مبيعات؛ لا يمكن إرجاع البضاعة للمخزن بأمان.");
-     if(!cogsRow)throw new Error("لا يوجد سطر تكلفة مبيعات للصف "+String(rowIndex+1)+" في الفاتورة المصدر.");
-     unitCost=num(cogsRow.unitCost||0);
-     warehouseCode=id(cogsRow.warehouseCode||sourceLine.warehouseCode||"default");
-     itemCode=id(cogsRow.itemCode||sourceLine.itemCode||"");
-     if(!(unitCost>0))throw new Error("تكلفة الوحدة للصف "+String(rowIndex+1)+" غير معروفة؛ لا يمكن حساب قيمة الإرجاع.");
-    }else{
-     unitCost=price;
-     warehouseCode=id(sourceLine.warehouseCode||"default");
-     itemCode=id(sourceLine.itemCode||"");
-     if(!(unitCost>0))throw new Error("تكلفة الوحدة للصف "+String(rowIndex+1)+" غير معروفة؛ لا يمكن حساب قيمة الإرجاع.");
-     const stock=balances[warehouseCode]&&balances[warehouseCode][itemCode]||{quantity:0,value:0,averageCost:0};
-     onHandQty=Math.min(qty,Math.max(0,Number(stock.quantity||0)));
-     consumedQty=rnd(qty-onHandQty);
-     if(consumedQty>0.0001){
-      const attributed=Object.values(movements).filter(movement=>movement&&typeof movement==="object"&&String(movement.itemCode||"")===itemCode&&String(movement.warehouseCode||"default")===warehouseCode&&Number(movement.quantity||0)<0&&Array.isArray(movement.supplierAllocations)&&movement.supplierAllocations.some(allocation=>String(allocation&&allocation.sourcePurchaseInvoiceId||"")===String(source.id))).reduce((sum,movement)=>sum+Math.abs(Number(movement.quantity||0)),0);
-      if(attributed+0.0001<consumedQty)throw new Error("لا يمكن توزيع قيمة الإرجاع للصف "+String(rowIndex+1)+": الكمية المتبقية في المخزن "+String(onHandQty)+" والكمية الخارجة من هذه الفاتورة بدون ربط بمورد "+String(attributed)+". راجع حركات المخزون قبل الإشعار.");
-     }
+   if(qty>0&&qty>invoicedQty-creditedQty+0.0001)throw new Error("الكمية المرتجعة من الصف "+String(rowIndex+1)+" أكبر من الكمية المتبقية غير المرتجعة.");
+   if(lineAmount>lineNet-creditedAmount+0.01)throw new Error("قيمة الإشعار للصف "+String(rowIndex+1)+" أكبر من صافي قيمة البند بعد الخصومات أو من القيمة المتبقية غير المُدْخلة في إشعارات سابقة.");
+   let itemCode="",warehouseCode="",unitCost=0,onHandQty=0,consumedQty=0,onHandValue=0,consumedValue=0,costVariance=0;
+   let stockMovementQuantity=0,stockMovementValue=0,purchaseExpenseAccountCode="";
+   if(kind==="stock"){itemCode=id(sourceLine.itemCode||"");warehouseCode=id(sourceLine.warehouseCode||"default");}
+   if(invoiceType==="sales"&&kind==="stock"&&goodsReturned){
+    let cogsRow=sourceCogs.find(item=>Number(item.invoiceLineIndex)===index)||null;
+    if(!cogsRow&&source.cogsJournalId){
+     const cogsJournal=await adminRead("documents/"+id(source.cogsJournalId))||await adminRead("journals/"+id(source.cogsJournalId));
+     const cogsLine=((cogsJournal&&cogsJournal.lines)||[]).find(line=>String(line.accountCode||"")==="5100"&&String(line.itemCode||"")===String(sourceLine.itemCode||""));
+     if(cogsLine)cogsRow={invoiceLineIndex:index,itemCode:cogsLine.itemCode,warehouseCode:cogsLine.warehouseCode||sourceLine.warehouseCode,unitCost:Number(cogsLine.unitCost||0)||(Number(cogsLine.quantity||0)>0?Number(cogsLine.debit||0)/Number(cogsLine.quantity):0)};
     }
+    if(!source.cogsJournalId)throw new Error("الفاتورة المصدر بلا قيد تكلفة مبيعات؛ لا يمكن إرجاع البضاعة للمخزن بأمان.");
+    if(!cogsRow)throw new Error("لا يوجد سطر تكلفة مبيعات للصف "+String(rowIndex+1)+" في الفاتورة المصدر.");
+    unitCost=num(cogsRow.unitCost||0);warehouseCode=id(cogsRow.warehouseCode||sourceLine.warehouseCode||"default");itemCode=id(cogsRow.itemCode||sourceLine.itemCode||"");
+    if(!(unitCost>0))throw new Error("تكلفة الوحدة للصف "+String(rowIndex+1)+" غير معروفة؛ لا يمكن حساب قيمة الإرجاع.");
+    const cost=rnd(qty*unitCost);stockMovementQuantity=qty;stockMovementValue=cost;costTotal=rnd(costTotal+cost);
+   }else if(invoiceType==="purchase"&&kind==="stock"){
+    const stock=balances[warehouseCode]&&balances[warehouseCode][itemCode]||{quantity:0,value:0,averageCost:0};
+    let attributedQty=0,attributedValue=0;
+    Object.values(movements).forEach(movement=>{
+     if(!inventoryMovementIsActive(movement)||String(movement.itemCode||"")!==itemCode||String(movement.warehouseCode||"default")!==warehouseCode||Number(movement.quantity||0)>=0)return;
+     const allocations=Array.isArray(movement.supplierAllocations)?movement.supplierAllocations:[];
+     const matchedQty=allocations.filter(allocation=>String(allocation&&allocation.sourcePurchaseInvoiceId||"")===String(source.id)).reduce((sum,allocation)=>sum+Number(allocation.quantity||0),0);
+     if(matchedQty<=0)return;
+     const allocatedQty=allocations.reduce((sum,allocation)=>sum+Number(allocation&&allocation.quantity||0),0),movementQty=Math.abs(Number(movement.quantity||0));
+     if(Math.abs(allocatedQty-movementQty)>0.005)throw new Error("توزيع تكلفة حركة الصنف "+itemCode+" غير مكتمل؛ لا يمكن احتساب مردود المورد من هذه الحركة بأمان.");
+     attributedQty+=matchedQty;attributedValue+=Math.abs(Number(movement.value||0))*(matchedQty/allocatedQty);
+    });
+    if(attributedQty>invoicedQty+0.005)throw new Error("الكمية المسجلة كمستهلكة من فاتورة المورد تتجاوز كمية الفاتورة للصنف "+itemCode+".");
+    const sourceOnHandQty=Math.max(0,rnd(invoicedQty-attributedQty));
+    if(sourceOnHandQty>Number(stock.quantity||0)+0.005)throw new Error("رصيد المخزون الحالي لا يكفي لإثبات الجزء المتبقي من فاتورة المورد للصنف "+itemCode+". راجع حركات المخزون ومصادر الصرف قبل الإشعار.");
+    if(goodsReturned){
+     if(!(qty>0))throw new Error("أدخل الكمية المرتجعة للصف "+String(rowIndex+1)+".");
+     onHandQty=Math.min(qty,sourceOnHandQty);consumedQty=rnd(qty-onHandQty);
+     if(consumedQty>attributedQty+0.0001)throw new Error("الكمية التي تريد إرجاعها أكبر من الكمية التي يمكن تتبع استهلاكها من فاتورة المورد للصنف "+itemCode+".");
+     const averageCost=Number(stock.averageCost||0)>0?Number(stock.averageCost):Number(stock.quantity||0)>0?Number(stock.value||0)/Number(stock.quantity||0):0;
+     onHandValue=rnd(onHandQty*averageCost);consumedValue=attributedQty>0?rnd(attributedValue*(consumedQty/attributedQty)):0;
+     costVariance=rnd(onHandValue+consumedValue-lineAmount);
+     stockMovementQuantity=-onHandQty;stockMovementValue=-onHandValue;
+    }else{
+     onHandQty=sourceOnHandQty;consumedQty=attributedQty;
+     const onHandAdjustment=rnd(invoicedQty>0?lineAmount*(onHandQty/invoicedQty):0),consumedAdjustment=rnd(lineAmount-onHandAdjustment);
+     if(onHandAdjustment>Number(stock.value||0)+0.01)throw new Error("تخفيض قيمة المخزون المطلوب للصنف "+itemCode+" أكبر من قيمته الحالية.");
+     onHandValue=onHandAdjustment;consumedValue=consumedAdjustment;stockMovementQuantity=0;stockMovementValue=-onHandAdjustment;
+    }
+    if((onHandValue>0.01||consumedValue>0.01)&&(!chart["5100"]||chart["5100"].isGroup||chart["5100"].active===false||chart["5100"].type!=="expense"))throw new Error("حساب تكلفة البضاعة المباعة 5100 غير صالح لتسوية مردود أو تخفيض قيمة مشتريات.");
+   }else if(invoiceType==="purchase"&&kind==="service"){
+    const override=invoiceJournalOverrideRow(source,"invoiceLine:"+index);
+    purchaseExpenseAccountCode=String(override&&override.accountCode||sourceLine.accountCode||"6100");
+    const expenseAccount=chart[purchaseExpenseAccountCode];
+    if(!expenseAccount||expenseAccount.isGroup||expenseAccount.active===false||expenseAccount.type!=="expense")throw new Error("حساب المصروف الأصلي للبند "+String(rowIndex+1)+" غير صالح؛ راجع الفاتورة المصدر قبل إصدار الإشعار.");
    }
-   const cost=rnd(qty*unitCost);
-   const onHandValue=rnd(qty>0?lineAmount*(onHandQty/qty):0);
-   const consumedValue=rnd(lineAmount-onHandValue);
-   lines.push({sourceLineIndex:index,sourceInvoiceId:String(source.id),kind:kind,itemCode:itemCode||String(sourceLine.itemCode||""),warehouseCode:warehouseCode||String(sourceLine.warehouseCode||""),quantity:qty,unitPrice:price,unitCost:unitCost,amount:lineAmount,cost:cost,goodsReturned:Boolean(goodsReturned&&kind==="stock"),onHandQuantity:onHandQty,consumedQuantity:consumedQty,onHandValue:onHandValue,consumedValue:consumedValue,sourceCogsJournalId:kind==="stock"?String(source.cogsJournalId||""):"",description:txt(sourceLine.description||"",250)});
-   netTotal=rnd(netTotal+lineAmount);
-   vatTotal=rnd(vatTotal+rnd(lineAmount*vatRate));
-   if(goodsReturned&&kind==="stock"){
-    if(invoiceType==="sales")costTotal=rnd(costTotal+cost);
-    else{onHandValueTotal=rnd(onHandValueTotal+onHandValue);consumedValueTotal=rnd(consumedValueTotal+consumedValue);}
-   }
+   lines.push({sourceLineIndex:index,sourceInvoiceId:String(source.id),kind,itemCode,warehouseCode,quantity:qty,unitPrice:price,lineNet,unitCost,amount:lineAmount,cost:stockMovementValue,goodsReturned:Boolean(goodsReturned&&kind==="stock"),onHandQuantity:onHandQty,consumedQuantity:consumedQty,onHandValue,consumedValue,costVariance,stockMovementQuantity,stockMovementValue,purchaseExpenseAccountCode,sourceCogsJournalId:kind==="stock"?String(source.cogsJournalId||""):"",description:txt(sourceLine.description||"",250)});
+   netTotal=rnd(netTotal+lineAmount);vatTotal=rnd(vatTotal+rnd(lineAmount*vatRate));
   }
   const total=rnd(netTotal+vatTotal);
   if(!(total>0))throw new Error("إجمالي الإشعار يجب أن يكون أكبر من صفر.");
-  const partyType=invoiceType==="sales"?"customer":"vendor",controlCode=invoiceType==="sales"?"1210":"281",vatCode=invoiceType==="sales"?"2110":"1410";
-  const postingLines=[];
+  const partyType=invoiceType==="sales"?"customer":"vendor",controlCode=invoiceType==="sales"?"1210":"281",postingLines=[];
   if(invoiceType==="sales"){
    postingLines.push({accountCode:"4100",debit:netTotal,credit:0,description:"إشعار دائن "+reason});
-   if(vatTotal>0)postingLines.push({accountCode:vatCode,debit:vatTotal,credit:0,description:"ضريبة قيمة مضافة — إشعار دائن",taxCode:"VAT-OUT-14",taxType:"vat_output"});
-   postingLines.push({accountCode:controlCode,debit:0,credit:total,description:"إشعار دائن "+reason,partyType:partyType,partyId:String(source.partyId||""),partyName:String(source.partyName||"")});
-   if(costTotal>0){
-    postingLines.push({accountCode:"1300",debit:costTotal,credit:0,description:"إرجاع مخزون — إشعار دائن"});
-    postingLines.push({accountCode:"5100",debit:0,credit:costTotal,description:"عكس تكلفة مبيعات — إشعار دائن"});
-   }
+   if(vatTotal>0)postingLines.push({accountCode:vatAccountCode,debit:vatTotal,credit:0,description:"ضريبة قيمة مضافة — إشعار دائن",taxCode:vatTaxCode,taxType:vatType});
+   postingLines.push({accountCode:controlCode,debit:0,credit:total,description:"إشعار دائن "+reason,partyType,partyId:String(source.partyId||""),partyName:String(source.partyName||"")});
+   if(costTotal>0){postingLines.push({accountCode:"1300",debit:costTotal,credit:0,description:"إرجاع مخزون — إشعار دائن"});postingLines.push({accountCode:"5100",debit:0,credit:costTotal,description:"عكس تكلفة مبيعات — إشعار دائن"});}
   }else{
-   postingLines.push({accountCode:controlCode,debit:total,credit:0,description:"إشعار دائن مورد "+reason,partyType:partyType,partyId:String(source.partyId||""),partyName:String(source.partyName||"")});
-   if(vatTotal>0)postingLines.push({accountCode:vatCode,debit:0,credit:vatTotal,description:"ضريبة قيمة مضافة مدخلات — إشعار دائن",taxCode:"VAT-IN-14",taxType:"vat_input"});
-   if(onHandValueTotal>0)postingLines.push({accountCode:"1300",debit:0,credit:onHandValueTotal,description:"إرجاع مخزون لم يُستهلك — إشعار دائن"});
-   if(consumedValueTotal>0)postingLines.push({accountCode:"5100",debit:0,credit:consumedValueTotal,description:"إرجاع مخزون مستهلك — إشعار دائن"});
+   postingLines.push({accountCode:controlCode,debit:total,credit:0,description:"إشعار دائن مورد "+reason,partyType,partyId:String(source.partyId||""),partyName:String(source.partyName||"")});
+   if(vatTotal>0)postingLines.push({accountCode:vatAccountCode,debit:0,credit:vatTotal,description:"ضريبة قيمة مضافة مدخلات — إشعار دائن",taxCode:vatTaxCode,taxType:vatType});
+   lines.forEach(line=>{
+    if(line.kind==="stock"){
+     if(line.goodsReturned){
+      if(line.onHandValue>0.01)postingLines.push({accountCode:"1300",debit:0,credit:line.onHandValue,description:"إرجاع مخزون — بالتكلفة المتوسطة — "+line.itemCode,itemCode:line.itemCode,warehouseCode:line.warehouseCode});
+      if(line.consumedValue>0.01)postingLines.push({accountCode:"5100",debit:0,credit:line.consumedValue,description:"عكس تكلفة بضاعة مستهلكة — "+line.itemCode,itemCode:line.itemCode,warehouseCode:line.warehouseCode});
+      if(line.costVariance>0.01)postingLines.push({accountCode:"5100",debit:line.costVariance,credit:0,description:"فرق تكلفة مردود مشتريات أعلى من قيمة إشعار المورد — "+line.itemCode});
+      else if(line.costVariance< -0.01)postingLines.push({accountCode:"5100",debit:0,credit:Math.abs(line.costVariance),description:"فرق تكلفة مردود مشتريات أقل من قيمة إشعار المورد — "+line.itemCode});
+     }else{
+      if(line.onHandValue>0.01)postingLines.push({accountCode:"1300",debit:0,credit:line.onHandValue,description:"تخفيض قيمة مخزون دون إرجاع كمية — "+line.itemCode,itemCode:line.itemCode,warehouseCode:line.warehouseCode});
+      if(line.consumedValue>0.01)postingLines.push({accountCode:"5100",debit:0,credit:line.consumedValue,description:"تخفيض تكلفة بضاعة مستهلكة — "+line.itemCode,itemCode:line.itemCode,warehouseCode:line.warehouseCode});
+     }
+    }else postingLines.push({accountCode:line.purchaseExpenseAccountCode,debit:0,credit:line.amount,description:"تخفيض مصروف شراء — "+line.description});
+   });
   }
   const check=balance(postingLines);
   if(Math.abs(check.difference)>0.01)throw new Error("قيد الإشعار الدائن غير متوازن: "+check.difference);
   const noteId=uid("CN"),yearToken=noteDate.slice(0,4),counterPath="counters/creditNoteNumber/"+invoiceType+"/"+yearToken;
-  const counter=await adminRead(counterPath),seq=Number(counter&&counter.last||0)+1;
-  const number="CN-"+yearToken+"-"+String(seq).padStart(4,"0");
-  const doc={id:noteId,type:"creditNote",number:number,date:noteDate,invoiceType:invoiceType,sourceInvoiceId:String(source.id),sourceInvoiceNumber:String(source.number||""),partyId:String(source.partyId||""),partyName:String(source.partyName||""),currency:"EGP",reason:reason,note:txt(body.note||"",500),goodsReturned:goodsReturned,lines:lines,postingLines:postingLines,totals:{net:netTotal,vat:vatTotal,total:total},status:"pending_review",createdAt:now,createdBy:claims.sub,createdByName:txt(profile.fullName||profile.username||profile.email,120),errors:[],warnings:[]};
-  const updates={};
-  updates["documents/"+noteId]=doc;
-  updates["reviewQueue/"+noteId]=reviewRecord(doc);
-  updates[counterPath]={last:seq,updatedAt:now,updatedBy:claims.sub};
-  updates["audit/"+uid("AUD")]={action:"submit_credit_note",documentId:noteId,number:number,sourceInvoiceId:String(source.id),uid:claims.sub,createdAt:now};
+  const counter=await adminRead(counterPath),seq=Number(counter&&counter.last||0)+1,number="CN-"+yearToken+"-"+String(seq).padStart(4,"0");
+  const doc={id:noteId,type:"creditNote",number,date:noteDate,invoiceType,sourceInvoiceId:String(source.id),sourceInvoiceNumber:String(source.number||""),partyId:String(source.partyId||""),partyName:String(source.partyName||""),currency:"EGP",reason,note:txt(body.note||"",500),goodsReturned,vatAccountCode,taxCode:vatTaxCode,taxType:vatType,lines,postingLines,totals:{net:netTotal,vat:vatTotal,total},status:"pending_review",createdAt:now,createdBy:claims.sub,createdByName:txt(profile.fullName||profile.username||profile.email,120),errors:[],warnings:[]};
+  const updates={};updates["documents/"+noteId]=doc;updates["reviewQueue/"+noteId]=reviewRecord(doc);updates[counterPath]={last:seq,updatedAt:now,updatedBy:claims.sub};
+  updates["audit/"+uid("AUD")]={action:"submit_credit_note",documentId:noteId,number,sourceInvoiceId:String(source.id),uid:claims.sub,createdAt:now};
   await adminPatch(updates);
-  return {success:true,id:noteId,number:number,status:"pending_review",totals:doc.totals};
+  return {success:true,id:noteId,number,status:"pending_review",totals:doc.totals};
  }
  if(action==="submitJournal"){
    const journalId=id(body.id||uid("DOC"));let previous=null,postedRecord=null;
