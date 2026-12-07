@@ -74,7 +74,7 @@ test("closing a year posts one closing journal that zeroes revenue and expense i
   assert.equal(debit, credit, "the closing journal balances");
 
   assert.ok(h.read("ledger/4100/2025-12/" + result.journalId + "_1"), "the closing lines reach the ledger");
-  const lock = h.read("closedYears/2026");
+  const lock = h.read("closedYears/2025");
   assert.equal(lock.journalId, result.journalId);
   assert.equal(lock.netIncome, 6000);
   assert.equal(lock.retainedEarningsCode, "3300");
@@ -102,7 +102,7 @@ test("a year with an unposted document refuses to close and writes nothing", asy
   seed.documents = Object.assign({}, seed.documents, { "INV-9": { id: "INV-9", type: "invoice", number: "S-2025-0099", date: "2025-05-02", status: "pending_review" } });
   const h = harness(seed);
   await assert.rejects(() => h.invoke({ action: "closeFiscalYear", year: "2025", retainedEarningsCode: "3300" }), /غير مرحّل/);
-  assert.equal(h.read("closedYears/2026"), null);
+  assert.equal(h.read("closedYears/2025"), null);
 });
 
 test("the same year cannot be closed twice", async () => {
@@ -131,7 +131,7 @@ test("the retained earnings account must be a postable equity account", async ()
   await assert.rejects(() => h.invoke({ action: "closeFiscalYear", year: "2025", retainedEarningsCode: "3" }), /حقوق ملكية/);
   await assert.rejects(() => h.invoke({ action: "closeFiscalYear", year: "2025", retainedEarningsCode: "3201" }), /اختر حساب/);
   await assert.rejects(() => h.invoke({ action: "closeFiscalYear", year: "2025", retainedEarningsCode: "1210" }), /حقوق ملكية/);
-  assert.equal(h.read("closedYears/2026"), null);
+  assert.equal(h.read("closedYears/2025"), null);
 });
 
 
