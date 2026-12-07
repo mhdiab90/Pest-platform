@@ -749,7 +749,7 @@ export async function handleFinancialRequest(ctx){
   if(["parties","financingParties","securityDepositParties","employeeAdvances","employeeCustodies"].includes(kind)&&hasPermission(profile,"master",action))return true;
   return requireFinanceArea(financeAreaForMaster(kind),action);
  };
- const documentPermissionArea=document=>document&&document.sourceType==="stockIssue"?"inventory":
+ const documentPermissionArea=document=>document&&document.type==="creditNote"?"invoices":document&&document.sourceType==="stockIssue"?"inventory":
   document&&document.type==="invoice"?"invoices":document&&document.type==="journal"?"journal":
   document&&document.type==="cash"?"cash":document&&document.type==="stockIssue"?"inventory":
   document&&document.type==="bankLine"?"bank":"reports";
@@ -2576,7 +2576,12 @@ export async function handleFinancialRequest(ctx){
    let unitCost=0,warehouseCode="",itemCode="",onHandQty=0,consumedQty=0;
    if(kind==="stock"&&goodsReturned){
     if(invoiceType==="sales"){
-     const cogsRow=sourceCogs.find(item=>Number(item.invoiceLineIndex)===index)||null;
+     let cogsRow=sourceCogs.find(item=>Number(item.invoiceLineIndex)===index)||null;
+     if(!cogsRow&&source.cogsJournalId){
+      const cogsJournal=await adminRead("documents/"+id(source.cogsJournalId))||await adminRead("journals/"+id(source.cogsJournalId));
+      const cogsLine=((cogsJournal&&cogsJournal.lines)||[]).find(line=>String(line.accountCode||"")==="5100"&&String(line.itemCode||"")===String(sourceLine.itemCode||""));
+      if(cogsLine)cogsRow={invoiceLineIndex:index,itemCode:cogsLine.itemCode,warehouseCode:cogsLine.warehouseCode||sourceLine.warehouseCode,unitCost:Number(cogsLine.unitCost||0)||(Number(cogsLine.quantity||0)>0?Number(cogsLine.debit||0)/Number(cogsLine.quantity):0)};
+     }
      if(!source.cogsJournalId)throw new Error("الفاتورة المصدر بلا قيد تكلفة مبيعات؛ لا يمكن إرجاع البضاعة للمخزن بأمان.");
      if(!cogsRow)throw new Error("لا يوجد سطر تكلفة مبيعات للصف "+String(rowIndex+1)+" في الفاتورة المصدر.");
      unitCost=num(cogsRow.unitCost||0);

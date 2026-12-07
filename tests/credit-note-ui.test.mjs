@@ -23,3 +23,14 @@ test("the sales register carries a credit notes section", () => {
 test("returned stock is labelled in the inventory movement log", () => {
   assert.match(source, /item\.kind==="saleReturn"\?"مرتجع مبيعات"/);
 });
+
+test("the reports tab loads documents for the credit-note, register and aging reports", () => {
+  assert.match(source, /if\(tab!=='reports'\)return;/, "the reports tab fetches the documents it needs");
+  assert.match(source, /\['aging','salesRegister','creditNotes'\]\.includes\(report\)/);
+  assert.match(source, /api\(.\?resource=documents.\)/, "documents are fetched for these reports");
+});
+
+test("credit note row inputs sit under column headers without repeating the label", () => {
+  assert.doesNotMatch(source, /field\('الكمية المرتجعة'/);
+  assert.doesNotMatch(source, /field\('قيمة الإشعار'/);
+});

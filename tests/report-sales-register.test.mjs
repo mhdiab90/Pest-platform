@@ -78,3 +78,13 @@ test("credit notes on sales invoices appear in their own section with totals", (
   assert.equal(result.creditTotals.vat, 42);
   assert.equal(result.rows.length, 2, "credit notes do not enter the invoice rows");
 });
+
+test("a credited invoice shows the reduced open amount in the register", () => {
+  const { buildSalesRegister } = loadHelpers();
+  const result = buildSalesRegister([
+    { id: "i1", type: "invoice", invoiceType: "sales", status: "posted", date: "2026-11-10", number: "S-1", partyName: "Alpha", totals: { net: 1200, vat: 168, total: 1368 }, creditedTotal: 342 },
+  ], "2026-11", "2026-11");
+  assert.equal(result.rows[0].total, 1368);
+  assert.equal(result.rows[0].remaining, 1026, "remaining subtracts credited amounts");
+  assert.equal(result.totals.remaining, 1026);
+});

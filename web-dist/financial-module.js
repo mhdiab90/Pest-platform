@@ -52,7 +52,7 @@ const buildSalesRegister=(documents,from,to)=>{
   const vat=doc.totals&&doc.totals.vat!==undefined?Number(doc.totals.vat):Number(doc.taxAmount||0);
   const otherTax=Math.round((total-net-vat)*100)/100;
   const paid=Number(doc.paidAmount||0);
-  return {id:String(doc.id||''),number:String(doc.number||''),date:String(doc.date||'').slice(0,10),partyId:String(doc.partyId||''),partyName:String(doc.partyName||doc.partyId||''),net:net,vat:vat,otherTax:otherTax,total:total,paid:paid,remaining:Math.max(0,total-paid),journalId:String(doc.journalId||doc.sourceJournalId||''),journalNumber:String(doc.journalNumber||'')};
+  return {id:String(doc.id||''),number:String(doc.number||''),date:String(doc.date||'').slice(0,10),partyId:String(doc.partyId||''),partyName:String(doc.partyName||doc.partyId||''),net:net,vat:vat,otherTax:otherTax,total:total,paid:paid,remaining:Math.max(0,total-paid-Number(doc.creditedTotal||0)),journalId:String(doc.journalId||doc.sourceJournalId||''),journalNumber:String(doc.journalNumber||'')};
  }).sort((a,b)=>a.date.localeCompare(b.date)||a.number.localeCompare(b.number));
  const totals=rows.reduce((acc,row)=>{acc.net+=row.net;acc.vat+=row.vat;acc.otherTax+=row.otherTax;acc.total+=row.total;acc.paid+=row.paid;acc.remaining+=row.remaining;return acc;},{net:0,vat:0,otherTax:0,total:0,paid:0,remaining:0});
  const pending=(Array.isArray(documents)?documents:[]).filter(doc=>doc&&doc.type==='invoice'&&doc.invoiceType==='sales'&&doc.status!=='posted'&&salesRegisterMonthInRange(doc.date,from,to)).length;
@@ -1532,6 +1532,17 @@ const ledgerDebit=auditBalanceFlat.reduce((sum,line)=>sum+Number(line.debit||0),
   }).catch(error=>{if(active)setError(error.message||String(error));}).finally(()=>{if(active)setBusy(false);});
   return()=>{active=false;};
  },[tab,currentUser&&currentUser.uid]);
+ React.useEffect(()=>{
+  if(tab!=='reports')return;
+  if(!['aging','salesRegister','creditNotes'].includes(report))return;
+  if(!canFinance('invoices','view'))return;
+  let active=true;
+  api('?resource=documents').then(result=>{
+   if(!active)return;
+   setDocuments(rows(result.items).sort((a,b)=>n(b.createdAt)-n(a.createdAt)));
+  }).catch(error=>{if(active)setError(error.message||String(error));});
+  return()=>{active=false;};
+ },[tab,report,currentUser&&currentUser.uid]);
  React.useEffect(()=>{if((['overview','reports','accountAnalysis','accountReview','smartClosingReview','partyStatements','tax','centers'].includes(tab)&&canFinance(financeTabAreas[tab],"view"))||(tab==='review'&&canFinance('reports','view')))loadPeriod();},[tab,period.from,period.to,currentUser&&currentUser.uid]);
  React.useEffect(()=>{
   if(!['smartClosingReview','accountReview'].includes(tab)||!canFinance('reports','view'))return;
@@ -7012,8 +7023,8 @@ const creditNoteContent=()=>{
   h('td',{className:'p-2 text-end'},fmt(row.invoicedQty)),
   h('td',{className:'p-2 text-end'},fmt(row.remainingQty)),
   h('td',{className:'p-2 text-end'},fmt(row.unitPrice)),
-  h('td',{className:'p-2'},row.kind==='stock'?field('الكمية المرتجعة',row.quantity,value=>updateCreditRow(index,'quantity',value)):h('span',{className:'text-xs text-slate-500'},'خدمة')),
-  h('td',{className:'p-2'},field('قيمة الإشعار',row.amount,value=>updateCreditRow(index,'amount',value)))
+  h('td',{className:'p-2'},row.kind==='stock'?h('input',{type:'text',inputMode:'decimal',value:String(row.quantity==null?'':row.quantity),onChange:event=>updateCreditRow(index,'quantity',event.target.value),className:'w-24 rounded-lg border border-slate-300 px-2 py-1 text-sm'}):h('span',{className:'text-xs text-slate-500'},'خدمة')),
+  h('td',{className:'p-2'},h('input',{type:'text',inputMode:'decimal',value:String(row.amount==null?'':row.amount),onChange:event=>updateCreditRow(index,'amount',event.target.value),className:'w-24 rounded-lg border border-slate-300 px-2 py-1 text-sm'}))
  ));
  const noteRows=notes.map(note=>h('tr',{key:note.id,className:'border-t'},
   h('td',{className:'p-2 whitespace-nowrap'},String(note.date||'')),
