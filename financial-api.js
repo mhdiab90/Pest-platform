@@ -2729,7 +2729,8 @@ export async function handleFinancialRequest(ctx){
      return {success:true,status:"original_pending_review",originalJournalId:staged.id||sourceJournalId||"",originalJournalStatus:staged.status||"pending_review",message:"يجب اعتماد الحركة الأصلية أولاً قبل إنشاء الحدث العكسي.",pushNotifications:staged.pushNotifications||[]};
     }
     const reversalId=uid("CUST-REV"),reverseNow=Date.now(),description="عكس حركة العهدة "+transactionId+" — "+txt(original.description||original.type,220);
-    const reversal={id:reversalId,ownerUid,type:reverseType,amount:num(original.amount),currency:String(original.currency||"EGP").toUpperCase(),date:date(body.date||new Date(reverseNow).toISOString().slice(0,10)),counterparty:txt(original.counterparty||"",180),counterpartyType:txt(original.counterpartyType||"",20),counterpartyUid:original.counterpartyUid||null,counterpartyCode:original.counterpartyCode||null,counterpartyName:txt(original.counterpartyName||"",180),projectCode:txt(original.projectCode||"",120),reference:"REV-"+txt(original.reference||transactionId,100),description,status:"pending",createdBy:claims.sub,createdByName:txt(profile.fullName||profile.username||profile.email,120),createdAt:reverseNow,reversalOf:transactionId,financialReviewStatus:"pending_review",bookScope:original.bookScope||"personal"};
+    const reversal={id:reversalId,ownerUid,type:reverseType,amount:num(original.amount),currency:String(original.currency||"EGP").toUpperCase(),date:date(body.date||new Date(reverseNow).toISOString().slice(0,10)),
+    await assertYearOpen(reversal.date);counterparty:txt(original.counterparty||"",180),counterpartyType:txt(original.counterpartyType||"",20),counterpartyUid:original.counterpartyUid||null,counterpartyCode:original.counterpartyCode||null,counterpartyName:txt(original.counterpartyName||"",180),projectCode:txt(original.projectCode||"",120),reference:"REV-"+txt(original.reference||transactionId,100),description,status:"pending",createdBy:claims.sub,createdByName:txt(profile.fullName||profile.username||profile.email,120),createdAt:reverseNow,reversalOf:transactionId,financialReviewStatus:"pending_review",bookScope:original.bookScope||"personal"};
     if(original.linkedProjectEventId&&original.projectCode){
      const originalEvent=adminReadRoot?await adminReadRoot("projects/"+id(original.projectCode)+"/events/"+id(original.linkedProjectEventId)):null;
      if(originalEvent){
@@ -4049,6 +4050,7 @@ if(action==="submitStockIssue"){
   const seenInBatch={};
   for(const row of rows){
    const d=date(row.date),amount=rnd(num(row.amount));
+    await assertYearOpen(d);
    if(!amount)continue;
    const direction=row.direction==="in"?"in":"out",description=txt(row.description,500),reference=txt(row.reference,100);
    const normalizedDescription=normalizeBankCodingText(description);
