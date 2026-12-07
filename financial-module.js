@@ -1908,6 +1908,7 @@ const posting=accounts.filter(a=>!a.isGroup&&a.active!==false);
   invoice:t('فاتورة','Invoice'),journal:t('قيد يومية','Journal Entry'),
   cash:t('حركة خزينة','Cash Transaction'),bankLine:t('حركة بنك','Bank Transaction')
  }[s]||s||'—');
+ 
  const moneyLabel=value=>'\u2066'+fmt(value)+'\u2069'+(rtl?' ج.م':' EGP');
  const button=(label,fn,kind,disabled,compact)=>h('button',{type:'button',onClick:fn,disabled:!!disabled,className:(compact?'rounded-lg px-2 py-1 text-xs font-semibold border ':'rounded-xl px-3 py-2 text-sm font-bold border ')+(kind==='primary'?'bg-blue-700 text-white border-blue-700':kind==='success'?'bg-emerald-600 text-white border-emerald-600':kind==='danger'?'bg-rose-50 text-rose-700 border-rose-200':'bg-white text-slate-700 border-slate-200')},label);
  const field=(label,value,onChange,type,extra)=>h('label',{className:'block text-sm font-bold text-slate-700'},label,h('input',Object.assign({type:type||'text',value:value==null?'':value,onChange:e=>onChange(e.target.value),className:'mt-1 w-full rounded-lg border border-slate-300 p-2 font-normal bg-white',step:'any'},extra||{})));
@@ -7279,7 +7280,7 @@ const reportsReconciliationStrip=()=>{
     item('رصيد حساب العملاء 1210',fmt(ledgerTotal)+' ج.م'),
     item('الفرق',fmt(difference)+' ج.م',Math.abs(difference)<0.01?'text-emerald-700':'text-rose-700'),
     item('مرتجعات مرحّلة (إشعارات دائنة)',fmt(returnsTotal)+' ج.م'),
-    h('span',{className:'text-slate-500'},'حتى '+asOf)
+    h('span',{className:'text-slate-500'},'حتى '+pestDateText(asOf))
   );
 };
 const renderReports=()=>panel('القوائم والتقارير المالية','تقارير تفصيلية من القيود المرحلة فقط. ميزان المراجعة والمركز المالي تراكميان حتى نهاية الفترة، وقائمة الدخل والتدفقات لحركة الفترة المحددة. اضغط أسماء الحسابات أو أرقام القيود للانتقال إلى التفاصيل.',h('div',{className:'space-y-3'},
@@ -8296,6 +8297,16 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   noticeElement,content,accountDetailModal,statementJournalModal,renderQuickAdd(),statementAttachmentListModal,statementAttachmentPreviewModal,busy?h('p',{className:'text-xs text-slate-500'},'جارٍ تحميل البيانات...'):null,
   h('p',{className:'text-xs text-slate-400'},'الأرصدة القديمة في متابعة المشروعات والعهد لا تُنقل تلقائيًا إلى الحسابات. يلزم إعداد واعتماد الأرصدة الافتتاحية.'))
 }
-window.PEST_FINANCE_MODULE=FinanceModule;
+
+ const pestDateText=value=>{const s=String(value==null?'':value).trim();const match=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s);return match?(match[3]+'/'+match[2]+'/'+match[1]):s;};
+ const pestFormatDatesIn=root=>{ if(!root||typeof document==='undefined'||!root.querySelectorAll)return; const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,null); let node; const hits=[]; while((node=walker.nextNode())){ if(node.nodeValue&&/\d{4}-\d{2}-\d{2}/.test(node.nodeValue)) hits.push(node); } hits.forEach(item=>{ item.nodeValue=item.nodeValue.replace(/(^|[^\d])(\d{4})-(\d{2})-(\d{2})(?![\d])/g,(all,pre,y,mo,d)=>pre+d+'/'+mo+'/'+y); }); };
+ (function(){ if(typeof window==='undefined'||typeof document==='undefined'||window.__pestDatePass)return; window.__pestDatePass=true;
+   let queued=false;
+   const run=()=>{ queued=false; try{ const roots=document.querySelectorAll('.app-workspace, .pest-finance-workspace'); if(roots.length){ roots.forEach(node=>pestFormatDatesIn(node)); } else { pestFormatDatesIn(document.body); } }catch(_){} };
+   const schedule=()=>{ if(queued)return; queued=true; (typeof requestAnimationFrame==='function'?requestAnimationFrame:setTimeout)(run,0); };
+   try{ const observer=new MutationObserver(schedule); observer.observe(document.body,{childList:true,subtree:true,characterData:true}); }catch(_){}
+   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',schedule); else schedule();
+ })();
+ window.PEST_FINANCE_MODULE=FinanceModule;
  window.PEST_FINANCE_MODULE_VERSION="20261206-current-balance-cogs-issue-v1";
 })();
