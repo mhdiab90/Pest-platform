@@ -56,7 +56,9 @@ const buildSalesRegister=(documents,from,to)=>{
  }).sort((a,b)=>a.date.localeCompare(b.date)||a.number.localeCompare(b.number));
  const totals=rows.reduce((acc,row)=>{acc.net+=row.net;acc.vat+=row.vat;acc.otherTax+=row.otherTax;acc.total+=row.total;acc.paid+=row.paid;acc.remaining+=row.remaining;return acc;},{net:0,vat:0,otherTax:0,total:0,paid:0,remaining:0});
  const pending=(Array.isArray(documents)?documents:[]).filter(doc=>doc&&doc.type==='invoice'&&doc.invoiceType==='sales'&&doc.status!=='posted'&&salesRegisterMonthInRange(doc.date,from,to)).length;
- return {rows:rows,totals:totals,pending:pending};
+ const creditNotes=(Array.isArray(documents)?documents:[]).filter(doc=>doc&&doc.type==='creditNote'&&doc.invoiceType==='sales'&&doc.status==='posted'&&salesRegisterMonthInRange(doc.date,from,to)).map(doc=>({id:String(doc.id||''),number:String(doc.number||''),date:String(doc.date||'').slice(0,10),partyName:String(doc.partyName||doc.partyId||''),sourceInvoiceNumber:String(doc.sourceInvoiceNumber||''),reason:String(doc.reason||''),goodsReturned:Boolean(doc.goodsReturned),net:Number(doc.totals&&doc.totals.net||0),vat:Number(doc.totals&&doc.totals.vat||0),total:Number(doc.totals&&doc.totals.total||0),journalId:String(doc.journalId||''),journalNumber:String(doc.journalNumber||'')})).sort((a,b)=>a.date.localeCompare(b.date)||a.number.localeCompare(b.number));
+ const creditTotals=creditNotes.reduce((acc,row)=>{acc.net+=row.net;acc.vat+=row.vat;acc.total+=row.total;return acc;},{net:0,vat:0,total:0});
+ return {rows:rows,totals:totals,pending:pending,creditNotes:creditNotes,creditTotals:creditTotals};
 };
 /* sales-register-helpers:end */
 /* aging-helpers:start */
@@ -485,7 +487,7 @@ function FinanceModule(props){
  const legacyImportDocumentsRequestRef=React.useRef(0);
  const [journalModal,setJournalModal]=React.useState(null),[journalModalDraft,setJournalModalDraft]=React.useState(null),[journalModalAutoBalance,setJournalModalAutoBalance]=React.useState(null);
  const [clients,setClients]=React.useState([]),[vendors,setVendors]=React.useState([]),[projects,setProjects]=React.useState([]);
- const [period,setPeriod]=React.useState({from:today().slice(0,7),to:today().slice(0,7)}),[report,setReport]=React.useState('trial'),[agingAsOf,setAgingAsOf]=React.useState(today()),[closeYear,setCloseYear]=React.useState(String(today()).slice(0,4)),[closeRetainedCode,setCloseRetainedCode]=React.useState(''),[closedYears,setClosedYears]=React.useState([]),[closeBusy,setCloseBusy]=React.useState(false);
+ const [period,setPeriod]=React.useState({from:today().slice(0,7),to:today().slice(0,7)}),[report,setReport]=React.useState('trial'),[agingAsOf,setAgingAsOf]=React.useState(today()),[closeYear,setCloseYear]=React.useState(String(today()).slice(0,4)),[closeRetainedCode,setCloseRetainedCode]=React.useState(''),[closedYears,setClosedYears]=React.useState([]),[closeBusy,setCloseBusy]=React.useState(false),[creditSourceId,setCreditSourceId]=React.useState(''),[creditReason,setCreditReason]=React.useState(''),[creditGoods,setCreditGoods]=React.useState(true),[creditRows,setCreditRows]=React.useState([]),[creditBusy,setCreditBusy]=React.useState(false);
  const [taxPeriod,setTaxPeriod]=React.useState(()=>({from:today().slice(0,7)+'-01',to:today()})),[taxReportDocuments,setTaxReportDocuments]=React.useState([]),[taxReportJournals,setTaxReportJournals]=React.useState([]),[taxReportLoading,setTaxReportLoading]=React.useState(false),[taxReportLoaded,setTaxReportLoaded]=React.useState(false),[taxReportError,setTaxReportError]=React.useState('');
  const [assignmentItems,setAssignmentItems]=React.useState([]),[sentAssignmentItems,setSentAssignmentItems]=React.useState([]),[selectedAssignmentId,setSelectedAssignmentId]=React.useState(''),[assignmentLines,setAssignmentLines]=React.useState([]),[assignmentHeader,setAssignmentHeader]=React.useState({}),[assignmentBusy,setAssignmentBusy]=React.useState(false),[assignmentInstruction,setAssignmentInstruction]=React.useState('مراجعة تصنيف البنود وتحديد الأكواد المخزنية أو حسابات المصروفات'),[assignmentUserUid,setAssignmentUserUid]=React.useState(''),[forwardUserUid,setForwardUserUid]=React.useState(''),[forwardInstruction,setForwardInstruction]=React.useState('استكمال ومراجعة بيانات الفاتورة'),[selectedAssignmentSource,setSelectedAssignmentSource]=React.useState('received'),[assignmentEditInstruction,setAssignmentEditInstruction]=React.useState('');
  const [selected,setSelected]=React.useState(null),[offset,setOffset]=React.useState('6100');
@@ -1753,7 +1755,7 @@ const posting=accounts.filter(a=>!a.isGroup&&a.active!==false);
   const expectedType=partyType==="customer"?"sales":"purchase";
   const invoiceDocs=documents.filter(doc=>doc&&doc.type==="invoice"&&doc.status==="posted"&&doc.invoiceType===expectedType&&String(doc.partyId||"")===normalizedPartyId).map(doc=>{
    const total=n(doc.total||doc.totals&&doc.totals.total||0),paid=n(doc.paidAmount||0);
-   return Object.assign({},doc,{_remaining:Math.max(0,total-paid),_sourceType:"invoiceDocument"});
+   return Object.assign({},doc,{_remaining:Math.max(0,total-paid-n(doc.creditedTotal||0)),_sourceType:"invoiceDocument"});
   }).filter(doc=>doc._remaining>0.009);
   const invoiceSourceIds=new Set(invoiceDocs.map(doc=>String(doc.id||"")));
   const legacyInvoices=[];
@@ -5336,7 +5338,7 @@ const submitStockIssueDraft=async(issueId)=>{
    return h("tr",{key:item.id,className:"border-t hover:bg-slate-50 align-middle "+(item.balanceOnly?"bg-amber-50":"")},
     h("td",{className:"px-2 py-1 text-center whitespace-nowrap"},h("input",{type:"checkbox",checked:selectedInventoryMovementIds.includes(String(item.id)),disabled:!canFinance("inventory","add")||!movementSelectable,onChange:event=>toggleInventoryMovementSelection(item.id,event.target.checked),"aria-label":"تحديد الصنف "+String(item.itemCode||"")})),
     h("td",{className:"px-2 py-1 text-xs whitespace-nowrap"},item.balanceOnly?"—":item.date||"—"),
-    h("td",{className:"px-2 py-1 text-xs whitespace-nowrap"},item.balanceOnly?"رصيد بدون حركة مسجلة":item.kind==="purchase"?"إضافة / وارد":item.kind==="sale"?"صرف / صادر":item.kind==="adjustment"?"تسوية يدوية":item.kind||"حركة"),
+    h("td",{className:"px-2 py-1 text-xs whitespace-nowrap"},item.balanceOnly?"رصيد بدون حركة مسجلة":item.kind==="purchase"?"إضافة / وارد":item.kind==="sale"?"صرف / صادر":item.kind==="saleReturn"?"مرتجع مبيعات":item.kind==="adjustment"?"تسوية يدوية":item.kind||"حركة"),
     h("td",{className:"px-2 py-1 text-xs whitespace-nowrap"},item.itemCode||"—"),
     h("td",{className:"px-2 py-1 text-xs"},h("span",{className:"block max-w-[150px] truncate",title:movementItemName},movementItemName)),
     h("td",{className:"px-2 py-1 text-xs whitespace-nowrap"},h("span",{className:"block max-w-[90px] truncate",title:String(item.warehouseCode||"—")},item.warehouseCode||"—")),
@@ -6972,6 +6974,70 @@ React.useEffect(()=>{
  api('?resource=closedYears').then(result=>{if(!cancelled)setClosedYears(result&&result.years||[]);}).catch(()=>{if(!cancelled)setClosedYears([]);});
  return ()=>{cancelled=true;};
 },[report]);
+const creditSourceDocument=()=>(documents||[]).find(doc=>doc&&String(doc.id)===String(creditSourceId))||null;
+const pickCreditSource=value=>{
+ setCreditSourceId(value);setError('');setNotice('');
+ const source=(documents||[]).find(doc=>doc&&String(doc.id)===String(value));
+ if(!source){setCreditRows([]);return;}
+ const credited=source.creditedLines&&typeof source.creditedLines==='object'?source.creditedLines:{};
+ setCreditRows((source.lines||[]).map((line,index)=>{
+  const before=credited[String(index)]||{};
+  const invoicedQty=n(line.quantity||0);
+  return {lineIndex:index,description:String(line.description||''),kind:line.kind==='stock'?'stock':'service',invoicedQty:invoicedQty,remainingQty:Math.max(0,invoicedQty-n(before.quantity||0)),unitPrice:n(line.unitPrice||0),quantity:'',amount:''};
+ }));
+};
+const creditNoteContent=()=>{
+ const source=creditSourceDocument();
+ const invoiceOptions=(documents||[]).filter(doc=>doc&&doc.type==='invoice'&&doc.status==='posted').map(doc=>({value:String(doc.id),label:String(doc.number||doc.id)+' — '+String(doc.partyName||doc.partyId||'')+' — '+String(doc.date||'')}));
+ const notes=(documents||[]).filter(doc=>doc&&doc.type==='creditNote').sort((a,b)=>String(b.createdAt||0)-String(a.createdAt||0));
+ const updateCreditRow=(index,key,value)=>setCreditRows(old=>old.map((row,rowIndex)=>rowIndex===index?Object.assign({},row,{[key]:value}):row));
+ const submitCredit=async()=>{
+  if(!source){setError('اختر الفاتورة المصدر أولًا.');return;}
+  if(!creditReason.trim()){setError('اكتب سبب الإشعار الدائن.');return;}
+  const lines=creditRows.filter(row=>n(row.quantity)>0||n(row.amount)>0).map(row=>({lineIndex:row.lineIndex,quantity:row.quantity,amount:row.amount}));
+  if(!lines.length){setError('أدخل كمية أو قيمة لسطر واحد على الأقل.');return;}
+  setCreditBusy(true);setError('');setNotice('');
+  try{
+   const result=await api('','POST',{action:'submitCreditNote',sourceInvoiceId:creditSourceId,date:today(),reason:creditReason,goodsReturned:creditGoods,lines:lines});
+   setNotice('تم إنشاء الإشعار '+String(result.number)+' وإرساله للمراجعة. لن يظهر أثره في القوائم إلا بعد الاعتماد.');
+   setCreditRows([]);setCreditReason('');
+   await loadPeriod();
+  }catch(error){setError(String(error&&error.message||error));}
+  finally{setCreditBusy(false);}
+ };
+ const rowInputs=creditRows.map((row,index)=>h('tr',{key:row.lineIndex,className:'border-t'},
+  h('td',{className:'p-2'},String(row.lineIndex+1)),
+  h('td',{className:'p-2'},row.description||'—'),
+  h('td',{className:'p-2'},row.kind==='stock'?'بضاعة':'خدمة'),
+  h('td',{className:'p-2 text-end'},fmt(row.invoicedQty)),
+  h('td',{className:'p-2 text-end'},fmt(row.remainingQty)),
+  h('td',{className:'p-2 text-end'},fmt(row.unitPrice)),
+  h('td',{className:'p-2'},row.kind==='stock'?field('الكمية المرتجعة',row.quantity,value=>updateCreditRow(index,'quantity',value)):h('span',{className:'text-xs text-slate-500'},'خدمة')),
+  h('td',{className:'p-2'},field('قيمة الإشعار',row.amount,value=>updateCreditRow(index,'amount',value)))
+ ));
+ const noteRows=notes.map(note=>h('tr',{key:note.id,className:'border-t'},
+  h('td',{className:'p-2 whitespace-nowrap'},String(note.date||'')),
+  h('td',{className:'p-2 font-bold'},String(note.number||'')),
+  h('td',{className:'p-2'},String(note.partyName||'')),
+  h('td',{className:'p-2'},String(note.sourceInvoiceNumber||'')),
+  h('td',{className:'p-2'},String(note.reason||'')),
+  h('td',{className:'p-2'},note.goodsReturned?'نعم':'لا'),
+  h('td',{className:'p-2 text-end'},fmt(note.totals&&note.totals.total||0)),
+  h('td',{className:'p-2'},note.status==='posted'?'مرحّل':note.status==='rejected'?'مرفوض':'بانتظار المراجعة'),
+  h('td',{className:'p-2'},note.journalId?h('button',{type:'button',className:'text-blue-700 underline',onClick:()=>openStatementJournal(note.journalId)},String(note.journalNumber||note.journalId)):'—')
+ ));
+ return panel('الإشعارات الدائنة والمرتجعات','إشعار دائن واحد يجمع إرجاع البضاعة إلى المخزن وخصم قيمة الفاتورة: يُنشأ على فاتورة مرحّلة، ويُراجع قبل الترحيل. الإرجاع الفعلي يعيد التكلفة من 5100 إلى 1300، وتصحيح السعر يخصم الإيراد والضريبة فقط دون حركة مخزون.',h('div',{className:'space-y-3'},
+  h('div',{className:'grid md:grid-cols-3 gap-3 items-end'},
+   select('الفاتورة المصدر',creditSourceId,pickCreditSource,[{value:'',label:'اختر فاتورة مرحّلة'}].concat(invoiceOptions)),
+   field('سبب الإشعار',creditReason,value=>setCreditReason(value)),
+   h('label',{className:'flex items-center gap-2 text-sm font-bold text-slate-700'},h('input',{type:'checkbox',checked:creditGoods,onChange:event=>setCreditGoods(Boolean(event.target.checked))}),'بضاعة عائدة فعليًا إلى المخزن')
+  ),
+  source?h('p',{className:'text-xs text-slate-600'},'الفاتورة '+String(source.number||'')+' — '+String(source.partyName||'')+' — الإجمالي '+fmt(source.totals&&source.totals.total||0)+' ج.م — الإجمالي المخصوم بإشعارات سابقة '+fmt(source.creditedTotal||0)+' ج.م'):null,
+  creditRows.length?table(['#','البيان','النوع','الكمية المفوترة','المتبقي','سعر الوحدة','الكمية المرتجعة','قيمة الإشعار'],rowInputs,{hideSearch:true}):null,
+  creditRows.length?h('div',{className:'flex flex-wrap items-center gap-2'},button('إنشاء الإشعار وإرساله للمراجعة',submitCredit,'primary',creditBusy||!canFinance('invoices','add'))):null,
+  noteRows.length?table(['التاريخ','الرقم','العميل / المورد','الفاتورة المصدر','السبب','بضاعة عائدة','الإجمالي','الحالة','القيد'],noteRows,{maxHeight:'min(50dvh, 480px)',overflowY:'auto'}):h('p',{className:'text-xs text-slate-500'},'لا توجد إشعارات دائنة بعد.')
+ ));
+};
 const yearCloseContent=()=>{
  const year=String(closeYear||today()).slice(0,4);
  const equityAccounts=accounts.filter(account=>account&&account.type==='equity'&&!account.isGroup&&account.active!==false&&!account.subledgerType&&!account.isControl).map(account=>({value:String(account.code),label:String(account.code)+' — '+account.name}));
@@ -7076,8 +7142,24 @@ const salesRegisterContent=()=>{
    button('تصدير CSV',exportRegister,'success',!canExportFinancialReport())
   ),
   data.rows.length?table(['التاريخ','رقم الفاتورة','العميل','الصافي','الضريبة','ضرائب أخرى','الإجمالي','المسدد','المتبقي','القيد'],bodyRows.concat([totalRow]),{maxHeight:'min(58dvh, 560px)',overflowY:'auto',scrollbarGutter:'stable'}):h('p',{className:'rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600'},'لا توجد فواتير مبيعات مرحلة من '+period.from+' إلى '+period.to+'.'),
+  data.creditNotes.length?h('div',{className:'space-y-2'},
+   h('p',{className:'text-sm font-bold text-slate-800'},'الإشعارات الدائنة على فواتير المبيعات'),
+   table(['التاريخ','رقم الإشعار','العميل','الفاتورة المصدر','السبب','بضاعة مرتجعة','الصافي','الضريبة','الإجمالي','القيد'],data.creditNotes.map(row=>h('tr',{key:row.id,className:'border-t'},
+    h('td',{className:'p-2 whitespace-nowrap'},row.date||'—'),
+    h('td',{className:'p-2 font-bold'},row.number||'—'),
+    h('td',{className:'p-2'},row.partyName||'—'),
+    h('td',{className:'p-2'},row.sourceInvoiceNumber||'—'),
+    h('td',{className:'p-2'},row.reason||'—'),
+    h('td',{className:'p-2'},row.goodsReturned?'نعم':'لا'),
+    h('td',{className:'p-2 text-end'},fmt(row.net)),
+    h('td',{className:'p-2 text-end'},fmt(row.vat)),
+    h('td',{className:'p-2 text-end font-bold'},fmt(row.total)),
+    h('td',{className:'p-2'},row.journalId?h('button',{type:'button',className:'text-blue-700 underline',onClick:()=>openStatementJournal(row.journalId)},row.journalNumber||row.journalId):'—')
+   )).concat([h('tr',{className:'border-t bg-slate-100 font-bold'},h('td',{className:'p-2'},'الإجمالي'),h('td',{className:'p-2'},String(data.creditNotes.length)+' إشعار'),h('td',{className:'p-2'},''),h('td',{className:'p-2'},''),h('td',{className:'p-2'},''),h('td',{className:'p-2'},''),h('td',{className:'p-2 text-end'},fmt(data.creditTotals.net)),h('td',{className:'p-2 text-end'},fmt(data.creditTotals.vat)),h('td',{className:'p-2 text-end'},fmt(data.creditTotals.total)),h('td',{className:'p-2'},''))]),{hideSearch:true})
+  ):null,
   h('div',{className:'rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1 text-xs text-slate-700'},
    h('p',null,'عدد الفواتير المرحلة: '+data.rows.length+' — الإجمالي: '+fmt(data.totals.total)+' ج.م — الصافي: '+fmt(data.totals.net)+' ج.م — الضريبة: '+fmt(data.totals.vat)+' ج.م'),
+   data.creditNotes.length?h('p',null,'الإشعارات الدائنة في نفس الفترة: '+data.creditNotes.length+' — الصافي '+fmt(data.creditTotals.net)+' ج.م — الضريبة '+fmt(data.creditTotals.vat)+' ج.م — الإجمالي '+fmt(data.creditTotals.total)+' ج.م (تُخصم من المبيعات والضريبة المخرجة)'):null,
    h('p',null,'المسدد: '+fmt(data.totals.paid)+' ج.م — المتبقي: '+fmt(data.totals.remaining)+' ج.م'),
    data.pending?h('p',{className:'font-bold text-amber-700'},'فواتير مبيعات في نفس الفترة لم تُرحّل بعد ولم تدخل السجل: '+String(data.pending)):null
   )
@@ -7133,7 +7215,7 @@ const customerAgingContent=()=>{
 const renderReports=()=>panel('القوائم والتقارير المالية','تقارير تفصيلية من القيود المرحلة فقط. ميزان المراجعة والمركز المالي تراكميان حتى نهاية الفترة، وقائمة الدخل والتدفقات لحركة الفترة المحددة. اضغط أسماء الحسابات أو أرقام القيود للانتقال إلى التفاصيل.',h('div',{className:'space-y-3'},
   h('div',{className:'rounded-2xl border bg-slate-50 p-3 space-y-2'},
    h('div',{className:'flex flex-wrap justify-between items-center gap-2'},h('p',{className:'text-xs text-slate-500'},'عملة العرض: جنيه مصري · الفترة: '+period.from+' إلى '+period.to+' · بداية الدفاتر: '+(accountingStartMonth||'غير محددة')),button('تصدير جميع القوائم إلى ملف Excel واحد',()=>{const node=document.querySelector('[data-pest-export-scope="all-statements"]');exportSectionContent(node,'excel');},'success',!canExportFinancialReport())),
-   h('div',{className:'grid md:grid-cols-4 gap-3'},field('من شهر',period.from,v=>setPeriod(o=>Object.assign({},o,{from:v})),'month'),field('إلى شهر',period.to,v=>setPeriod(o=>Object.assign({},o,{to:v})),'month'),select('القائمة المالية',report,v=>setReport(v),[{value:'trial',label:'ميزان المراجعة التفصيلي'},{value:'income',label:'قائمة الدخل التفصيلية'},{value:'balance',label:'قائمة المركز المالي التفصيلية'},{value:'cashflow',label:'قائمة التدفقات النقدية'},{value:'ledger',label:'دفتر الأستاذ العام'},{value:'aging',label:'أعمار أرصدة العملاء'},{value:'salesRegister',label:'سجل فواتير المبيعات'},{value:'yearClose',label:'إقفال السنة المالية'}]),button('تحديث البيانات',loadPeriod,'primary'))),
+   h('div',{className:'grid md:grid-cols-4 gap-3'},field('من شهر',period.from,v=>setPeriod(o=>Object.assign({},o,{from:v})),'month'),field('إلى شهر',period.to,v=>setPeriod(o=>Object.assign({},o,{to:v})),'month'),select('القائمة المالية',report,v=>setReport(v),[{value:'trial',label:'ميزان المراجعة التفصيلي'},{value:'income',label:'قائمة الدخل التفصيلية'},{value:'balance',label:'قائمة المركز المالي التفصيلية'},{value:'cashflow',label:'قائمة التدفقات النقدية'},{value:'ledger',label:'دفتر الأستاذ العام'},{value:'aging',label:'أعمار أرصدة العملاء'},{value:'salesRegister',label:'سجل فواتير المبيعات'},{value:'yearClose',label:'إقفال السنة المالية'},{value:'creditNotes',label:'الإشعارات الدائنة والمرتجعات'}]),button('تحديث البيانات',loadPeriod,'primary'))),
   trialBalanceTotals,
   fullStatementsExportNode(),
   report==='trial'?h('div',{className:'space-y-3'},panel('ميزان المراجعة — حسابات تفصيلية وتجميعية','الافتتاحي + حركة الفترة = الختامي. الأرصدة التجميعية تتضمن الأرصدة التابعة ولا تدخل مرتين في الإجماليات.',table(['كود','الحساب (اضغط لفتح الكشف)','افتتاحي مدين','افتتاحي دائن','حركة مدين','حركة دائن','ختامي مدين','ختامي دائن'],trialBalanceRows))):null,
@@ -7144,6 +7226,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   report==='aging'?customerAgingContent():null,
   report==='salesRegister'?salesRegisterContent():null,
   report==='yearClose'?yearCloseContent():null,
+  report==='creditNotes'?creditNoteContent():null,
   button('تصدير ميزان المراجعة CSV',()=>dl('financial-trial-balance.csv',[['Code','Account','Opening Debit','Opening Credit','Period Debit','Period Credit','Closing Debit','Closing Credit'],...balanceTrial.map(x=>[x.account.code,x.account.name,x.opening.debit,x.opening.credit,x.activity.debit,x.activity.credit,x.ending.debit,x.ending.credit])].map(row=>row.map(value=>'"'+String(value==null?'':value).replace(/"/g,'""')+'"').join(',')).join('\n'))),
   null
  ));

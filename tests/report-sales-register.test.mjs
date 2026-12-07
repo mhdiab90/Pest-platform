@@ -64,3 +64,17 @@ test("the register is reachable from the reports tab and is read-only", () => {
   assert.match(source, /report==='salesRegister'\?salesRegisterContent\(\):null/);
   assert.match(source, /buildSalesRegister\(documents,period\.from,period\.to\)/);
 });
+
+test("credit notes on sales invoices appear in their own section with totals", () => {
+  const { buildSalesRegister } = loadHelpers();
+  const result = buildSalesRegister(docs.concat([
+    { id: "cn1", type: "creditNote", invoiceType: "sales", status: "posted", date: "2026-11-05", number: "CN-2026-0001", partyName: "Alpha", sourceInvoiceNumber: "S-2026-0002", reason: "مرتجع", goodsReturned: true, totals: { net: 300, vat: 42, total: 342 }, journalId: "j9", journalNumber: "JV-9" },
+    { id: "cn2", type: "creditNote", invoiceType: "sales", status: "pending_review", date: "2026-11-06", number: "CN-2026-0002", totals: { net: 100, vat: 14, total: 114 } },
+  ]), "2026-10", "2026-11");
+  assert.equal(result.creditNotes.length, 1, "only posted notes are counted");
+  assert.equal(result.creditNotes[0].number, "CN-2026-0001");
+  assert.equal(result.creditNotes[0].goodsReturned, true);
+  assert.equal(result.creditTotals.total, 342);
+  assert.equal(result.creditTotals.vat, 42);
+  assert.equal(result.rows.length, 2, "credit notes do not enter the invoice rows");
+});
