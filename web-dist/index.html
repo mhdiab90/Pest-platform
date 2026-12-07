@@ -328,7 +328,10 @@
       --panel-title:color-mix(in srgb,var(--brand) 55%,#0f172a);
     }
     .app-workspace table thead th,
-    .pest-finance-workspace table thead th{background:var(--thead-bg)!important;color:var(--thead-fg)!important;box-shadow:0 1px 0 var(--data-line)!important}
+    .pest-finance-table-controls{row-gap:.5rem}
+.pest-finance-table-controls .pest-grid-toolbar,.pest-finance-table-controls .pest-grid-toolbar>*{display:contents}
+.pest-finance-table-controls .pest-grid-toolbar .pest-grid-sort-hint{display:none}
+.pest-finance-workspace table thead th{background:var(--thead-bg)!important;color:var(--thead-fg)!important;box-shadow:0 1px 0 var(--data-line)!important}
     .app-workspace .pest-finance-workspace .pest-finance-table thead th,
     .app-workspace .pest-finance-table thead th,
     .pest-finance-workspace .pest-finance-table thead th{background:var(--thead-bg)!important;color:var(--thead-fg)!important}
@@ -1082,7 +1085,7 @@
 <script src="./capacitor-bridge.js" defer></script>
 <script>
 (() => {
-  const bundleUrl = "./app.dd41a17639a69559.js";
+  const bundleUrl = "./app.4f04972605c7319e.js";
   const root = () => document.getElementById("root");
   let lastStartupError = "";
   let finished = false;

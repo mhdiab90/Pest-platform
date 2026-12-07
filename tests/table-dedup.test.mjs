@@ -25,3 +25,11 @@ test("the injected grid toolbar adds its own search box only when the table has 
   assert.ok(bundle.includes('closest(".pest-finance-table-container")'), "the shipped web bundle must carry the container lookup");
   assert.ok(bundle.includes('input[type="search"]'), "the shipped web bundle must carry the native-search check");
 });
+
+test("one table, one control row: search, dates, filter builder, count, exports and paging share it", () => {
+  assert.match(moduleSource, /className:'pest-finance-table-controls flex flex-wrap items-end justify-between gap-2 mb-2 no-print'/);
+  assert.match(moduleSource, /h\('div',\{key:'gridslot','data-pest-grid-slot':'true',style:\{display:'contents'\}\}\),/);
+  assert.match(shell, /const gridSlot=anchor&&anchor\.querySelector\?anchor\.querySelector\("\[data-pest-grid-slot\]"\):null;/);
+  assert.match(shell, /if\(gridSlot\)gridSlot\.append\(toolbar\);else if\(anchor\)anchor\.insertBefore\(toolbar,host\);/);
+  assert.match(shell, /\.pest-finance-table-controls \.pest-grid-toolbar,\.pest-finance-table-controls \.pest-grid-toolbar>\*\{display:contents\}/);
+});

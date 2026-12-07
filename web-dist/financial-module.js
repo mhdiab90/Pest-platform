@@ -2370,16 +2370,17 @@ const panel=(title,sub,child)=>{
    scrollbarGutter:'stable'
   },scrollStyle||{});
   return h('div',{'data-pest-export-scope':'table','data-pest-export-title':exportTitle,className:'min-w-0 pest-finance-table-container'},
-   (showSearch||dateFilterVisible)?h('div',{className:'flex flex-wrap items-end justify-between gap-2 mb-2 no-print'},
+   h('div',{className:'pest-finance-table-controls flex flex-wrap items-end justify-between gap-2 mb-2 no-print'},
     showSearch?h('div',{className:'min-w-[220px] flex-1 max-w-xl'},field(t('بحث شامل','Comprehensive search'),screenTableSearch,setScreenTableSearch,'search')):null,
     dateFilterVisible?h('div',{className:'flex flex-wrap items-end gap-2'},
      field('من تاريخ',screenDateFilter.from,value=>setScreenDateFilters(old=>Object.assign({},old,{[tab]:Object.assign({},old[tab]||{from:'',to:''},{from:value})})),'date'),
      field('إلى تاريخ',screenDateFilter.to,value=>setScreenDateFilters(old=>Object.assign({},old,{[tab]:Object.assign({},old[tab]||{from:'',to:''},{to:value})})),'date'),
      (screenDateFilter.from||screenDateFilter.to)?button('مسح فترة التاريخ',()=>setScreenDateFilters(old=>Object.assign({},old,{[tab]:{from:'',to:''}})),'muted'):null
     ):null,
-    showSearch&&screenTableSearch?button(t('مسح البحث','Clear search'),()=>setScreenTableSearch(''),'muted'):null
-   ):null,
-   canExportFinancialReport()?h('div',{className:'flex justify-end mb-2'},exportToolbar(null,exportTitle)):null,
+    showSearch&&screenTableSearch?button(t('مسح البحث','Clear search'),()=>setScreenTableSearch(''),'muted'):null,
+    h('div',{key:'gridslot','data-pest-grid-slot':'true',style:{display:'contents'}}),
+    canExportFinancialReport()?h('div',{className:'flex justify-end'},exportToolbar(null,exportTitle)):null
+   ),
    h('div',{role:'region','aria-label':'جدول '+exportTitle+' — مساحة تمرير مستقلة',tabIndex:0,className:'overflow-auto border border-slate-200 rounded-xl max-w-full bg-white shadow-sm pest-finance-table-wrap',style:tableScrollStyle},
     h('table',{dir:rtl?'rtl':'ltr',className:'w-full '+(options&&options.compact?'text-xs':'text-sm')+' text-right pest-finance-table'+(options&&options.compact?' pest-finance-table-compact':'')},
      h('thead',{className:'bg-slate-50'},h('tr',null,headers.map(x=>h('th',{key:x,className:'sticky top-0 z-10 bg-slate-50 '+(options&&options.compact?'px-2 py-2 text-xs':'p-3')+' whitespace-nowrap text-right align-middle font-extrabold text-slate-600 border-b border-slate-200'},x)))),
