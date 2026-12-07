@@ -485,6 +485,27 @@
     .app-workspace .text-slate-500,.pest-finance-workspace .text-slate-500{color:var(--ink-muted)!important}
     .app-workspace .text-amber-700,.pest-finance-workspace .text-amber-700,
     .app-workspace .text-amber-800,.pest-finance-workspace .text-amber-800{color:#92400e!important}
+
+    /* Compact top navigation: one group row, one recent row, no wasted padding */
+    .app-nav-grid-top{display:flex;flex-wrap:nowrap;align-items:stretch;gap:2px;overflow-x:auto;scrollbar-width:thin;padding:0}
+    .app-nav-grid-top .app-nav-group{position:relative;margin:0}
+    .app-nav-grid-top .app-nav-parent{padding:9px 12px;border-radius:8px;font-size:.93rem;font-weight:700;color:#334155;white-space:nowrap}
+    .app-nav-grid-top .app-nav-parent:hover{background:#eef2f7}
+    .app-nav-grid-top .app-nav-group.has-active .app-nav-parent{color:var(--brand);background:var(--brand-soft)}
+    .app-nav-grid-top .app-nav-children{position:absolute;inset-inline-start:0;top:100%;z-index:60;margin:4px 0 0;padding:8px;min-width:260px;background:#fff;border:1px solid #d7e0ea;border-radius:12px;box-shadow:0 18px 40px rgba(15,23,42,.18)}
+    .app-nav-grid-top .app-nav-child{font-size:.9rem;padding:7px 9px;border-radius:7px}
+    .app-nav-icon-rail.is-horizontal{display:none!important}
+    .app-recent-screens.is-top{margin:0;padding:6px 12px;border-bottom:1px solid #e6edf4;display:flex;align-items:center;gap:10px;min-height:38px}
+    .app-recent-screens.is-top .app-recent-heading{font-size:.72rem;font-weight:800;color:#64748b;white-space:nowrap}
+    .app-recent-screens.is-top .app-recent-list{display:flex;align-items:center;gap:6px;overflow-x:auto;scrollbar-width:thin}
+    .app-recent-item{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 8px;border:1px solid #d7e0ea;border-radius:999px;background:#fff;font-size:.8rem;font-weight:600;color:#334155;white-space:nowrap}
+    .app-recent-item.active{border-color:color-mix(in srgb,var(--brand) 45%,#d7e0ea);background:var(--brand-soft);color:var(--brand)}
+    .app-recent-remove{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;font-size:.72rem;line-height:1;color:#94a3b8}
+    .app-recent-remove:hover{background:#e2e8f0;color:#334155}
+    body[data-pest-nav-mode="top"] .pest-fin-tabs{display:none!important}
+    /* RTL numbers: keep the minus sign on the left of the figure and stop digits reordering */
+    .app-workspace .tabular-nums,
+    .pest-finance-workspace .tabular-nums{direction:ltr;unicode-bidi:isolate;text-align:inherit}
 </style>
   <style>
     .attachment-workspace-docked{margin-inline-end:var(--attachment-preview-width,min(42vw,680px));width:auto;flex:1 1 auto;min-width:0;transition:margin .16s}
@@ -2148,6 +2169,7 @@ function App(){
   const attachmentMarkupHistoryRef=useRef([]);
   const [tab,setTab] = useState('appLauncher');
   const [screenHistory,setScreenHistory] = useState([]);
+ const [financeScreenId,setFinanceScreenId] = useState('');
   const previousTabRef=useRef('appLauncher');
   const skipNavigationHistoryRef=useRef(false);
   const [navPreferences,setNavPreferences] = useState({uid:'',mode:'side',recent:[]});
@@ -7065,7 +7087,8 @@ function App(){
     return {...t,runningBalance:custodyStatementRunning};
   }).filter(t=>!custodyStatementSearch.trim()||includesText([t.date,t.type,t.description,t.reference,t.projectCode,t.counterparty,t.counterpartyName,t.createdByName].join(' '),custodyStatementSearch.trim()));
   const custodyStatementStatusLabel=status=>status==='approved'?(rtl?'معتمدة':'Approved'):status==='rejected'?(rtl?'مرفوضة':'Rejected'):(rtl?'معلقة':'Pending');
-  const navGroups=[
+  const FINANCE_SCREENS=[{id:'fin:overview',label:'ملخص مالي',icon:'fa-circle-dot'},{id:'fin:journal',label:'القيود اليومية',icon:'fa-circle-dot'},{id:'fin:openingBalances',label:'الأرصدة الافتتاحية',icon:'fa-circle-dot'},{id:'fin:review',label:'المراجعة والاعتماد',icon:'fa-circle-dot'},{id:'fin:smartClosingReview',label:'الإقفال والمراجعة الذكية',icon:'fa-circle-dot'},{id:'fin:invoices',label:'فواتير العملاء والموردين',icon:'fa-circle-dot'},{id:'fin:assignments',label:'الإجراءات المحولة إليّ',icon:'fa-circle-dot'},{id:'fin:partyStatements',label:'كشوف الحسابات والأطراف',icon:'fa-circle-dot'},{id:'fin:partnerCurrent',label:'جاري الشركاء',icon:'fa-circle-dot'},{id:'fin:masters',label:'دليل الأكواد والبيانات الأساسية',icon:'fa-circle-dot'},{id:'fin:inventory',label:'حركة المخزن',icon:'fa-circle-dot'},{id:'fin:cash',label:'الخزينة والتحصيل والسداد',icon:'fa-circle-dot'},{id:'fin:bank',label:'كشوف البنوك',icon:'fa-circle-dot'},{id:'fin:tax',label:'الضرائب',icon:'fa-circle-dot'},{id:'fin:accountAnalysis',label:'تحليل الحسابات',icon:'fa-circle-dot'},{id:'fin:reports',label:'القوائم المالية',icon:'fa-circle-dot'},{id:'fin:legacyImport',label:'استيراد أرشيف القيود',icon:'fa-circle-dot'}];
+ const navGroups=[
     {id:'dashboard',label:tr('dashboard'),icon:'fa-gauge',tab:'dashboard'},
     {id:'master',label:rtl?'دليل الأكواد والبيانات الأساسية':'Master Codes & Master Data',icon:'fa-database',tab:'master'},
     {id:'pestCrmGroup',label:rtl?'إدارة المبيعات والعملاء':'Sales & Customer CRM',icon:'fa-handshake',children:[{id:'pestCrm',label:rtl?'PEST CRM — العملاء والعروض':'PEST CRM — Customers & Offers',icon:'fa-address-card'}]},
@@ -7080,11 +7103,13 @@ function App(){
   useEffect(()=>{if(tab==='announcements'&&!hasPermission('announcements','manage'))setTab('appLauncher');},[tab,currentUser?.role,currentUser?.permissions?.announcements?.manage]);
   useEffect(()=>{if(tab==='custodyStatement'&&!hasPermission('cashCustody','view'))setTab('appLauncher');},[tab,currentUser?.role,currentUser?.permissions?.cashCustody?.view]);
   const navGroupByTab={pestCrm:'pestCrmGroup',attachments:'settingsGroup',projects:'projectsGroup',projectDetail:'projectsGroup',statement:'financeGroup',financial:'financeGroup',cashCustody:'financeGroup',custodyStatement:'financeGroup',reports:'financeGroup',messages:'communicationGroup',tasks:'communicationGroup',announcements:'communicationGroup',settings:'settingsGroup',profile:'settingsGroup',companySettings:'settingsGroup',aiSettings:'settingsGroup',userRequests:'adminGroup',userManagement:'adminGroup',userPermissions:'adminGroup',auditLogs:'adminGroup'};
-  const visibleNavGroups=navGroups.map(group=>group.tab?group:({...group,children:(group.children||[]).filter(item=>canAccessTab(item.id))})).filter(group=>group.tab?canAccessTab(group.tab):(group.children||[]).length>0);
+  const visibleNavGroups=navGroups.map(group=>group.tab?group:({...group,children:(group.children||[]).filter(item=>canAccessTab(item.id))})).filter(group=>group.tab?canAccessTab(group.tab):(group.children||[]).length>0).map(group=>group.id==='financeGroup'?{...group,children:[...(group.children||[]),...FINANCE_SCREENS]}:group);
   const navCatalog=visibleNavGroups.flatMap(group=>group.tab?[{id:group.tab,label:group.label,icon:group.icon}]:((group.children||[]).map(item=>({...item}))));
-  const navMode=navPreferences.uid===(currentUser&&currentUser.uid)?navPreferences.mode:'side';
-  const recentNavItems=(navPreferences.uid===(currentUser&&currentUser.uid)?navPreferences.recent:[]).map(id=>navCatalog.find(item=>item.id===id)).filter(Boolean).slice(0,5);
-  const activeNavItem=navCatalog.find(item=>item.id===tab);
+  useEffect(()=>{const uid=currentUser&&currentUser.uid;if(!uid)return;try{if(!localStorage.getItem('pestNavigation:'+uid))setNavPreferences(old=>({...old,uid,mode:'top'}));}catch(_){}},[currentUser&&currentUser.uid]);
+ const navMode=navPreferences.uid===(currentUser&&currentUser.uid)?navPreferences.mode:'side';
+  const recentNavItems=(navPreferences.uid===(currentUser&&currentUser.uid)?navPreferences.recent:[]).map(id=>navCatalog.find(item=>item.id===id)).filter(Boolean).slice(0,6);
+  const activeNavId=(tab==='financial'&&financeScreenId)?('fin:'+financeScreenId):tab;
+ const activeNavItem=navCatalog.find(item=>item.id===activeNavId);
   const mainScreenAttachmentModules={dashboard:'dashboard',pestCrm:'pestCrm',projects:'projects',projectDetail:'projects',statement:'statement',cashCustody:'cashCustody',custodyStatement:'cashCustody',reports:'reports',messages:'messages',tasks:'tasks',announcements:'announcements',settings:'settings',attachments:'attachments',profile:'profile',companySettings:'admin',aiSettings:'admin',userRequests:'admin',userManagement:'admin',userPermissions:'admin',auditLogs:'admin'};
   useEffect(()=>{
     if(tab==='financial'||tab==='master'){setScreenAttachmentContext(null);return;}
@@ -7728,7 +7753,9 @@ function App(){
     });
   },[tab,currentUser&&currentUser.uid,navPreferences.uid]);
   useEffect(()=>{setExpandedNavGroup(navGroupByTab[tab]||'');},[tab,navMode]);
-  function navigateToTab(nextTab){if(nextTab==='appLauncher'){goHomeScreen();return;}if(!canAccessTab(nextTab)){alert(rtl?'ليس لديك صلاحية لفتح هذه الشاشة.':'You do not have permission to open this screen.');return;}setTab(nextTab);setExpandedNavGroup(navGroupByTab[nextTab]||'');setNotificationOpen(false);}
+  useEffect(()=>{const onTab=e=>{const id=e&&e.detail&&e.detail.id;if(id)setFinanceScreenId(String(id));};window.addEventListener('pest:finance-tab',onTab);return()=>window.removeEventListener('pest:finance-tab',onTab);},[]);
+ useEffect(()=>{try{document.body.dataset.pestNavMode=navMode;}catch(_){}},[navMode]);
+ function navigateToTab(nextTab){if(nextTab==='appLauncher'){goHomeScreen();return;}if(String(nextTab).indexOf('fin:')===0){const id=String(nextTab).slice(4);if(!canAccessTab('financial')){alert(rtl?'ليس لديك صلاحية لفتح هذه الشاشة.':'You do not have permission to open this screen.');return;}setTab('financial');setFinanceScreenId(id);if(typeof window.PEST_FINANCE_SET_TAB==='function'){window.PEST_FINANCE_SET_TAB(id);}setExpandedNavGroup('financeGroup');setNotificationOpen(false);return;}if(!canAccessTab(nextTab)){alert(rtl?'ليس لديك صلاحية لفتح هذه الشاشة.':'You do not have permission to open this screen.');return;}setTab(nextTab);setExpandedNavGroup(navGroupByTab[nextTab]||'');setNotificationOpen(false);}
   function beginAttachmentPreviewResize(event){
     if(event.pointerType==='mouse'&&event.button!==0)return;
     event.preventDefault();
@@ -7832,9 +7859,10 @@ function App(){
       {navCatalog.map(item=><button type="button" key={item.id} title={item.label} aria-label={item.label} aria-current={tab===item.id?'page':undefined} onClick={()=>navigateToTab(item.id)} className={'app-nav-icon-button '+(tab===item.id?'active':'')}><i className={'fas '+(item.icon||'fa-circle')}></i><span className="sr-only">{item.label}</span></button>)}
     </div>
   </div>;
-  const renderRecentScreens=()=>recentNavItems.length===0?null:<section className={'app-recent-screens'+(navMode==='top'?' is-top':'')}>
+  const removeRecentScreen=id=>{const uid=currentUser&&currentUser.uid;setNavPreferences(old=>old.uid===uid?{...old,recent:(old.recent||[]).filter(x=>x!==id)}:old);};
+ const renderRecentScreens=()=>recentNavItems.length===0?null:<section className={'app-recent-screens'+(navMode==='top'?' is-top':'')}>
     <div className="app-recent-heading"><i className="fas fa-clock-rotate-left"></i><span>{rtl?'آخر الشاشات':'Recent screens'}</span></div>
-    <div className="app-recent-list">{recentNavItems.map(item=><button type="button" key={item.id} title={item.label} onClick={()=>navigateToTab(item.id)} className={'app-recent-item '+(tab===item.id?'active':'')}><i className={'fas '+(item.icon||'fa-clock')}></i><span>{item.label}</span></button>)}</div>
+    <div className="app-recent-list">{recentNavItems.map(item=><button type="button" key={item.id} title={item.label} onClick={()=>navigateToTab(item.id)} className={'app-recent-item '+(activeNavId===item.id?'active':'')}><i className={'fas '+(item.icon||'fa-clock')}></i><span>{item.label}</span><span role="button" tabIndex={0} aria-label={rtl?'إزالة من آخر الشاشات':'Remove from recent'} title={rtl?'إزالة من آخر الشاشات':'Remove from recent'} className="app-recent-remove" onClick={ev=>{ev.stopPropagation();removeRecentScreen(item.id);}} onKeyDown={ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();ev.stopPropagation();removeRecentScreen(item.id);}}}>×</span></button>)}</div>
   </section>;
 
   if(!currentUser){

@@ -485,6 +485,27 @@
     .app-workspace .text-slate-500,.pest-finance-workspace .text-slate-500{color:var(--ink-muted)!important}
     .app-workspace .text-amber-700,.pest-finance-workspace .text-amber-700,
     .app-workspace .text-amber-800,.pest-finance-workspace .text-amber-800{color:#92400e!important}
+
+    /* Compact top navigation: one group row, one recent row, no wasted padding */
+    .app-nav-grid-top{display:flex;flex-wrap:nowrap;align-items:stretch;gap:2px;overflow-x:auto;scrollbar-width:thin;padding:0}
+    .app-nav-grid-top .app-nav-group{position:relative;margin:0}
+    .app-nav-grid-top .app-nav-parent{padding:9px 12px;border-radius:8px;font-size:.93rem;font-weight:700;color:#334155;white-space:nowrap}
+    .app-nav-grid-top .app-nav-parent:hover{background:#eef2f7}
+    .app-nav-grid-top .app-nav-group.has-active .app-nav-parent{color:var(--brand);background:var(--brand-soft)}
+    .app-nav-grid-top .app-nav-children{position:absolute;inset-inline-start:0;top:100%;z-index:60;margin:4px 0 0;padding:8px;min-width:260px;background:#fff;border:1px solid #d7e0ea;border-radius:12px;box-shadow:0 18px 40px rgba(15,23,42,.18)}
+    .app-nav-grid-top .app-nav-child{font-size:.9rem;padding:7px 9px;border-radius:7px}
+    .app-nav-icon-rail.is-horizontal{display:none!important}
+    .app-recent-screens.is-top{margin:0;padding:6px 12px;border-bottom:1px solid #e6edf4;display:flex;align-items:center;gap:10px;min-height:38px}
+    .app-recent-screens.is-top .app-recent-heading{font-size:.72rem;font-weight:800;color:#64748b;white-space:nowrap}
+    .app-recent-screens.is-top .app-recent-list{display:flex;align-items:center;gap:6px;overflow-x:auto;scrollbar-width:thin}
+    .app-recent-item{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 8px;border:1px solid #d7e0ea;border-radius:999px;background:#fff;font-size:.8rem;font-weight:600;color:#334155;white-space:nowrap}
+    .app-recent-item.active{border-color:color-mix(in srgb,var(--brand) 45%,#d7e0ea);background:var(--brand-soft);color:var(--brand)}
+    .app-recent-remove{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;font-size:.72rem;line-height:1;color:#94a3b8}
+    .app-recent-remove:hover{background:#e2e8f0;color:#334155}
+    body[data-pest-nav-mode="top"] .pest-fin-tabs{display:none!important}
+    /* RTL numbers: keep the minus sign on the left of the figure and stop digits reordering */
+    .app-workspace .tabular-nums,
+    .pest-finance-workspace .tabular-nums{direction:ltr;unicode-bidi:isolate;text-align:inherit}
 </style>
   <style>
     .attachment-workspace-docked{margin-inline-end:var(--attachment-preview-width,min(42vw,680px));width:auto;flex:1 1 auto;min-width:0;transition:margin .16s}
@@ -1058,7 +1079,7 @@
 <script src="./capacitor-bridge.js" defer></script>
 <script>
 (() => {
-  const bundleUrl = "./app.1aaaff37fcb6f539.js";
+  const bundleUrl = "./app.8755309c504564fd.js";
   const root = () => document.getElementById("root");
   let lastStartupError = "";
   let finished = false;
