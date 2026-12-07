@@ -495,7 +495,6 @@
     .app-nav-grid-top .app-nav-group.has-active .app-nav-parent{color:var(--brand);background:var(--brand-soft)}
     .app-nav-grid-top .app-nav-children{position:absolute;inset-inline-start:0;top:100%;z-index:60;margin:4px 0 0;padding:8px;min-width:260px;background:#fff;border:1px solid #d7e0ea;border-radius:12px;box-shadow:0 18px 40px rgba(15,23,42,.18)}
     .app-nav-grid-top .app-nav-child{font-size:.9rem;padding:7px 9px;border-radius:7px}
-    .app-nav-icon-rail.is-horizontal{display:none!important}
     .app-recent-screens.is-top{margin:0;padding:6px 12px;border-bottom:1px solid #e6edf4;display:flex;align-items:center;gap:10px;min-height:38px}
     .app-recent-screens.is-top .app-recent-heading{font-size:.72rem;font-weight:800;color:#64748b;white-space:nowrap}
     .app-recent-screens.is-top .app-recent-list{display:flex;align-items:center;gap:6px;overflow-x:auto;scrollbar-width:thin}
@@ -503,8 +502,7 @@
     .app-recent-item.active{border-color:color-mix(in srgb,var(--brand) 45%,#d7e0ea);background:var(--brand-soft);color:var(--brand)}
     .app-recent-remove{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;font-size:.72rem;line-height:1;color:#94a3b8}
     .app-recent-remove:hover{background:#e2e8f0;color:#334155}
-    .pest-fin-tabs{display:none!important}
-    /* Zebra rows tinted from the chosen theme colour */
+        /* Zebra rows tinted from the chosen theme colour */
     :root{--zebra-row:color-mix(in srgb,var(--brand) 7%,#fff)}
     .app-workspace table tbody tr:nth-child(even):not([class*="total"]):not([class*="subtotal"]){background:var(--zebra-row)!important}
     .app-workspace table tbody tr:nth-child(even):not([class*="total"]):not([class*="subtotal"])>td{background:var(--zebra-row)!important}
@@ -7110,7 +7108,7 @@ function App(){
   const navGroupByTab={pestCrm:'pestCrmGroup',attachments:'settingsGroup',projects:'projectsGroup',projectDetail:'projectsGroup',statement:'financeGroup',financial:'financeGroup',cashCustody:'financeGroup',custodyStatement:'financeGroup',reports:'financeGroup',messages:'communicationGroup',tasks:'communicationGroup',announcements:'communicationGroup',settings:'settingsGroup',profile:'settingsGroup',companySettings:'settingsGroup',aiSettings:'settingsGroup',userRequests:'adminGroup',userManagement:'adminGroup',userPermissions:'adminGroup',auditLogs:'adminGroup'};
   const visibleNavGroups=navGroups.map(group=>group.tab?group:({...group,children:(group.children||[]).filter(item=>canAccessTab(item.id))})).filter(group=>group.tab?canAccessTab(group.tab):(group.children||[]).length>0).map(group=>group.id==='financeGroup'?{...group,children:[...(group.children||[]),...FINANCE_SCREENS]}:group);
   const navCatalog=visibleNavGroups.flatMap(group=>group.tab?[{id:group.tab,label:group.label,icon:group.icon}]:((group.children||[]).map(item=>({...item}))));
-  useEffect(()=>{const uid=currentUser&&currentUser.uid;if(!uid)return;let stored=null;try{stored=JSON.parse(localStorage.getItem('pestNavigation:'+uid)||'null');}catch(_){stored=null;}setNavPreferences(old=>{if(old.uid===uid&&old.mode==='top')return old;return {uid,mode:'top',recent:Array.isArray(stored&&stored.recent)?stored.recent:(old.uid===uid?old.recent:[])};});try{localStorage.setItem('pestNavigation:'+uid,JSON.stringify({mode:'top',recent:Array.isArray(stored&&stored.recent)?stored.recent:[]}));}catch(_){}},[currentUser&&currentUser.uid]);
+  useEffect(()=>{const uid=currentUser&&currentUser.uid;if(!uid)return;let stored=null;try{stored=JSON.parse(localStorage.getItem('pestNavigation:'+uid)||'null');}catch(_){stored=null;}setNavPreferences(old=>{if(old.uid===uid&&old.mode==='side')return old;return {uid,mode:'side',recent:Array.isArray(stored&&stored.recent)?stored.recent:(old.uid===uid?old.recent:[])};});try{localStorage.setItem('pestNavigation:'+uid,JSON.stringify({mode:'side',recent:Array.isArray(stored&&stored.recent)?stored.recent:[]}));}catch(_){}},[currentUser&&currentUser.uid]);
  const navMode=navPreferences.uid===(currentUser&&currentUser.uid)?navPreferences.mode:'side';
   const recentNavItems=(navPreferences.uid===(currentUser&&currentUser.uid)?navPreferences.recent:[]).map(id=>navCatalog.find(item=>item.id===id)).filter(Boolean).slice(0,6);
   const activeNavId=(tab==='financial'&&financeScreenId)?('fin:'+financeScreenId):tab;

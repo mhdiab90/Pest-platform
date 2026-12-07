@@ -6,11 +6,11 @@ const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const mod = fs.readFileSync(new URL('../financial-module.js', import.meta.url), 'utf8');
 
 test('top navigation is the default shape for users without a saved preference', () => {
-  assert.ok(html.includes("return {uid,mode:'top',recent:"), 'top mode is not forced for every user');
-  assert.ok(html.includes("localStorage.setItem('pestNavigation:'+uid,JSON.stringify({mode:'top'"), 'stale sidebar preference not overwritten');
+  assert.ok(html.includes("return {uid,mode:'side',recent:"), 'sidebar mode is not forced for every user');
+  assert.ok(html.includes("localStorage.setItem('pestNavigation:'+uid,JSON.stringify({mode:'side'"), 'stale navigation preference not overwritten');
   assert.ok(html.includes("document.body.dataset.pestNavMode=navMode"), 'nav mode body flag missing');
-  assert.ok(html.includes('.pest-fin-tabs{display:none!important}'), 'finance strip can still draw');
-  assert.ok(html.includes('.app-nav-icon-rail.is-horizontal{display:none!important}'), 'duplicate icon rail not hidden');
+  assert.ok(!html.includes('.pest-fin-tabs{display:none!important}'), 'finance strip is still hidden');
+  assert.ok(!html.includes('.app-nav-icon-rail.is-horizontal{display:none!important}'), 'icon rail is still hidden');
 });
 
 test('every finance screen is reachable from the top menu', () => {
