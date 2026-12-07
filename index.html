@@ -1472,9 +1472,12 @@ function installPestSpreadsheetGrid(root){
     bar.setAttribute("data-pest-grid-toolbar","true");bar.setAttribute("data-pest-export-actions","true");
     bar.setAttribute("dir",arabic()?"rtl":"ltr");
     const first=el("div","pest-grid-toolbar-main");
+    const nativeHost=state.table&&state.table.closest?state.table.closest(".pest-finance-table-container"):null;
+    const hasNativeSearch=Boolean(nativeHost&&nativeHost.querySelector&&nativeHost.querySelector('input[type="search"]'));
     const search=el("input","pest-grid-input");search.type="search";search.placeholder=t.searchPlaceholder;search.setAttribute("aria-label",t.search);
     search.addEventListener("input",()=>{state.search=search.value;state.page=1;apply(state,key);});
-    state.searchInput=search;first.append(labelWrap(t.search,search));
+    state.searchInput=search;
+    if(!hasNativeSearch)first.append(labelWrap(t.search,search));
     const column=selectControl(),operator=selectControl(),value=el("input","pest-grid-input");value.type="text";value.placeholder=t.value;
     const valueWrap=el("div","pest-grid-filter-value-wrap");valueWrap.append(value);
     const suggestionMenu=el("div","pest-grid-filter-suggestions");suggestionMenu.hidden=true;
@@ -1782,6 +1785,15 @@ function installPestSpreadsheetGrid(root){
     const headerRefsChanged=!state.headerCells||headCells.length!==state.headerCells.length||headCells.some((cell,index)=>state.headerCells[index]!==cell);
     const sig=signature(table,liveRows),newTable=state.table!==table,newHeaders=headers.join("\u241f")!==state.columnSignature||headerRefsChanged,newData=sig!==state.contentSignature||refsChanged;
     state.table=table;table.classList.add("pest-grid-enhanced");
+    if(state.searchInput&&state.searchInput.isConnected&&state.searchInput.parentNode){
+      const gridHost=table.closest?table.closest(".pest-finance-table-container"):null;
+      const nativeSearch=gridHost?gridHost.querySelector('input[type="search"]'):null;
+      if(nativeSearch&&nativeSearch!==state.searchInput){
+        const wrap=state.searchInput.closest(".pest-grid-control")||state.searchInput.parentElement;
+        if(wrap&&wrap.parentNode)wrap.remove();
+        state.search="";
+      }
+    }
     if(newTable||newHeaders||newData){
       state.headers=headers;state.headerCells=headCells;state.columnSignature=headers.join("\u241f");state.baseRows=liveRows;state.contentSignature=sig;
       const validKeys=new Set(state.baseRows.map((row,index)=>rowKey(row,index)));
