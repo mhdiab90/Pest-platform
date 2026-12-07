@@ -2604,7 +2604,8 @@ export async function handleFinancialRequest(ctx){
     let attributedQty=0,attributedValue=0;
     Object.values(movements).forEach(movement=>{
      if(!inventoryMovementIsActive(movement)||String(movement.itemCode||"")!==itemCode||String(movement.warehouseCode||"default")!==warehouseCode||Number(movement.quantity||0)>=0)return;
-     const allocations=Array.isArray(movement.supplierAllocations)?movement.supplierAllocations:[];
+     const nestedAllocations=Array.isArray(movement.stockIssueLines)?movement.stockIssueLines.filter(row=>row&&String(row.itemCode||itemCode)===itemCode&&String(row.warehouseCode||warehouseCode)===warehouseCode).flatMap(row=>Array.isArray(row.supplierAllocations)?row.supplierAllocations:Array.isArray(row.stockLotAllocations)?row.stockLotAllocations:[]):[];
+     const allocations=Array.isArray(movement.supplierAllocations)&&movement.supplierAllocations.length?movement.supplierAllocations:Array.isArray(movement.stockLotAllocations)&&movement.stockLotAllocations.length?movement.stockLotAllocations:nestedAllocations;
      if(!allocations.length)throw new Error("توجد حركة صرف للصنف "+itemCode+" دون توزيع كامل على فواتير الموردين؛ لا يمكن تحديد الكمية المتبقية من الفاتورة بأمان.");
      const allocatedQty=allocations.reduce((sum,allocation)=>sum+Number(allocation&&allocation.quantity||0),0),movementQty=Math.abs(Number(movement.quantity||0));
      if(Math.abs(allocatedQty-movementQty)>0.005)throw new Error("توزيع تكلفة حركة الصنف "+itemCode+" غير مكتمل؛ لا يمكن احتساب مردود المورد من هذه الحركة بأمان.");
