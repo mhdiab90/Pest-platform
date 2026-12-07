@@ -111,3 +111,15 @@ test("a VAT code of the wrong type is rejected",async()=>{
  const submitted=await h.invoke({action:"submitInvoice",type:"sales",date:"2026-12-06",number:"S-201",partyId:"CUSTOMER-01",currency:"EGP",taxCode:"VAT-IN-14",lines:[{description:"Wrong code",kind:"stock",itemCode:"ITEM-01",quantity:1,unitPrice:100,warehouseCode:"MAIN"}]});
  assert.ok(submitted.errors.some(text=>text.includes("لا يطابق نوع الفاتورة")));
 });
+
+test("invoice numbers are allocated per type and year and a typed number is kept",async()=>{
+ const h=harness();
+ const first=await h.invoke({action:"submitInvoice",type:"sales",date:"2026-12-06",partyId:"CUSTOMER-01",currency:"EGP",lines:[{description:"Sale one",kind:"stock",itemCode:"ITEM-01",quantity:1,unitPrice:100,warehouseCode:"MAIN"}]});
+ assert.equal(h.read("documents/"+first.id).number,"S-2026-0001");
+ const second=await h.invoke({action:"submitInvoice",type:"sales",date:"2026-12-07",partyId:"CUSTOMER-01",currency:"EGP",lines:[{description:"Sale two",kind:"stock",itemCode:"ITEM-01",quantity:1,unitPrice:100,warehouseCode:"MAIN"}]});
+ assert.equal(h.read("documents/"+second.id).number,"S-2026-0002");
+ const typed=await h.invoke({action:"submitInvoice",type:"sales",date:"2026-12-08",number:"S-2026-0045",partyId:"CUSTOMER-01",currency:"EGP",lines:[{description:"Typed number",kind:"stock",itemCode:"ITEM-01",quantity:1,unitPrice:100,warehouseCode:"MAIN"}]});
+ assert.equal(h.read("documents/"+typed.id).number,"S-2026-0045","a typed number is kept");
+ const after=await h.invoke({action:"submitInvoice",type:"sales",date:"2026-12-09",partyId:"CUSTOMER-01",currency:"EGP",lines:[{description:"After typed",kind:"stock",itemCode:"ITEM-01",quantity:1,unitPrice:100,warehouseCode:"MAIN"}]});
+ assert.equal(h.read("documents/"+after.id).number,"S-2026-0046","the counter follows a higher typed number");
+});

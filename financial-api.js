@@ -3499,7 +3499,12 @@ if(action==="forwardInvoiceAssignment"){
    inv.taxCode=standardVatCode;inv.taxType=standardVatType;inv.taxRate=Number(standardVat&&standardVat.rate!==undefined?standardVat.rate:14);inv.otherTaxes=normalizeInvoiceOtherTaxes(body.otherTaxes);
    if(!standardVat||standardVat.active===false||standardVat.taxType!==standardVatType)errors.push("كود ضريبة القيمة المضافة المحدد غير موجود أو غير نشط أو لا يطابق نوع الفاتورة.");
    else if(standardVat.effectiveFrom&&inv.date&&inv.date<String(standardVat.effectiveFrom))errors.push("كود ضريبة القيمة المضافة المحدد غير سارٍ بتاريخ الفاتورة.");
-   if(!inv.number)errors.push("رقم الفاتورة مطلوب");
+   const invoiceNumberYear=(inv.date||"").slice(0,4)||String(new Date().getFullYear()),invoiceNumberType=inv.invoiceType==="sales"?"sales":"purchase",invoiceNumberPrefix=invoiceNumberType==="sales"?"S":"P",invoiceNumberCounterPath="counters/invoiceNumber/"+invoiceNumberType+"/"+invoiceNumberYear,invoiceNumberCounter=await adminRead(invoiceNumberCounterPath),lastInvoiceNumberSeq=Number(invoiceNumberCounter&&invoiceNumberCounter.last||0);
+ let nextInvoiceNumberSeq=lastInvoiceNumberSeq;
+ {const typedNumber=String(inv.number||"").trim(),numberMatch=new RegExp("^"+invoiceNumberPrefix+"-"+invoiceNumberYear+"-(\\d+)$").exec(typedNumber);
+  if(!typedNumber){nextInvoiceNumberSeq=lastInvoiceNumberSeq+1;inv.number=invoiceNumberPrefix+"-"+invoiceNumberYear+"-"+String(nextInvoiceNumberSeq).padStart(4,"0");}
+  else if(numberMatch&&Number(numberMatch[1])>lastInvoiceNumberSeq)nextInvoiceNumberSeq=Number(numberMatch[1]);}
+ inv.invoiceNumberSeq=nextInvoiceNumberSeq;
    if(!/^\d{4}-\d{2}-\d{2}$/.test(inv.date)||!Number.isFinite(Date.parse(inv.date+"T00:00:00Z")))errors.push("تاريخ الفاتورة مطلوب أو غير صحيح.");
    if(inv.currency!=="EGP")errors.push("لا يمكن اعتماد فاتورة بعملة أجنبية قبل تفعيل أسعار الصرف وإعادة تقييم أرصدة العملات.");
    if(!inv.partyId)errors.push("اختيار العميل أو المورد مطلوب");
@@ -3550,7 +3555,8 @@ if(action==="forwardInvoiceAssignment"){
    inv.duplicateOf=duplicateMatch.documentId;
    inv.warnings=inv.duplicateOf?["مستند مشابه مسجل سابقًا: "+inv.duplicateOf]:[];
    inv.status=inv.duplicateOf?"duplicate_review":"pending_review";
-   const updates={};if(duplicateMatch.stale&&fingerprint)updates["documentFingerprints/"+fingerprint]=null;updates["documents/"+inv.id]=inv;updates["reviewQueue/"+inv.id]=reviewRecord(inv);
+   const updates={};if(duplicateMatch.stale&&fingerprint)updates["documentFingerprints/"+fingerprint]=null;if(nextInvoiceNumberSeq>0)updates[invoiceNumberCounterPath]={last:nextInvoiceNumberSeq,updatedAt:now,updatedBy:claims.sub};
+ updates["documents/"+inv.id]=inv;updates["reviewQueue/"+inv.id]=reviewRecord(inv);
    updates["audit/"+uid("AUD")]={action:"submit_invoice",documentId:inv.id,status:inv.status,errors:inv.errors,uid:claims.sub,createdAt:now};
    const originalSender=previous&&(previous.assignmentSenderUid||previous.createdBy)||claims.sub;
    if(previous&&previous.assignmentId){
