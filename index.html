@@ -2368,7 +2368,7 @@ function App(){
   // Company name and logo are intentionally public branding data; writes remain admin-only.
   useEffect(()=>{
     const ref=db.ref('companyInfo');
-    const handler=s=>{const value=s.val() || {};setCompanyInfo(value);setCompanyForm({name:value.name || '',logo:value.logo || '',phone:value.phone || '',email:value.email || '',address:value.address || '',taxNumber:value.taxNumber || '',commercialRegister:value.commercialRegister || '',website:value.website || ''});};
+    const handler=s=>{const value=s.val() || {};window.PEST_COMPANY_TAX_REGISTRATION_NUMBER=String(value.taxNumber||'').trim();setCompanyInfo(value);setCompanyForm({name:value.name || '',logo:value.logo || '',phone:value.phone || '',email:value.email || '',address:value.address || '',taxNumber:value.taxNumber || '',commercialRegister:value.commercialRegister || '',website:value.website || ''});};
     ref.on('value',handler,err=>console.error('Company settings listener:',err));
     return ()=>ref.off('value',handler);
   },[]);

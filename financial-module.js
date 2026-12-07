@@ -1,11 +1,12 @@
 (function(){
 'use strict';
 
-const COMPANY_TAX_REGISTRATION_NUMBER='589845268';
+const DEFAULT_COMPANY_TAX_REGISTRATION_NUMBER='589845268';
 const normalizeTaxRegistrationNumber=value=>String(value||'').replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[^0-9]/g,'');
+const companyTaxRegistrationNumber=()=>normalizeTaxRegistrationNumber((typeof window!=='undefined'&&window.PEST_COMPANY_TAX_REGISTRATION_NUMBER)||'')||DEFAULT_COMPANY_TAX_REGISTRATION_NUMBER;
 const detectEtaInvoiceDirection=extracted=>{
- const issuerIsCompany=normalizeTaxRegistrationNumber(extracted&&extracted.issuerTaxNumber)===COMPANY_TAX_REGISTRATION_NUMBER;
- const recipientIsCompany=normalizeTaxRegistrationNumber(extracted&&extracted.recipientTaxNumber)===COMPANY_TAX_REGISTRATION_NUMBER;
+ const issuerIsCompany=normalizeTaxRegistrationNumber(extracted&&extracted.issuerTaxNumber)===companyTaxRegistrationNumber();
+ const recipientIsCompany=normalizeTaxRegistrationNumber(extracted&&extracted.recipientTaxNumber)===companyTaxRegistrationNumber();
  return issuerIsCompany===recipientIsCompany?'':issuerIsCompany?'sales':'purchase';
 };
 const parseEtaPartyBlock=block=>{
@@ -2877,7 +2878,7 @@ const submitJournal=async()=>{
    const pageSummary=isPdf?'اكتملت قراءة '+pagesRead+' من '+totalPdfPages+' صفحة PDF.':'اكتملت قراءة صورة الفاتورة.';
    const detectedLabel=detectedDirection==='purchase'?'فاتورة مشتريات لصالح الشركة':detectedDirection==='sales'?'فاتورة مبيعات صادرة من الشركة':'';
    const directionNotice=detectedDirection
-    ?' تم التعرف على '+detectedLabel+' لأن الرقم الضريبي للشركة '+COMPANY_TAX_REGISTRATION_NUMBER+' ظهر في خانة '+(detectedDirection==='purchase'?'Recipients (To) / المستلم':'Issuer (From) / المُصدر')+'.'+(invoiceTypeManuallySelected&&directionMismatch?' لكن تم الإبقاء على اختيارك اليدوي وعدم تغييره.':invoiceTypeManuallySelected?' تم الالتزام باختيارك اليدوي.':' وتم ضبط نوع الفاتورة تلقائيًا.')
+    ?' تم التعرف على '+detectedLabel+' لأن الرقم الضريبي للشركة '+companyTaxRegistrationNumber()+' ظهر في خانة '+(detectedDirection==='purchase'?'Recipients (To) / المستلم':'Issuer (From) / المُصدر')+'.'+(invoiceTypeManuallySelected&&directionMismatch?' لكن تم الإبقاء على اختيارك اليدوي وعدم تغييره.':invoiceTypeManuallySelected?' تم الالتزام باختيارك اليدوي.':' وتم ضبط نوع الفاتورة تلقائيًا.')
     :(modelDirection&&modelDirection!==nextType?' تنبيه: اقتراح النموذج اختلف عن نوع الفاتورة المختار؛ تم الالتزام باختيارك اليدوي.':'');
    const codingCount=(detectedCodingSuggestions.party?1:0)+(detectedCodingSuggestions.items||[]).length;
    const codingNotice=codingCount?' تم العثور على '+codingCount+' سجل غير مسجل؛ فُتحت شاشة مراجعة التكويد.':' لم يتم العثور على طرف أو صنف يحتاج إلى تكويد جديد.';

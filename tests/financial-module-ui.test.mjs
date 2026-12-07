@@ -1794,3 +1794,9 @@ test("the CRM customer carries a finance client code without writing to the fina
   assert.ok(!/db\.ref\('clients'\)\.(set|update|push|remove)\(/.test(crmSource), "the CRM never writes finance clients");
   assert.ok(!/db\.ref\('parties'\)\.(set|update|push|remove)\(/.test(crmSource), "the CRM never writes finance parties");
 });
+
+test("the company tax registration number comes from company settings, not a fixed literal", () => {
+  assert.match(source, /window\.PEST_COMPANY_TAX_REGISTRATION_NUMBER/);
+  assert.match(source, /DEFAULT_COMPANY_TAX_REGISTRATION_NUMBER='589845268'/);
+  assert.match(indexHtml, /window\.PEST_COMPANY_TAX_REGISTRATION_NUMBER=String\(value\.taxNumber/);
+});
