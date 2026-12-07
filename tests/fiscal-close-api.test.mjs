@@ -164,5 +164,5 @@ test("review approval refuses an inventory adjustment that changes a closed fisc
     closedYears:{"2025":{year:"2025",journalId:"CLOSE-2025",journalNumber:"JE-CLOSE-2025"}}
   });
   await assert.rejects(()=>h.invoke({action:"review",id:"MOV-CLOSED",decision:"approve"}),/السنة المالية 2025 مقفلة/);
-  assert.equal(h.read("documents/MOV-CLOSED/status"),null);
+  assert.equal(h.read("documents/MOV-CLOSED/status"),"pending_review");
 });
