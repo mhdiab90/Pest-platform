@@ -42,6 +42,31 @@ const id=p=>p+'_'+(crypto.randomUUID?crypto.randomUUID().replace(/-/g,''):Date.n
 const n=v=>Number(v)||0;
 const fmt=v=>new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n(v));
 const journalSourceLabel=record=>{const sourceType=record&&record.openingBalance?'openingBalance':String(record&&record.sourceType||'manual');return ({openingBalance:'الأرصدة الافتتاحية',invoice:'فاتورة',cash:'الخزينة',bankLine:'البنك',projectEvent:'حدث مشروع',cashCustody:'عهدة شخصية',cashCustodyTransfer:'تحويل عهدة',partnerCurrentAccountTransfer:'تحويل جاري شريك',partnerCurrentAccountExpenseCorrection:'تصحيح جاري شريك',journalRevision:'تعديل معتمد لقيد',legacyImport:'استيراد أرشيف القيود',manual:'يدوي'}[sourceType]||sourceType||'يدوي');};
+/* aging-helpers:start */
+const AGING_BUCKETS=[{key:'d0',label:'0 - 30 يوم',max:30},{key:'d30',label:'31 - 60 يوم',max:60},{key:'d60',label:'61 - 90 يوم',max:90},{key:'d90',label:'91 - 180 يوم',max:180},{key:'d180',label:'أكثر من 180 يوم',max:Infinity}];
+const agingDayValue=value=>{const text=String(value||'').slice(0,10);if(!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(text))return null;const parsed=Date.parse(text+'T00:00:00Z');return Number.isNaN(parsed)?null:parsed;};
+const agingDays=(invoiceDate,asOf)=>{const from=agingDayValue(invoiceDate),to=agingDayValue(asOf);if(from===null||to===null)return 0;return Math.max(0,Math.round((to-from)/86400000));};
+const agingBucketKey=days=>{const value=Math.max(0,Math.floor(Number(days)||0));const bucket=AGING_BUCKETS.find(item=>value<=item.max);return bucket?bucket.key:'d180';};
+const buildAgingRows=(items,asOf)=>{
+ const parties=new Map();
+ (Array.isArray(items)?items:[]).forEach(item=>{
+  const remaining=Number(item&&item.remaining||0);
+  if(!(remaining>0.009))return;
+  const key=String(item.partyId||'');
+  if(!key)return;
+  if(!parties.has(key))parties.set(key,{partyId:key,partyName:String(item.partyName||key),cells:{},total:0,count:0,oldest:''});
+  const party=parties.get(key),bucketKey=agingBucketKey(agingDays(item.date,asOf)),dateText=String(item.date||'').slice(0,10);
+  party.cells[bucketKey]=(party.cells[bucketKey]||0)+remaining;
+  party.total+=remaining;
+  party.count+=1;
+  if(dateText&&(!party.oldest||dateText<party.oldest))party.oldest=dateText;
+ });
+ const rows=Array.from(parties.values()).sort((a,b)=>b.total-a.total||a.partyName.localeCompare(b.partyName,'ar'));
+ const totals={};
+ AGING_BUCKETS.forEach(bucket=>{totals[bucket.key]=rows.reduce((sum,row)=>sum+Number(row.cells[bucket.key]||0),0);});
+ return {rows:rows,totals:totals,openTotal:rows.reduce((sum,row)=>sum+row.total,0),invoiceCount:rows.reduce((sum,row)=>sum+row.count,0)};
+};
+/* aging-helpers:end */
 const dl=(name,txt)=>{const b=new Blob([txt],{type:'text/csv;charset=utf-8'}),u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1200);};
 function FinanceModule(props){
  const {db,currentUser,rtl:rtlProp,language,workerBase,userDirectory=[],can:permissionCheck}=props;
@@ -443,7 +468,7 @@ function FinanceModule(props){
  const legacyImportDocumentsRequestRef=React.useRef(0);
  const [journalModal,setJournalModal]=React.useState(null),[journalModalDraft,setJournalModalDraft]=React.useState(null),[journalModalAutoBalance,setJournalModalAutoBalance]=React.useState(null);
  const [clients,setClients]=React.useState([]),[vendors,setVendors]=React.useState([]),[projects,setProjects]=React.useState([]);
- const [period,setPeriod]=React.useState({from:today().slice(0,7),to:today().slice(0,7)}),[report,setReport]=React.useState('trial');
+ const [period,setPeriod]=React.useState({from:today().slice(0,7),to:today().slice(0,7)}),[report,setReport]=React.useState('trial'),[agingAsOf,setAgingAsOf]=React.useState(today());
  const [taxPeriod,setTaxPeriod]=React.useState(()=>({from:today().slice(0,7)+'-01',to:today()})),[taxReportDocuments,setTaxReportDocuments]=React.useState([]),[taxReportJournals,setTaxReportJournals]=React.useState([]),[taxReportLoading,setTaxReportLoading]=React.useState(false),[taxReportLoaded,setTaxReportLoaded]=React.useState(false),[taxReportError,setTaxReportError]=React.useState('');
  const [assignmentItems,setAssignmentItems]=React.useState([]),[sentAssignmentItems,setSentAssignmentItems]=React.useState([]),[selectedAssignmentId,setSelectedAssignmentId]=React.useState(''),[assignmentLines,setAssignmentLines]=React.useState([]),[assignmentHeader,setAssignmentHeader]=React.useState({}),[assignmentBusy,setAssignmentBusy]=React.useState(false),[assignmentInstruction,setAssignmentInstruction]=React.useState('مراجعة تصنيف البنود وتحديد الأكواد المخزنية أو حسابات المصروفات'),[assignmentUserUid,setAssignmentUserUid]=React.useState(''),[forwardUserUid,setForwardUserUid]=React.useState(''),[forwardInstruction,setForwardInstruction]=React.useState('استكمال ومراجعة بيانات الفاتورة'),[selectedAssignmentSource,setSelectedAssignmentSource]=React.useState('received'),[assignmentEditInstruction,setAssignmentEditInstruction]=React.useState('');
  const [selected,setSelected]=React.useState(null),[offset,setOffset]=React.useState('6100');
@@ -6924,10 +6949,57 @@ const fullStatementsExportNode=()=>{
   forceExpandAllFinancialPanels=false;
   return node;
 };
+const customerAgingContent=()=>{
+ const asOf=String(agingAsOf||today()).slice(0,10);
+ const items=[];
+ allClients.forEach(client=>{
+  const partyId=String(client.code||client.id||'');
+  if(!partyId)return;
+  partyInvoiceOptions('customer',partyId).forEach(doc=>{items.push({partyId:partyId,partyName:partyName(client),date:doc.date,remaining:n(doc._remaining)});});
+ });
+ const data=buildAgingRows(items,asOf);
+ const ledgerTotal=balanceFlat.filter(line=>String(line.accountCode||'').slice(0,4)==='1210'&&String(line.date||'').slice(0,10)<=asOf).reduce((sum,line)=>sum+n(line.debit)-n(line.credit),0);
+ const difference=data.openTotal-ledgerTotal;
+ const bodyRows=data.rows.map(row=>h('tr',{key:row.partyId,className:'border-t hover:bg-blue-50'},
+  h('td',{className:'p-2'},row.partyId),
+  h('td',{className:'p-2'},row.partyName),
+  ...AGING_BUCKETS.map(bucket=>h('td',{className:'p-2 text-end'},fmt(row.cells[bucket.key]||0))),
+  h('td',{className:'p-2 text-end font-bold'},fmt(row.total)),
+  h('td',{className:'p-2 text-center'},String(row.count)),
+  h('td',{className:'p-2'},row.oldest||'—')
+ ));
+ const totalRow=h('tr',{className:'border-t bg-slate-100 font-bold'},
+  h('td',{className:'p-2'},'الإجمالي'),
+  h('td',{className:'p-2'},String(data.rows.length)+' عميل'),
+  ...AGING_BUCKETS.map(bucket=>h('td',{className:'p-2 text-end'},fmt(data.totals[bucket.key]||0))),
+  h('td',{className:'p-2 text-end'},fmt(data.openTotal)),
+  h('td',{className:'p-2 text-center'},String(data.invoiceCount)),
+  h('td',{className:'p-2'},'—')
+ );
+ const exportAging=()=>{
+  const header=['Code','Customer'].concat(AGING_BUCKETS.map(bucket=>bucket.key)).concat(['Open Total','Invoices','Oldest Invoice']);
+  const lines=[header].concat(data.rows.map(row=>[row.partyId,row.partyName].concat(AGING_BUCKETS.map(bucket=>row.cells[bucket.key]||0)).concat([row.total,row.count,row.oldest])))
+   .concat([['','TOTAL'].concat(AGING_BUCKETS.map(bucket=>data.totals[bucket.key]||0)).concat([data.openTotal,data.invoiceCount,''])]);
+  dl('customer-aging-'+asOf+'.csv',lines.map(row=>row.map(value=>'"'+String(value==null?'':value).replace(/"/g,'""')+'"').join(',')).join('\n'));
+ };
+ return panel('أعمار أرصدة العملاء','توزيع المبالغ المفتوحة على فواتير المبيعات المرحلة حسب عمر الفاتورة حتى التاريخ المحدد. العمر يُحسب من تاريخ الفاتورة لأن المستند لا يحمل تاريخ استحقاق، ويشمل الفواتير المسجلة في القيود القديمة بلا مستند. أسفل الجدول مطابقة إجمالي المستندات المفتوحة مع رصيد حساب العملاء 1210 في الأستاذ.',h('div',{className:'space-y-3'},
+  h('div',{className:'grid md:grid-cols-3 gap-3 items-end'},
+   field('حتى تاريخ',agingAsOf,value=>setAgingAsOf(value),'date'),
+   h('div',{className:'flex items-end gap-2'},button('تصدير CSV',exportAging,'success',!canExportFinancialReport())),
+   h('p',{className:'text-xs text-slate-500'},'التاريخ الافتراضي هو اليوم. غيّره لعرض الأعمار كما كانت في تاريخ سابق.')
+  ),
+  data.rows.length?table(['كود العميل','العميل'].concat(AGING_BUCKETS.map(bucket=>bucket.label)).concat(['إجمالي المفتوح','عدد الفواتير','أقدم فاتورة']),bodyRows.concat([totalRow]),{maxHeight:'min(58dvh, 560px)',overflowY:'auto',scrollbarGutter:'stable'}):h('p',{className:'rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800'},'لا توجد مبالغ مفتوحة على العملاء حتى '+asOf+'.'),
+  h('div',{className:'rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1 text-xs text-slate-700'},
+   h('p',null,'إجمالي المستندات المفتوحة: '+fmt(data.openTotal)+' ج.م'),
+   h('p',null,'رصيد حساب العملاء 1210 في الأستاذ حتى '+asOf+': '+fmt(ledgerTotal)+' ج.م'),
+   h('p',{className:Math.abs(difference)<0.01?'font-bold text-emerald-700':'font-bold text-rose-700'},'الفرق: '+fmt(difference)+' ج.م'+(Math.abs(difference)<0.01?'':' — راجع الفواتير التي لم تُسجل لها قيود أو السدادات غير المرتبطة'))
+  )
+ ));
+};
 const renderReports=()=>panel('القوائم والتقارير المالية','تقارير تفصيلية من القيود المرحلة فقط. ميزان المراجعة والمركز المالي تراكميان حتى نهاية الفترة، وقائمة الدخل والتدفقات لحركة الفترة المحددة. اضغط أسماء الحسابات أو أرقام القيود للانتقال إلى التفاصيل.',h('div',{className:'space-y-3'},
   h('div',{className:'rounded-2xl border bg-slate-50 p-3 space-y-2'},
    h('div',{className:'flex flex-wrap justify-between items-center gap-2'},h('p',{className:'text-xs text-slate-500'},'عملة العرض: جنيه مصري · الفترة: '+period.from+' إلى '+period.to+' · بداية الدفاتر: '+(accountingStartMonth||'غير محددة')),button('تصدير جميع القوائم إلى ملف Excel واحد',()=>{const node=document.querySelector('[data-pest-export-scope="all-statements"]');exportSectionContent(node,'excel');},'success',!canExportFinancialReport())),
-   h('div',{className:'grid md:grid-cols-4 gap-3'},field('من شهر',period.from,v=>setPeriod(o=>Object.assign({},o,{from:v})),'month'),field('إلى شهر',period.to,v=>setPeriod(o=>Object.assign({},o,{to:v})),'month'),select('القائمة المالية',report,v=>setReport(v),[{value:'trial',label:'ميزان المراجعة التفصيلي'},{value:'income',label:'قائمة الدخل التفصيلية'},{value:'balance',label:'قائمة المركز المالي التفصيلية'},{value:'cashflow',label:'قائمة التدفقات النقدية'},{value:'ledger',label:'دفتر الأستاذ العام'}]),button('تحديث البيانات',loadPeriod,'primary'))),
+   h('div',{className:'grid md:grid-cols-4 gap-3'},field('من شهر',period.from,v=>setPeriod(o=>Object.assign({},o,{from:v})),'month'),field('إلى شهر',period.to,v=>setPeriod(o=>Object.assign({},o,{to:v})),'month'),select('القائمة المالية',report,v=>setReport(v),[{value:'trial',label:'ميزان المراجعة التفصيلي'},{value:'income',label:'قائمة الدخل التفصيلية'},{value:'balance',label:'قائمة المركز المالي التفصيلية'},{value:'cashflow',label:'قائمة التدفقات النقدية'},{value:'ledger',label:'دفتر الأستاذ العام'},{value:'aging',label:'أعمار أرصدة العملاء'}]),button('تحديث البيانات',loadPeriod,'primary'))),
   trialBalanceTotals,
   fullStatementsExportNode(),
   report==='trial'?h('div',{className:'space-y-3'},panel('ميزان المراجعة — حسابات تفصيلية وتجميعية','الافتتاحي + حركة الفترة = الختامي. الأرصدة التجميعية تتضمن الأرصدة التابعة ولا تدخل مرتين في الإجماليات.',table(['كود','الحساب (اضغط لفتح الكشف)','افتتاحي مدين','افتتاحي دائن','حركة مدين','حركة دائن','ختامي مدين','ختامي دائن'],trialBalanceRows))):null,
@@ -6935,6 +7007,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   report==='balance'?balanceSheetContent():null,
   report==='cashflow'?cashflowContent():null,
   report==='ledger'?ledgerContent():null,
+  report==='aging'?customerAgingContent():null,
   button('تصدير ميزان المراجعة CSV',()=>dl('financial-trial-balance.csv',[['Code','Account','Opening Debit','Opening Credit','Period Debit','Period Credit','Closing Debit','Closing Credit'],...balanceTrial.map(x=>[x.account.code,x.account.name,x.opening.debit,x.opening.credit,x.activity.debit,x.activity.credit,x.ending.debit,x.ending.credit])].map(row=>row.map(value=>'"'+String(value==null?'':value).replace(/"/g,'""')+'"').join(',')).join('\n'))),
   null
  ));
