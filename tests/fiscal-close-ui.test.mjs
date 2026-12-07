@@ -22,5 +22,9 @@ test("nothing in the app closes a year on its own", () => {
 test("the server refuses a closed year at every posting entry point", () => {
   assert.match(apiSource, /const assertYearOpen=async dateValue=>/);
   const guards = apiSource.match(/await assertYearOpen\(/g) || [];
-  assert.equal(guards.length, 6, "project events, invoices, cash, review approval, manual journals and credit notes are all guarded");
+  assert.ok(guards.length >= 20, "closed-year checks cover posting, review, inventory, imports and journal maintenance routes");
+  assert.match(apiSource, /await assertYearOpen\(next\.date\)/, "reviewed journal and invoice dates are guarded");
+  assert.match(apiSource, /await assertYearOpen\(reversalDate\)/, "journal reversal dates are guarded");
+  assert.match(apiSource, /await assertYearOpen\(firstTarget\.date\)/, "journal unpost and delete dates are guarded");
+  assert.match(apiSource, /await assertYearOpen\(doc\.date\)/, "approval and bank import source dates are guarded");
 });
