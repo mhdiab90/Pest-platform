@@ -42,6 +42,23 @@ const id=p=>p+'_'+(crypto.randomUUID?crypto.randomUUID().replace(/-/g,''):Date.n
 const n=v=>Number(v)||0;
 const fmt=v=>new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n(v));
 const journalSourceLabel=record=>{const sourceType=record&&record.openingBalance?'openingBalance':String(record&&record.sourceType||'manual');return ({openingBalance:'الأرصدة الافتتاحية',invoice:'فاتورة',cash:'الخزينة',bankLine:'البنك',projectEvent:'حدث مشروع',cashCustody:'عهدة شخصية',cashCustodyTransfer:'تحويل عهدة',partnerCurrentAccountTransfer:'تحويل جاري شريك',partnerCurrentAccountExpenseCorrection:'تصحيح جاري شريك',journalRevision:'تعديل معتمد لقيد',legacyImport:'استيراد أرشيف القيود',manual:'يدوي'}[sourceType]||sourceType||'يدوي');};
+/* sales-register-helpers:start */
+const salesRegisterMonthInRange=(dateText,from,to)=>{const month=String(dateText||'').slice(0,7);if(!month)return false;if(from&&month<String(from))return false;if(to&&month>String(to))return false;return true;};
+const salesRegisterLineNet=doc=>(Array.isArray(doc&&doc.lines)?doc.lines:[]).reduce((sum,line)=>sum+Number(line&&line.quantity||0)*Number(line&&line.unitPrice||0)-Number(line&&line.discount||0),0)-Number(doc&&doc.discount||0);
+const buildSalesRegister=(documents,from,to)=>{
+ const rows=(Array.isArray(documents)?documents:[]).filter(doc=>doc&&doc.type==='invoice'&&doc.invoiceType==='sales'&&doc.status==='posted'&&salesRegisterMonthInRange(doc.date,from,to)).map(doc=>{
+  const total=Number(doc.total||doc.totals&&doc.totals.total||0);
+  const net=doc.totals&&doc.totals.net!==undefined?Number(doc.totals.net):salesRegisterLineNet(doc);
+  const vat=doc.totals&&doc.totals.vat!==undefined?Number(doc.totals.vat):Number(doc.taxAmount||0);
+  const otherTax=Math.round((total-net-vat)*100)/100;
+  const paid=Number(doc.paidAmount||0);
+  return {id:String(doc.id||''),number:String(doc.number||''),date:String(doc.date||'').slice(0,10),partyId:String(doc.partyId||''),partyName:String(doc.partyName||doc.partyId||''),net:net,vat:vat,otherTax:otherTax,total:total,paid:paid,remaining:Math.max(0,total-paid),journalId:String(doc.journalId||doc.sourceJournalId||''),journalNumber:String(doc.journalNumber||'')};
+ }).sort((a,b)=>a.date.localeCompare(b.date)||a.number.localeCompare(b.number));
+ const totals=rows.reduce((acc,row)=>{acc.net+=row.net;acc.vat+=row.vat;acc.otherTax+=row.otherTax;acc.total+=row.total;acc.paid+=row.paid;acc.remaining+=row.remaining;return acc;},{net:0,vat:0,otherTax:0,total:0,paid:0,remaining:0});
+ const pending=(Array.isArray(documents)?documents:[]).filter(doc=>doc&&doc.type==='invoice'&&doc.invoiceType==='sales'&&doc.status!=='posted'&&salesRegisterMonthInRange(doc.date,from,to)).length;
+ return {rows:rows,totals:totals,pending:pending};
+};
+/* sales-register-helpers:end */
 /* aging-helpers:start */
 const AGING_BUCKETS=[{key:'d0',label:'0 - 30 يوم',max:30},{key:'d30',label:'31 - 60 يوم',max:60},{key:'d60',label:'61 - 90 يوم',max:90},{key:'d90',label:'91 - 180 يوم',max:180},{key:'d180',label:'أكثر من 180 يوم',max:Infinity}];
 const agingDayValue=value=>{const text=String(value||'').slice(0,10);if(!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(text))return null;const parsed=Date.parse(text+'T00:00:00Z');return Number.isNaN(parsed)?null:parsed;};
@@ -6949,6 +6966,52 @@ const fullStatementsExportNode=()=>{
   forceExpandAllFinancialPanels=false;
   return node;
 };
+const salesRegisterContent=()=>{
+ const data=buildSalesRegister(documents,period.from,period.to);
+ const bodyRows=data.rows.map(row=>h('tr',{key:row.id||row.number+row.date,className:'border-t hover:bg-blue-50'},
+  h('td',{className:'p-2 whitespace-nowrap'},row.date||'—'),
+  h('td',{className:'p-2 font-bold'},row.number||'—'),
+  h('td',{className:'p-2'},row.partyName||row.partyId||'—'),
+  h('td',{className:'p-2 text-end'},fmt(row.net)),
+  h('td',{className:'p-2 text-end'},fmt(row.vat)),
+  h('td',{className:'p-2 text-end'},fmt(row.otherTax)),
+  h('td',{className:'p-2 text-end font-bold'},fmt(row.total)),
+  h('td',{className:'p-2 text-end'},fmt(row.paid)),
+  h('td',{className:'p-2 text-end'},fmt(row.remaining)),
+  h('td',{className:'p-2'},row.journalId?h('button',{type:'button',className:'text-blue-700 underline',onClick:()=>openStatementJournal(row.journalId)},row.journalNumber||row.journalId):'—')
+ ));
+ const totalRow=h('tr',{className:'border-t bg-slate-100 font-bold'},
+  h('td',{className:'p-2'},'الإجمالي'),
+  h('td',{className:'p-2'},String(data.rows.length)+' فاتورة'),
+  h('td',{className:'p-2'},''),
+  h('td',{className:'p-2 text-end'},fmt(data.totals.net)),
+  h('td',{className:'p-2 text-end'},fmt(data.totals.vat)),
+  h('td',{className:'p-2 text-end'},fmt(data.totals.otherTax)),
+  h('td',{className:'p-2 text-end'},fmt(data.totals.total)),
+  h('td',{className:'p-2 text-end'},fmt(data.totals.paid)),
+  h('td',{className:'p-2 text-end'},fmt(data.totals.remaining)),
+  h('td',{className:'p-2'},'')
+ );
+ const exportRegister=()=>{
+  const lines=[['Date','Invoice','Customer','Net','VAT','Other Taxes','Total','Paid','Remaining','Journal']]
+   .concat(data.rows.map(row=>[row.date,row.number,row.partyName,row.net,row.vat,row.otherTax,row.total,row.paid,row.remaining,row.journalNumber||row.journalId]))
+   .concat([['TOTAL',String(data.rows.length),'',data.totals.net,data.totals.vat,data.totals.otherTax,data.totals.total,data.totals.paid,data.totals.remaining,'']]);
+  dl('sales-register-'+period.from+'-'+period.to+'.csv',lines.map(row=>row.map(value=>'"'+String(value==null?'':value).replace(/"/g,'""')+'"').join(',')).join('\n'));
+ };
+ return panel('سجل فواتير المبيعات','فواتير المبيعات المرحلة خلال الفترة المحددة مع تفصيل الصافي والضريبة والإجمالي والمسدد والمتبقي ورقم القيد. الفواتير غير المرحلة لا تدخل السجل وتُعرض أعدادها أسفله.',h('div',{className:'space-y-3'},
+  h('div',{className:'flex flex-wrap items-end gap-3'},
+   field('من شهر',period.from,value=>setPeriod(old=>Object.assign({},old,{from:value})),'month'),
+   field('إلى شهر',period.to,value=>setPeriod(old=>Object.assign({},old,{to:value})),'month'),
+   button('تصدير CSV',exportRegister,'success',!canExportFinancialReport())
+  ),
+  data.rows.length?table(['التاريخ','رقم الفاتورة','العميل','الصافي','الضريبة','ضرائب أخرى','الإجمالي','المسدد','المتبقي','القيد'],bodyRows.concat([totalRow]),{maxHeight:'min(58dvh, 560px)',overflowY:'auto',scrollbarGutter:'stable'}):h('p',{className:'rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600'},'لا توجد فواتير مبيعات مرحلة من '+period.from+' إلى '+period.to+'.'),
+  h('div',{className:'rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1 text-xs text-slate-700'},
+   h('p',null,'عدد الفواتير المرحلة: '+data.rows.length+' — الإجمالي: '+fmt(data.totals.total)+' ج.م — الصافي: '+fmt(data.totals.net)+' ج.م — الضريبة: '+fmt(data.totals.vat)+' ج.م'),
+   h('p',null,'المسدد: '+fmt(data.totals.paid)+' ج.م — المتبقي: '+fmt(data.totals.remaining)+' ج.م'),
+   data.pending?h('p',{className:'font-bold text-amber-700'},'فواتير مبيعات في نفس الفترة لم تُرحّل بعد ولم تدخل السجل: '+String(data.pending)):null
+  )
+ ));
+};
 const customerAgingContent=()=>{
  const asOf=String(agingAsOf||today()).slice(0,10);
  const items=[];
@@ -6999,7 +7062,7 @@ const customerAgingContent=()=>{
 const renderReports=()=>panel('القوائم والتقارير المالية','تقارير تفصيلية من القيود المرحلة فقط. ميزان المراجعة والمركز المالي تراكميان حتى نهاية الفترة، وقائمة الدخل والتدفقات لحركة الفترة المحددة. اضغط أسماء الحسابات أو أرقام القيود للانتقال إلى التفاصيل.',h('div',{className:'space-y-3'},
   h('div',{className:'rounded-2xl border bg-slate-50 p-3 space-y-2'},
    h('div',{className:'flex flex-wrap justify-between items-center gap-2'},h('p',{className:'text-xs text-slate-500'},'عملة العرض: جنيه مصري · الفترة: '+period.from+' إلى '+period.to+' · بداية الدفاتر: '+(accountingStartMonth||'غير محددة')),button('تصدير جميع القوائم إلى ملف Excel واحد',()=>{const node=document.querySelector('[data-pest-export-scope="all-statements"]');exportSectionContent(node,'excel');},'success',!canExportFinancialReport())),
-   h('div',{className:'grid md:grid-cols-4 gap-3'},field('من شهر',period.from,v=>setPeriod(o=>Object.assign({},o,{from:v})),'month'),field('إلى شهر',period.to,v=>setPeriod(o=>Object.assign({},o,{to:v})),'month'),select('القائمة المالية',report,v=>setReport(v),[{value:'trial',label:'ميزان المراجعة التفصيلي'},{value:'income',label:'قائمة الدخل التفصيلية'},{value:'balance',label:'قائمة المركز المالي التفصيلية'},{value:'cashflow',label:'قائمة التدفقات النقدية'},{value:'ledger',label:'دفتر الأستاذ العام'},{value:'aging',label:'أعمار أرصدة العملاء'}]),button('تحديث البيانات',loadPeriod,'primary'))),
+   h('div',{className:'grid md:grid-cols-4 gap-3'},field('من شهر',period.from,v=>setPeriod(o=>Object.assign({},o,{from:v})),'month'),field('إلى شهر',period.to,v=>setPeriod(o=>Object.assign({},o,{to:v})),'month'),select('القائمة المالية',report,v=>setReport(v),[{value:'trial',label:'ميزان المراجعة التفصيلي'},{value:'income',label:'قائمة الدخل التفصيلية'},{value:'balance',label:'قائمة المركز المالي التفصيلية'},{value:'cashflow',label:'قائمة التدفقات النقدية'},{value:'ledger',label:'دفتر الأستاذ العام'},{value:'aging',label:'أعمار أرصدة العملاء'},{value:'salesRegister',label:'سجل فواتير المبيعات'}]),button('تحديث البيانات',loadPeriod,'primary'))),
   trialBalanceTotals,
   fullStatementsExportNode(),
   report==='trial'?h('div',{className:'space-y-3'},panel('ميزان المراجعة — حسابات تفصيلية وتجميعية','الافتتاحي + حركة الفترة = الختامي. الأرصدة التجميعية تتضمن الأرصدة التابعة ولا تدخل مرتين في الإجماليات.',table(['كود','الحساب (اضغط لفتح الكشف)','افتتاحي مدين','افتتاحي دائن','حركة مدين','حركة دائن','ختامي مدين','ختامي دائن'],trialBalanceRows))):null,
@@ -7008,6 +7071,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   report==='cashflow'?cashflowContent():null,
   report==='ledger'?ledgerContent():null,
   report==='aging'?customerAgingContent():null,
+  report==='salesRegister'?salesRegisterContent():null,
   button('تصدير ميزان المراجعة CSV',()=>dl('financial-trial-balance.csv',[['Code','Account','Opening Debit','Opening Credit','Period Debit','Period Credit','Closing Debit','Closing Credit'],...balanceTrial.map(x=>[x.account.code,x.account.name,x.opening.debit,x.opening.credit,x.activity.debit,x.activity.credit,x.ending.debit,x.ending.credit])].map(row=>row.map(value=>'"'+String(value==null?'':value).replace(/"/g,'""')+'"').join(',')).join('\n'))),
   null
  ));
