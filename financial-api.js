@@ -784,6 +784,7 @@ export async function handleFinancialRequest(ctx){
    if(existingDraft&&!["pending_review","needs_correction"].includes(existingDraft.status))throw new Error("حالة قيد العهدة لا تسمح بالتحديث. راجع النظام المالي.");
   }
   const amount=num(transaction.amount||0),movement=txt(transaction.type||"",40),dateValue=date(transaction.date||"");
+  await assertYearOpen(dateValue);
   if(amount<=0)throw new Error("مبلغ حركة العهدة غير صحيح.");
   const incoming=["receipt","topup","refund","opening_balance","adjustment_in","transfer_in"].includes(movement);
   const owner=adminReadRoot?await adminReadRoot("users/"+ownerUid):null;
@@ -2175,6 +2176,7 @@ export async function handleFinancialRequest(ctx){
   const editable=body.journal&&typeof body.journal==="object"&&!Array.isArray(body.journal)?body.journal:{};
   const next={...previous};
   if(Object.prototype.hasOwnProperty.call(editable,"date"))next.date=date(editable.date);
+  await assertYearOpen(next.date);
   if(Object.prototype.hasOwnProperty.call(editable,"description"))next.description=txt(editable.description,500);
   if(Object.prototype.hasOwnProperty.call(editable,"reference"))next.reference=txt(editable.reference,120);
   for(const key of ["checkNumber","invoiceNumber","documentNumber"])if(Object.prototype.hasOwnProperty.call(editable,key))next[key]=txt(editable[key]||"",120);
@@ -2258,7 +2260,7 @@ export async function handleFinancialRequest(ctx){
  }
  if(action==="submitOpeningBalances"){
   requireFinanceArea("journal","add");
-  const openingDate=date(body.date),configuredStart=String(await adminRead("settings/accountingStartMonth")||"");
+  const openingDate=date(body.date);await assertYearOpen(openingDate);const configuredStart=String(await adminRead("settings/accountingStartMonth")||"");
   if(/^(\d{4})-(\d{2})$/.test(configuredStart)&&openingDate>=configuredStart+"-01")throw new Error("يجب أن يسبق تاريخ الأرصدة الافتتاحية بداية الفترة المحاسبية ("+configuredStart+"-01).");
   const [chart,centers,allJournals,allDocuments]=await Promise.all([
    adminRead("chartOfAccounts"),adminRead("costCenters"),adminRead("journals"),adminRead("documents")
@@ -2346,6 +2348,7 @@ export async function handleFinancialRequest(ctx){
     manualAdjustment:true,createdAt:now,createdBy:claims.sub,updatedAt:now,updatedBy:claims.sub};
   }
   const allowZeroQuantityRoundingResidual=mode==="setBalance"&&num(body.quantity)<=0.005&&num(body.value)<=0.01;
+  await assertYearOpen(mode==="deleteMovement"?beforeMovement.date:mode==="editMovement"?afterMovement.date:(afterMovement&&afterMovement.date||body.date||new Date(now).toISOString().slice(0,10)));
   const replay=replayInventoryMovements(allMovements,warehouseCode,itemCode,{mode,movementId,afterMovement,allowZeroQuantityRoundingResidual});
   const currentTotal=inventorySubledgerTotal(balances);
   const proposedTotal=rnd(currentTotal.value-Number(oldStoredBalance.value||0)+Number(replay.balance.value||0));
@@ -2417,7 +2420,7 @@ export async function handleFinancialRequest(ctx){
     throw new Error("يوجد مستند بنفس المعرف "+docId+" لكنه لا يطابق دفعة الاستيراد؛ أوقف النقل وافحص السجل.");
    }
    if(input.type!=="journal"||input.sourceType!=="legacyImport")throw new Error("نوع المستند أو مصدره غير صحيح للقيد "+docId);
-   const journalDate=date(input.date),currency=txt(input.currency||"EGP",3);
+   const journalDate=date(input.date);await assertYearOpen(journalDate);const currency=txt(input.currency||"EGP",3);
    if(currency!=="EGP")throw new Error("أرشيف القيود الحالي بالجنيه المصري فقط.");
    const rawLines=Array.isArray(input.lines)?input.lines:[];
    if(rawLines.length<2||rawLines.length>500)throw new Error("عدد سطور القيد "+docId+" يجب أن يكون من 2 إلى 500.");
@@ -2482,6 +2485,7 @@ export async function handleFinancialRequest(ctx){
   const now=Date.now();
   const year=String(body.year||"").slice(0,4);
   if(!/^[0-9]{4}$/.test(year))throw new Error("حدد السنة المالية المطلوب إقفالها بأربعة أرقام.");
+  if(Number(year)>=new Date().getFullYear())throw new Error("لا يمكن إقفال السنة المالية قبل انتهائها بالكامل. اختر سنة سابقة مكتملة.");
   const retainedCode=txt(body.retainedEarningsCode||"",32);
   const existingLock=await adminRead("closedYears/"+year);
   if(existingLock&&existingLock.journalId)throw new Error("السنة المالية "+year+" مقفلة بالفعل بقيد الإقفال "+String(existingLock.journalNumber||existingLock.journalId)+".");
@@ -2489,6 +2493,8 @@ export async function handleFinancialRequest(ctx){
   const retained=chart[retainedCode];
   if(!retained)throw new Error("اختر حساب الأرباح المحتجزة من دليل الحسابات.");
   if(retained.type!=="equity"||retained.isGroup||retained.active===false)throw new Error("حساب الأرباح المحتجزة يجب أن يكون حساب حقوق ملكية قابلًا للترحيل وغير تجميعي.");
+  const retainedName=String(retained.name||"");
+  if(retainedCode==="3100"||(!/أرباح|ارباح|retained\s+earnings/i.test(retainedName)&&!retained.isRetainedEarnings))throw new Error("اختر حساب أرباح مرحلة أو أرباح محتجزة مستقلًا عن رأس المال والأرصدة الافتتاحية.");
   if(retained.subledgerType||retained.isControl)throw new Error("حساب الأرباح المحتجزة يجب ألا يكون حسابًا رقابيًا مرتبطًا بأطراف تحليلية.");
   const documents=(await adminRead("documents"))||{};
   const unposted=Object.values(documents).filter(doc=>doc&&typeof doc==="object"&&String(doc.date||"").slice(0,4)===year&&!["posted","cancelled"].includes(String(doc.status||"")));
@@ -2758,6 +2764,7 @@ export async function handleFinancialRequest(ctx){
    requireFinanceArea("journal","edit");
    const journalId=id(body.id),document=await adminRead("documents/"+journalId),posted=await adminRead("journals/"+journalId),target=document||posted;
    if(!target||target.type!=="journal")throw new Error("قيد اليومية المطلوب إلغاؤه غير موجود.");
+    await assertYearOpen(target.date);
    if(target.status==="posted"||posted&&posted.status==="posted")throw new Error("القيد مرحّل بالفعل. استخدم قيدًا عكسيًا بدل الإلغاء.");
    if(!["draft","pending_review","needs_correction"].includes(target.status))throw new Error("القيد ليس في حالة تسمح بالإلغاء.");
    const updates={};
@@ -2793,6 +2800,7 @@ export async function handleFinancialRequest(ctx){
    if(original.reversalJournalId||original.reversedByJournalId||original.revisedByJournalId)throw new Error("هذا القيد سبق عكسه أو تعديله؛ راجع القيود المرتبطة قبل إنشاء قيد عكسي جديد.");
     if(original.pendingRevisionId)throw new Error("يوجد إصدار تعديل لهذا القيد بانتظار المراجعة.");
    const reversalId=uid("REV-JRN"),reversalDate=date(body.date||new Date().toISOString().slice(0,10));
+    await assertYearOpen(reversalDate);
    const lines=(original.lines||[]).map(line=>({...line,debit:Number(line.credit||0),credit:Number(line.debit||0),description:txt(line.description||original.description||"",250)+" — عكس"}));
    const journal={id:reversalId,type:"journal",date:reversalDate,description:txt(body.description||("قيد عكسي للقيد "+originalId+" — "+(original.description||"")),500),reference:txt(body.reference||original.reference||originalId,120),currency:original.currency||"EGP",lines,sourceType:"manual",reversalOf:originalId,createdAt:now,createdBy:claims.sub,createdByName:txt(profile.fullName||profile.username||profile.email,120)};
    if(journal.currency!=="EGP")throw new Error("القيود متعددة العملات وأسعار الصرف غير مفعّلة بعد.");
@@ -2815,7 +2823,8 @@ export async function handleFinancialRequest(ctx){
     if(original.sourceType&&original.sourceType!=="manual")throw new Error("هذا القيد مرتبط بمستند مصدر ("+String(original.sourceType)+"). يجب تعديل الفاتورة أو السند أو حركة المصدر حتى تظل أرصدة المخزون والأطراف والتحليلات متطابقة.");
     if(original.reversalJournalId||original.reversedByJournalId||original.revisedByJournalId)throw new Error("لا يمكن إنشاء تعديل جديد؛ القيد سبق عكسه أو تعديله. راجع القيد المرتبط.");
     if(original.pendingRevisionId)throw new Error("يوجد طلب تعديل آخر لهذا القيد. افتح الطلب الموجود من قائمة المراجعة بدل إنشاء نسخة مكررة.");
-    const revisionId=uid("JRN-REV"),revisionDate=date(original.date||new Date().toISOString().slice(0,10));
+    await assertYearOpen(original.date);
+     const revisionId=uid("JRN-REV"),revisionDate=date(original.date||new Date().toISOString().slice(0,10));
     const revision={
      id:revisionId,number:journalNumberFor(revisionDate,revisionId),type:"journal",date:revisionDate,
      description:txt(original.description||("تعديل القيد "+(original.number||original.id)),500),
@@ -2852,6 +2861,7 @@ export async function handleFinancialRequest(ctx){
    ]);
    const firstTarget=firstPosted&&typeof firstPosted==="object"?{...firstPosted,type:"journal"}:firstDocument;
    if(!firstTarget||firstTarget.type!=="journal")throw new Error("القيد المطلوب فك ترحيله غير موجود.");
+    await assertYearOpen(firstTarget.date);
    if(firstTarget.inventoryMovementChange)throw new Error("هذا القيد مرتبط بتعديل حركة مخزون. عدّل أو صفّر الحركة من شاشة حركة المخزن بدل فك ترحيل القيد مباشرة.");
    const allJournalRecords=new Map();
    Object.entries(allDocuments||{}).forEach(([key,value])=>{if(value&&value.type==="journal")allJournalRecords.set(String(value.id||key),{record:value,posted:false});});
@@ -2863,6 +2873,7 @@ export async function handleFinancialRequest(ctx){
     const [currentDocument,currentPosted]=await Promise.all([adminRead("documents/"+currentId),adminRead("journals/"+currentId)]);
     const current=currentPosted&&typeof currentPosted==="object"?{...currentPosted,type:"journal"}:currentDocument;
     if(!current||current.type!=="journal")continue;
+    await assertYearOpen(current.date);
     const indexed=allJournalRecords.get(currentId);
     familyMap.set(currentId,{id:currentId,record:current,posted:Boolean(currentPosted&&currentPosted.status==="posted"||indexed&&indexed.posted)});
     [
@@ -3040,6 +3051,7 @@ export async function handleFinancialRequest(ctx){
     ]);
     const firstTarget=firstPosted&&typeof firstPosted==="object"?{...firstPosted,type:"journal"}:firstDocument;
     if(!firstTarget||firstTarget.type!=="journal")throw new Error("قيد اليومية المطلوب حذفه غير موجود.");
+    await assertYearOpen(firstTarget.date);
     if(firstTarget.inventoryMovementChange)throw new Error("هذا القيد مرتبط بتعديل حركة مخزون. عدّل أو صفّر الحركة من شاشة حركة المخزن بدل حذف قيد التسوية مباشرة.");
     const allJournalRecords=new Map();
     Object.entries(allDocuments||{}).forEach(([key,value])=>{if(value&&value.type==="journal")allJournalRecords.set(String(value.id||key),{record:value,posted:false});});
@@ -3053,6 +3065,7 @@ export async function handleFinancialRequest(ctx){
      ]);
      const current=currentPosted&&typeof currentPosted==="object"?{...currentPosted,type:"journal"}:currentDocument;
      if(!current||current.type!=="journal")continue;
+     await assertYearOpen(current.date);
      const indexedRecord=allJournalRecords.get(currentId);
      deleteRecords.set(currentId,{id:currentId,record:current,posted:Boolean(currentPosted&&currentPosted.status==="posted"||indexedRecord&&indexedRecord.posted)});
      [
@@ -3794,7 +3807,7 @@ if(action==="submitStockIssue"){
    else requireFinanceArea("inventory","add");
    const scope=txt(body.scope||"project",20);
    if(!["project","internal"].includes(scope))throw new Error("حدد هل الصرف لمشروع أم صرف داخلي للشركة.");
-   const issueDate=date(body.date||new Date(now).toISOString().slice(0,10)),warehouseItems=Array.isArray(body.lines)?body.lines.slice(0,100):[];
+   const issueDate=date(body.date||new Date(now).toISOString().slice(0,10)),warehouseItems=Array.isArray(body.lines)?body.lines.slice(0,100):[];await assertYearOpen(issueDate);
    if(!warehouseItems.length)throw new Error("أضف صنفًا واحدًا على الأقل في أمر الصرف المخزني.");
    if(warehouseItems.length>100)throw new Error("لا يمكن أن يتجاوز أمر الصرف 100 بند.");
    const [items,warehouses,balances,chart,centers,allDocuments]=await Promise.all([
@@ -3877,7 +3890,7 @@ if(action==="submitStockIssue"){
    const docId=id(body.id||""),previous=await adminRead("documents/"+docId);
    if(!previous||previous.type!=="journal"||previous.sourceType!=="stockIssue"||previous.status!=="draft"||!previous.stockIssueChange)throw new Error("إذن الصرف غير موجود أو لم يعد مسودة قابلة للترحيل.");
    const [chart,centers,balances]=await Promise.all([adminRead("chartOfAccounts"),adminRead("costCenters"),adminRead("inventory/balances")]);
-   const change=previous.stockIssueChange;
+   const change=previous.stockIssueChange;await assertYearOpen(previous.date);
    if(!Array.isArray(change.lines)||!change.lines.length)throw new Error("أضف صنفًا واحدًا على الأقل قبل ترحيل إذن الصرف.");
    if(change.scope==="project"){
     const project=adminReadRoot?await adminReadRoot("projects/"+id(change.projectCode||"")):null;
@@ -4089,6 +4102,7 @@ if(action==="submitStockIssue"){
   if(!sourceLines.length)throw new Error("لا توجد حركات محفوظة داخل مسودة كشف البنك.");
   const updates={};let sent=0,duplicates=0;
   for(const doc of sourceLines){
+    await assertYearOpen(doc.date);
    if(doc.status!=="draft")throw new Error("توجد حركة في حالة غير متوقعة داخل مسودة كشف البنك: "+String(doc.id||""));
    const status=doc.duplicateOf?"duplicate_review":"pending_review",next={...doc,status,submittedAt:now,submittedBy:claims.sub};
    updates["documents/"+doc.id]=next;
@@ -4210,6 +4224,7 @@ if(action==="submitStockIssue"){
    const editable=body.invoice&&typeof body.invoice==="object"&&!Array.isArray(body.invoice)?body.invoice:{},next={...previous};
    const allowed=["invoiceType","date","number","partyId","partyName","partyTaxNumber","currency","taxCode","taxType","taxRate","taxAmount","discount","projectCode"];
    for(const key of allowed)if(Object.prototype.hasOwnProperty.call(editable,key)){if(["taxRate","taxAmount","discount"].includes(key))next[key]=editable[key]===""?"":num(editable[key]||0);else next[key]=txt(editable[key]||"",key==="partyName"?180:key==="partyTaxNumber"?32:key==="number"?120:key==="date"?10:key==="currency"?3:120);}
+   await assertYearOpen(next.date);
    if(!["purchase","sales"].includes(next.invoiceType))throw new Error("نوع الفاتورة غير صحيح.");
    if(Array.isArray(body.lines))next.lines=body.lines.slice(0,100).map((line,index)=>{if(!line||typeof line!=="object"||Array.isArray(line))throw new Error("بيانات البند "+(index+1)+" غير صحيحة.");const row={...(previous.lines&&previous.lines[index]||{}),...line};row.description=txt(row.description||"",250);row.kind=txt(row.kind||"",16);for(const key of ["quantity","unitPrice","discount"])if(row[key]!==undefined&&row[key]!==""&&row[key]!==null)row[key]=num(row[key]);for(const key of ["itemCode","groupCode","warehouseCode","accountCode","incomeAccountCode","costCenterId","unit","itemType"])if(row[key]!==undefined)row[key]=txt(row[key]||"",120);return row;});
    const taxCodes=(await adminRead("taxCodes"))||{},chart=(await adminRead("chartOfAccounts"))||{},items=(await adminRead("items"))||{},warehouses=(await adminRead("warehouses"))||{};
@@ -4326,6 +4341,7 @@ if(action==="submitStockIssue"){
     const requested=Number(previous.linkedInvoiceOutstanding||0);
     if(controlAmount>num(previous.amount)+0.01||controlAmount>requested+0.01)throw new Error("سطر تسوية الفاتورة في القيد يتجاوز المبلغ أو الرصيد المفتوح.");
    }
+   await assertYearOpen(previous.date);
    const next={...previous,journalLines:lines,journalBalance:validation.balance,updatedAt:Date.now(),updatedBy:claims.sub};
    const updates={};updates["documents/"+docId]=next;updates["reviewQueue/"+docId]=reviewRecord(next);
    updates["audit/"+uid("AUD")]={action:"update_cash_review_journal",documentId:docId,lineCount:lines.length,uid:claims.sub,createdAt:Date.now()};
@@ -4357,12 +4373,12 @@ if(action==="submitStockIssue"){
    const validation=validateJournal(journal,chart,centers);
    if(validation.errors.length)throw new Error(validation.errors.join("؛ "));
    const updates=journalUpdates(journal);
-   const returnLines=(doc.lines||[]).filter(line=>line&&line.goodsReturned&&line.kind==="stock"&&Number(line.quantity||0)>0);
+   const returnLines=(doc.lines||[]).filter(line=>line&&line.kind==="stock"&&(Math.abs(Number(line.stockMovementQuantity||0))>0.0001||Math.abs(Number(line.stockMovementValue||0))>0.01));
    if(returnLines.length){
     const balances=(await adminRead("inventory/balances"))||{};
     const groups=new Map();
     const purchaseReturn=doc.invoiceType==="purchase";
-    returnLines.forEach(line=>{const movedQty=purchaseReturn?-Number(line.onHandQuantity||0):Number(line.quantity||0);const movedValue=purchaseReturn?-Number(line.onHandValue||0):Number(line.cost||0);if(Math.abs(movedQty)<0.0001)return;const key=String(line.warehouseCode||"default")+"|"+String(line.itemCode||"");const group=groups.get(key)||{warehouseCode:String(line.warehouseCode||"default"),itemCode:String(line.itemCode||""),quantity:0,value:0};group.quantity=rnd(group.quantity+movedQty);group.value=rnd(group.value+movedValue);groups.set(key,group);});
+    returnLines.forEach(line=>{const movedQty=Number(line.stockMovementQuantity||0),movedValue=Number(line.stockMovementValue||0);if(Math.abs(movedQty)<0.0001&&Math.abs(movedValue)<0.01)return;const key=String(line.warehouseCode||"default")+"|"+String(line.itemCode||"");const group=groups.get(key)||{warehouseCode:String(line.warehouseCode||"default"),itemCode:String(line.itemCode||""),quantity:0,value:0};group.quantity=rnd(group.quantity+movedQty);group.value=rnd(group.value+movedValue);groups.set(key,group);});
     for(const [key,group] of groups){
      const stock=balances[group.warehouseCode]&&balances[group.warehouseCode][group.itemCode]||{quantity:0,value:0,averageCost:0};
      const oldQty=Number(stock.quantity||0),oldValue=Number(stock.value||0),nextQty=rnd(oldQty+group.quantity),nextValue=rnd(oldValue+group.value);
@@ -4370,7 +4386,7 @@ if(action==="submitStockIssue"){
      const unitCost=group.quantity>0?rnd(group.value/group.quantity):0;
      const movementId=uid("MOV");
      updates["inventory/balances/"+group.warehouseCode+"/"+group.itemCode]={quantity:nextQty,value:nextValue,averageCost:nextQty>0.005?rnd(nextValue/nextQty):0,updatedAt:now};
-     updates["inventory/movements/"+movementId]={id:movementId,date:doc.date,kind:"saleReturn",quantity:group.quantity,value:group.value,unitCost:unitCost,itemCode:group.itemCode,warehouseCode:group.warehouseCode,journalId:journalId,creditNoteId:docId,creditNoteNumber:String(doc.number||""),sourceInvoiceId:String(doc.sourceInvoiceId||""),createdAt:now,createdBy:claims.sub};
+     updates["inventory/movements/"+movementId]={id:movementId,date:doc.date,kind:group.quantity< -0.0001?"purchaseReturn":group.quantity>0.0001?"saleReturn":"supplierPriceAdjustment",quantity:group.quantity,value:group.value,unitCost:Math.abs(group.quantity)>0.005?rnd(Math.abs(group.value/group.quantity)):0,itemCode:group.itemCode,warehouseCode:group.warehouseCode,journalId:journalId,creditNoteId:docId,creditNoteNumber:String(doc.number||""),sourceInvoiceId:String(doc.sourceInvoiceId||""),createdAt:now,createdBy:claims.sub};
     }
    }
    const source=await adminRead("documents/"+id(doc.sourceInvoiceId));
