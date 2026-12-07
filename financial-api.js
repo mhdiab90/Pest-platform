@@ -4690,6 +4690,13 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     updates["journals/"+j.id+"/relatedJournalId"]=cogsId;updates["journals/"+j.id+"/relatedCogsJournalId"]=cogsId;
     updates["documents/"+doc.id+"/cogsJournalId"]=cogsId;
     updates["documents/"+doc.id+"/cogsJournalNumber"]=cogsJournal.number;
+  const unattributedCogsRows=cogsStockRows.filter(row=>!(Array.isArray(row.supplierAllocations)&&row.supplierAllocations.length));
+  if(unattributedCogsRows.length){
+   const unattributedItems=[...new Set(unattributedCogsRows.map(row=>String(row.itemCode||"")))].filter(Boolean).join("، ");
+   cogsJournal.warnings=[...new Set([...(Array.isArray(cogsJournal.warnings)?cogsJournal.warnings:[]),"تكلفة مبيعات مسجلة بدون ربط بمورد للأصناف: "+unattributedItems+". لم توجد فاتورة مشتريات من مورد مرتبط بالمشروع لهذه الأصناف، والتكلفة محسوبة بمتوسط تكلفة المخزن."])];
+   const invoiceWarnings=Array.isArray(doc.warnings)?doc.warnings:[];
+   updates["documents/"+doc.id+"/warnings"]=[...new Set([...invoiceWarnings,...cogsJournal.warnings])];
+  }
     updates["audit/"+uid("AUD")]={action:"create_sales_invoice_cogs_journal",documentId:doc.id,salesJournalId:j.id,cogsJournalId:cogsId,total:cogsBalance.debit,uid:claims.sub,createdAt:now};
    }
    const invoiceStockGroups=new Map();

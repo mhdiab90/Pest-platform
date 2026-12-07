@@ -7,7 +7,7 @@ function harness(){
   chartOfAccounts:Object.fromEntries(DEFAULT_FINANCE_ACCOUNTS.map(account=>[account.code,{...account,active:true}])),
   costCenters:{},items:{"ITEM-01":{code:"ITEM-01",name:"Test item",active:true}},warehouses:{MAIN:{code:"MAIN",name:"Main warehouse",active:true}},
   inventory:{balances:{MAIN:{"ITEM-01":{quantity:10,value:1000,averageCost:100}}},movements:{}},
-  documents:{},reviewQueue:{},journals:{},periods:{},ledger:{},partyLedger:{},costLedger:{},sourceLocks:{},settings:{},parties:{}
+  documents:{},reviewQueue:{},journals:{},periods:{},ledger:{},partyLedger:{},costLedger:{},sourceLocks:{},settings:{},parties:{"CUSTOMER-01":{code:"CUSTOMER-01",partyType:"customer",name:"Customer One"}},taxCodes:{"VAT-OUT-14":{code:"VAT-OUT-14",taxType:"vat_output",rate:14,active:true,effectiveFrom:"2017-07-01"}}
  };
  const root={
   projects:{"PRJ-01":{code:"PRJ-01",name:"Project Alpha",vendorCodes:["VENDOR-01"],clientCodes:["CUSTOMER-01"],events:{}}},
@@ -68,4 +68,27 @@ test("a supplier invoice marked as a service records no goods warning",async()=>
  const event=h.readRoot("projects/PRJ-01/events")[result.id];
  assert.equal(event.isGoods,false);
  assert.ok(!Array.isArray(event.warnings)||!event.warnings.some(text=>text.includes("1300")));
+});
+
+test("a sales invoice COGS with no supplier link records a warning on the cost journal and the invoice",async()=>{
+ const h=harness();
+ const submitted=await h.invoke({action:"submitInvoice",type:"sales",date:"2026-12-06",number:"S-100",partyId:"CUSTOMER-01",currency:"EGP",lines:[{description:"Sold unit",kind:"stock",itemCode:"ITEM-01",quantity:2,unitPrice:200,warehouseCode:"MAIN"}]});
+ assert.equal(submitted.status,"pending_review");
+ await h.invoke({action:"review",id:submitted.id,decision:"approve"});
+ const cogsId=h.read("documents/"+submitted.id+"/cogsJournalId");
+ assert.ok(cogsId,"the COGS journal is created on approval");
+ const cogs=h.read("journals/"+cogsId);
+ assert.equal(cogs.lines.find(line=>line.accountCode==="5100").debit,200);
+ assert.ok(Array.isArray(cogs.warnings)&&cogs.warnings.some(text=>text.includes("بدون ربط بمورد")));
+ const invoiceWarnings=h.read("documents/"+submitted.id+"/warnings")||[];
+ assert.ok(invoiceWarnings.some(text=>text.includes("بدون ربط بمورد")));
+});
+
+test("a sales invoice COGS that resolves to a project vendor records no supplier warning",async()=>{
+ const h=harness();
+ h.write("documents/PUR-77",{id:"PUR-77",type:"invoice",invoiceType:"purchase",status:"posted",partyId:"VENDOR-01",partyName:"Vendor One",number:"P-77",date:"2026-11-01",journalId:"PUR-JRN-77",lines:[{kind:"stock",itemCode:"ITEM-01",quantity:5,unitPrice:90}]});
+ const submitted=await h.invoke({action:"submitInvoice",type:"sales",projectCode:"PRJ-01",date:"2026-12-06",number:"S-101",partyId:"CUSTOMER-01",currency:"EGP",lines:[{description:"Sold unit",kind:"stock",itemCode:"ITEM-01",quantity:2,unitPrice:200,warehouseCode:"MAIN"}]});
+ await h.invoke({action:"review",id:submitted.id,decision:"approve"});
+ const cogs=h.read("journals/"+h.read("documents/"+submitted.id+"/cogsJournalId"));
+ assert.ok(!Array.isArray(cogs.warnings)||!cogs.warnings.some(text=>text.includes("بدون ربط بمورد")));
 });
