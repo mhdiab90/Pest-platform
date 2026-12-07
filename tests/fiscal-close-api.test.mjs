@@ -147,3 +147,22 @@ test("capital and opening balances account 3100 cannot be used as retained earni
   await assert.rejects(() => h.invoke({action:"closeFiscalYear",year:"2025",retainedEarningsCode:"3100"}), /مستقلًا عن رأس المال/);
   assert.equal(h.read("closedYears/2025"), null);
 });
+
+
+test("a pending inventory adjustment with an older effective movement date blocks closing that year", async () => {
+  const seed=seededYear("2025");
+  seed.documents["MOV-OLD-DATE"]={id:"MOV-OLD-DATE",type:"journal",number:"JE-MOV-OLD",status:"pending_review",date:"2026-12-07",inventoryMovementChange:{afterMovement:{date:"2025-12-31"}}};
+  const h=harness(seed);
+  await assert.rejects(()=>h.invoke({action:"closeFiscalYear",year:"2025",retainedEarningsCode:"3300"}),/غير مرحّل/);
+  assert.equal(h.read("closedYears/2025"),null);
+});
+
+test("review approval refuses an inventory adjustment that changes a closed fiscal year", async () => {
+  const h=harness({
+    documents:{"MOV-CLOSED":{id:"MOV-CLOSED",type:"journal",number:"JE-MOV-CLOSED",status:"pending_review",date:"2026-12-07",inventoryMovementChange:{afterMovement:{date:"2025-12-31"}}}},
+    reviewQueue:{"MOV-CLOSED":{id:"MOV-CLOSED"}},
+    closedYears:{"2025":{year:"2025",journalId:"CLOSE-2025",journalNumber:"JE-CLOSE-2025"}}
+  });
+  await assert.rejects(()=>h.invoke({action:"review",id:"MOV-CLOSED",decision:"approve"}),/السنة المالية 2025 مقفلة/);
+  assert.equal(h.read("documents/MOV-CLOSED/status"),null);
+});
