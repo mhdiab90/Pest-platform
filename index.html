@@ -1322,7 +1322,7 @@ function installPestSpreadsheetGrid(root){
     search:"بحث شامل",searchPlaceholder:"ابحث في كل بيانات الجدول...",column:"العمود",condition:"الشرط",value:"القيمة",addFilter:"إضافة فلتر",
     contains:"يحتوي على",notContains:"لا يحتوي على",equals:"يساوي",notEquals:"لا يساوي",starts:"يبدأ بـ",ends:"ينتهي بـ",
     greater:"أكبر من",less:"أقل من",empty:"فارغ",notEmpty:"غير فارغ",clearFilters:"مسح الفلاتر",
-    columns:"الأعمدة الظاهرة",selectAll:"تحديد الظاهر",clearSelection:"إلغاء التحديد",selected:"محدد",
+    columns:"الأعمدة / العرض",selectAll:"تحديد الظاهر",clearSelection:"إلغاء التحديد",selected:"محدد",
     copy:"نسخ المحدد",download:"تنزيل المحدد CSV",pageSize:"عدد الصفوف",previous:"السابق",next:"التالي",
     rows:"صف",of:"من",noRows:"لا توجد بيانات مطابقة",sortHint:"اضغط عنوان العمود للترتيب تصاعديًا أو تنازليًا",
     selectRow:"تحديد الصف"
@@ -1330,7 +1330,7 @@ function installPestSpreadsheetGrid(root){
     search:"Search all",searchPlaceholder:"Search all table data...",column:"Column",condition:"Condition",value:"Value",addFilter:"Add filter",
     contains:"Contains",notContains:"Does not contain",equals:"Equals",notEquals:"Does not equal",starts:"Starts with",ends:"Ends with",
     greater:"Greater than",less:"Less than",empty:"Is empty",notEmpty:"Is not empty",clearFilters:"Clear filters",
-    columns:"Visible columns",selectAll:"Select visible",clearSelection:"Clear selection",selected:"selected",
+    columns:"Columns / width",selectAll:"Select visible",clearSelection:"Clear selection",selected:"selected",
     copy:"Copy selected",download:"Download selected CSV",pageSize:"Rows per page",previous:"Previous",next:"Next",
     rows:"rows",of:"of",noRows:"No matching data",sortHint:"Click a column heading to sort ascending or descending",
     selectRow:"Select row"
@@ -1610,22 +1610,76 @@ function installPestSpreadsheetGrid(root){
     state={host,toolbar,table:null,headers,baseRows:[],visibleRows:[],selected:new Set(),filters:[],draftFilter:null,search:"",
       sortColumn:Number.isInteger(saved.sortColumn)?saved.sortColumn:-1,sortDirection:saved.sortDirection==="desc"?"desc":"asc",
       page:1,pageSize:[25,50,100,250,0].includes(Number(saved.pageSize))?Number(saved.pageSize):25,
-      hiddenColumns:new Set(Array.isArray(saved.hiddenColumns)?saved.hiddenColumns:[]),contentSignature:"",columnSignature:"",
+      hiddenColumns:new Set(Array.isArray(saved.hiddenColumns)?saved.hiddenColumns:[]),columnWidths:Array.isArray(saved.columnWidths)?saved.columnWidths:[],contentSignature:"",columnSignature:"",
       headerCheck:null,filterField:null,filterOperator:null,filterValue:null,filterValueWrap:null,filterSuggestionMenu:null,filterSuggestionDismiss:null,filterSuggestionScroll:null,filterSelection:null,searchInput:null,filterChips:null,
       selectionInfo:null,allVisibleCheck:null,pageInfo:null,pageSizeSelect:null,prevButton:null,nextButton:null,
       columnDetails:null,columnList:null,sortLabel:null,copyButton:null,csvButton:null,prefKey:key,toolbarBuilt:false};
     states.set(host,state);activeStates.add(state);host.classList.add("pest-grid-enhanced-host");buildToolbar(state,key);return state;
   };
+  const defaultColumnWidthWeights=headers=>(headers||[]).map(header=>{
+    const text=normalizeFilterSearchText(header);
+    if((text.includes("رقم")&&(text.includes("مستند")||text.includes("قيد")))||text.includes("documentno")||text.includes("journalno"))return 6;
+    if(text.includes("ملاحظات")||text.includes("notes"))return 7;
+    if(text.includes("بيان")||text.includes("وصف")||text.includes("مرجع")||text.includes("description")||text.includes("reference"))return 12;
+    if(text.includes("مراجعة")||text.includes("فتح")||text.includes("إجراء")||text.includes("عمليات")||text.includes("action"))return 9;
+    if(text.includes("مرفق")||text.includes("attachment")||text.includes("ملف"))return 5;
+    if(text.includes("نوع")||text.includes("type"))return 4;
+    if(text.includes("تاريخ")||text.includes("date"))return 4;
+    if(text.includes("حالة")||text.includes("status"))return 4;
+    if(text.includes("مبلغ")||text.includes("amount")||text.includes("مدين")||text.includes("دائن")||text.includes("رصيد"))return 5;
+    if(text.includes("طرف")||text.includes("عميل")||text.includes("مورد")||text.includes("party"))return 6;
+    if(text.includes("مشروع")||text.includes("project")||text.includes("مركز"))return 5;
+    return 5;
+  });
+  const normalizedColumnWeights=state=>{
+    const count=(state.headers||[]).length;
+    if(!Array.isArray(state.columnWidths)||state.columnWidths.length!==count)state.columnWidths=defaultColumnWidthWeights(state.headers);
+    const weights=state.columnWidths.map(value=>Math.min(24,Math.max(1,Number(value)||5)));
+    const total=weights.reduce((sum,value)=>sum+value,0)||count||1;
+    return weights.map(value=>value/total);
+  };
+  const applyColumnWidths=state=>{
+    const table=state&&state.table;if(!table||!state.headers)return;
+    let group=Array.from(table.children||[]).find(node=>node.tagName==="COLGROUP"&&node.hasAttribute("data-pest-grid-widths"));
+    if(!group){group=document.createElement("colgroup");group.setAttribute("data-pest-grid-widths","true");table.insertBefore(group,table.firstChild);}
+    group.replaceChildren();
+    const hasSelection=Boolean(table.querySelector("th[data-pest-grid-select-head]")),selectionWidth=hasSelection?38:0;
+    if(hasSelection){const selectCol=document.createElement("col");selectCol.style.width=selectionWidth+"px";group.append(selectCol);}
+    normalizedColumnWeights(state).forEach(weight=>{
+      const col=document.createElement("col"),percent=weight*100;
+      col.style.width=selectionWidth?("calc("+percent.toFixed(3)+"% - "+(selectionWidth*weight).toFixed(3)+"px)"):percent.toFixed(3)+"%";
+      group.append(col);
+    });
+    table.style.width="100%";table.style.minWidth="0";table.style.maxWidth="100%";table.style.tableLayout="fixed";
+  };
   const savePrefs=(state,key)=>{
-    try{localStorage.setItem(key,JSON.stringify({sortColumn:state.sortColumn,sortDirection:state.sortDirection,pageSize:state.pageSize,hiddenColumns:Array.from(state.hiddenColumns)}));}catch(_){}
+    try{localStorage.setItem(key,JSON.stringify({sortColumn:state.sortColumn,sortDirection:state.sortDirection,pageSize:state.pageSize,hiddenColumns:Array.from(state.hiddenColumns),columnWidths:state.columnWidths}));}catch(_){}
   };
   const renderColumns=(state,key)=>{
     state.columnList.replaceChildren();
+    const fit=el("button","pest-grid-fit-button",arabic()?"ملاءمة تلقائية":"Auto-fit columns");fit.type="button";
+    fit.addEventListener("click",()=>{
+      state.columnWidths=defaultColumnWidthWeights(state.headers);
+      applyColumnWidths(state);apply(state,key);savePrefs(state,key);renderColumns(state,key);
+    });
+    state.columnList.append(fit);
     state.headers.forEach((header,index)=>{
       const input=el("input","");input.type="checkbox";input.checked=!state.hiddenColumns.has(index);
+      input.setAttribute("aria-label",(arabic()?"إظهار العمود: ":"Show column: ")+header);
       input.addEventListener("change",()=>{if(input.checked)state.hiddenColumns.delete(index);else state.hiddenColumns.add(index);apply(state,key);savePrefs(state,key);});
-      const label=el("label","pest-grid-column-option");label.append(input,document.createTextNode(" "+header));state.columnList.append(label);
+      const name=el("span","pest-grid-column-name",header);
+      const range=el("input","pest-grid-column-slider");range.type="range";range.min="1";range.max="24";range.step="1";
+      range.value=String(state.columnWidths[index]||5);
+      range.setAttribute("aria-label",(arabic()?"ضبط عرض العمود: ":"Adjust column width: ")+header);
+      const percentage=el("span","pest-grid-column-percent",Math.round(normalizedColumnWeights(state)[index]*100)+"%");
+      range.addEventListener("input",()=>{
+        const weights=state.columnWidths.slice();weights[index]=Number(range.value);state.columnWidths=weights;
+        applyColumnWidths(state);savePrefs(state,key);
+        percentage.textContent=Math.round(normalizedColumnWeights(state)[index]*100)+"%";
+      });
+      const label=el("label","pest-grid-column-option");label.append(input,name,range,percentage);state.columnList.append(label);
     });
+    applyColumnWidths(state);
   };
   const renderFilterChips=(state,key)=>{
     const t=words(),selectedColumn=state.filterField.value;state.filterChips.replaceChildren();
@@ -1746,6 +1800,7 @@ function installPestSpreadsheetGrid(root){
       header.setAttribute("aria-sort",state.sortColumn===index?(state.sortDirection==="asc"?"ascending":"descending"):"none");
       header.title=t.sortHint;
     });
+    applyColumnWidths(state);
     savePrefs(state,key);
   };
   const syncSelection=state=>{
@@ -1823,7 +1878,7 @@ function installPestSpreadsheetGrid(root){
     ensureSelectionColumn(state);apply(state,state.prefKey);
   };
   const style=el("style");style.id="pest-spreadsheet-grid-style";
-  style.textContent=".pest-grid-toolbar{display:flex;flex-direction:row;flex-wrap:nowrap;align-items:center;gap:5px;padding:6px 8px;margin:0 0 7px;border:1px solid #dbe3ec;border-radius:10px;background:linear-gradient(180deg,#fff,#f8fafc);color:#334155;font:inherit;min-width:0;max-width:100%;overflow-x:auto;overflow-y:hidden;white-space:nowrap;scrollbar-width:thin}"+
+  style.textContent=".pest-grid-toolbar{display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:5px;padding:6px 8px;margin:0 0 7px;border:1px solid #dbe3ec;border-radius:10px;background:linear-gradient(180deg,#fff,#f8fafc);color:#334155;font:inherit;min-width:0;max-width:100%;overflow-x:visible;overflow-y:visible;white-space:normal;scrollbar-width:thin}"+
     ".pest-grid-toolbar-main,.pest-grid-toolbar-footer{display:contents}"+
     ".pest-grid-control{display:flex;flex-direction:column;justify-content:center;gap:2px;min-width:0;max-width:none;flex:0 0 auto;font-size:9px;font-weight:700;color:#64748b;white-space:nowrap}"+
     ".pest-grid-toolbar-main>.pest-grid-control:nth-child(1){width:145px;flex-basis:145px}.pest-grid-toolbar-main>.pest-grid-control:nth-child(2){width:82px;flex-basis:82px}.pest-grid-toolbar-main>.pest-grid-control:nth-child(3){width:92px;flex-basis:92px}.pest-grid-toolbar-main>.pest-grid-control:nth-child(4){width:95px;flex-basis:95px}"+
@@ -1831,19 +1886,21 @@ function installPestSpreadsheetGrid(root){
     ".pest-grid-filter-value-wrap{position:relative;width:100%;min-width:0}.pest-grid-filter-suggestions{position:fixed;overflow:auto;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 14px 32px #0f172a30;padding:4px;white-space:normal;max-height:280px}.pest-grid-filter-suggestions[hidden]{display:none}.pest-grid-filter-suggestion{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;border:0;border-bottom:1px solid #f1f5f9;background:#fff;text-align:start;padding:8px 10px;border-radius:6px;color:#1e293b;cursor:pointer}.pest-grid-filter-suggestion:last-child{border-bottom:0}.pest-grid-filter-suggestion:hover{background:#eff6ff}.pest-grid-filter-suggestion-code{font-size:11px;color:#1d4ed8}.pest-grid-filter-suggestion-name{font-size:11px;color:#334155}.pest-grid-filter-suggestion-empty{padding:10px;font-size:11px;color:#64748b}"+
     ".pest-grid-button{min-height:29px;padding:4px 7px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;color:#334155;font-size:9px;font-weight:800;cursor:pointer;white-space:nowrap;flex:0 0 auto}"+
     ".pest-grid-button:hover:not(:disabled){background:#eff6ff;border-color:#93c5fd;color:#1d4ed8}.pest-grid-button:disabled{opacity:.4;cursor:not-allowed}"+
-    ".pest-grid-select-visible,.pest-grid-column-option{display:inline-flex;align-items:center;gap:4px;font-size:9px;font-weight:700;color:#475569;white-space:nowrap;flex:0 0 auto}"+
+    ".pest-grid-select-visible{display:inline-flex;align-items:center;gap:4px;font-size:9px;font-weight:700;color:#475569;white-space:nowrap;flex:0 0 auto}"+
+    ".pest-grid-column-option{display:grid;grid-template-columns:16px minmax(70px,1fr) minmax(76px,105px) 34px;align-items:center;gap:7px;width:100%;font-size:10px;font-weight:700;color:#475569;min-width:0;white-space:normal}"+
+    ".pest-grid-column-name{min-width:0;overflow-wrap:anywhere;line-height:1.35}.pest-grid-column-slider{width:100%;min-width:0;accent-color:#2563eb}.pest-grid-column-percent{font-size:9px;color:#64748b;text-align:end;font-variant-numeric:tabular-nums}.pest-grid-fit-button{width:100%;min-height:30px;padding:5px 8px;border:1px solid #93c5fd;border-radius:7px;background:#eff6ff;color:#1d4ed8;font-size:10px;font-weight:900;cursor:pointer}"+
     ".pest-grid-selection-info,.pest-grid-page-info,.pest-grid-sort-hint{font-size:9px;font-weight:700;color:#64748b;white-space:nowrap;flex:0 0 auto}"+
     ".pest-grid-filter-chips{display:flex;gap:4px;flex-wrap:nowrap;align-items:center;flex:0 0 auto;max-width:220px;overflow-x:auto;white-space:nowrap}.pest-grid-filter-chips:empty{display:none}.pest-grid-filter-chip{display:inline-flex;align-items:center;gap:4px;padding:3px 6px;border-radius:999px;background:#eff6ff;color:#1e40af;border:1px solid #bfdbfe;font-size:9px;font-weight:700;max-width:none;white-space:nowrap;flex:0 0 auto}"+
     ".pest-grid-filter-chip button{border:0;background:transparent;color:inherit;font-weight:900;cursor:pointer;font-size:12px;line-height:1;padding:0}"+
     ".pest-grid-columns{position:relative;flex:0 0 auto}.pest-grid-columns summary{cursor:pointer;list-style:none;min-height:29px;padding:6px 7px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;color:#334155;font-size:9px;font-weight:800;white-space:nowrap}"+
-    ".pest-grid-columns-list{position:fixed;z-index:300;inset-inline-end:auto;top:8px;left:8px;display:grid;grid-template-columns:repeat(2,minmax(100px,1fr));gap:7px;min-width:220px;max-height:240px;overflow:auto;padding:9px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;box-shadow:0 12px 32px #0f172a25}"+
+    ".pest-grid-columns-list{position:fixed;z-index:300;inset-inline-end:auto;top:8px;left:8px;display:grid;grid-template-columns:minmax(0,1fr);gap:7px;width:min(340px,calc(100vw - 16px));min-width:220px;max-height:min(72vh,520px);overflow:auto;padding:9px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;box-shadow:0 12px 32px #0f172a25}"+
     ".pest-grid-toolbar-footer>.pest-grid-select-visible{padding-inline:2px}.pest-grid-toolbar-footer>.pest-grid-control{width:64px;flex:0 0 64px}.pest-grid-toolbar-footer>.pest-grid-page-info{min-width:72px;text-align:center}.pest-grid-toolbar-footer>.pest-grid-button{padding-inline:6px}"+
     ".pest-grid-select-head,.pest-grid-select-cell{width:38px;min-width:38px;max-width:38px;text-align:center;padding:5px!important;vertical-align:middle}"+
     ".pest-grid-select-head input,.pest-grid-select-cell input,.pest-grid-select-visible input,.pest-grid-column-option input{width:14px;height:14px;accent-color:#2563eb;cursor:pointer}"+
     ".pest-grid-enhanced thead th{white-space:nowrap;cursor:pointer;position:sticky;top:0;z-index:2;user-select:none}.pest-grid-enhanced thead th.pest-grid-select-head{cursor:default;z-index:3}"+
     ".pest-grid-sort-icon{display:inline-block;margin-inline-start:5px;font-size:10px;color:#64748b;font-weight:900}.pest-grid-enhanced tbody tr:hover{background-color:#eff6ff}.pest-grid-enhanced tbody tr:nth-child(even){background-color:#f8fafc}"+
     ".pest-grid-sort-hint{display:none}"+
-    "@media(max-width:640px){.pest-grid-toolbar{padding:5px 6px;gap:4px}.pest-grid-toolbar-main>.pest-grid-control:nth-child(1){width:128px;flex-basis:128px}.pest-grid-toolbar-main>.pest-grid-control:nth-child(2){width:74px;flex-basis:74px}.pest-grid-toolbar-main>.pest-grid-control:nth-child(3){width:84px;flex-basis:84px}.pest-grid-toolbar-main>.pest-grid-control:nth-child(4){width:86px;flex-basis:86px}.pest-grid-button{font-size:9px;padding:4px 6px}.pest-grid-page-info{white-space:nowrap}}";
+    "@media(max-width:640px){.pest-grid-toolbar{padding:5px 6px;gap:4px}.pest-grid-toolbar-main>.pest-grid-control:nth-child(1){width:128px;flex-basis:128px}.pest-grid-toolbar-main>.pest-grid-control:nth-child(2){width:74px;flex-basis:74px}.pest-grid-button{font-size:9px;padding:4px 6px}.pest-grid-page-info{white-space:normal}.pest-grid-column-option{grid-template-columns:15px minmax(55px,1fr) minmax(60px,84px) 30px;gap:5px}}";
   if(!document.getElementById(style.id))document.head.append(style);
   const initial=()=>root.querySelectorAll("table").forEach(decorate);initial();
   const pendingTables=new Set();
