@@ -1535,7 +1535,7 @@ test("VAT Excel export matches standard financial report styling and preserves n
   assert.ok(tax.includes("bodyStripe%2===0?'F3F6FA':'FFFFFF'"));
   assert.ok(tax.includes("sheet['!merges']=[{s:{r:0,c:0},e:{r:0,c:lastColumn}},...sectionMerges]"));
   assert.ok(tax.includes("sheet['!pageSetup']={orientation:'landscape',fitToWidth:1,fitToHeight:0}"));
-  assert.ok(tax.includes("sheet['!autofilter']={ref:'A'+(firstVatHeader+1)+':'+cellAt(lastVatRow,lastColumn)}"));
+  assert.ok(tax.includes("sheet['!autofilter']={ref:'A'+(firstDetailHeader+1)+':'+cellAt(lastDetailRow,lastColumn)}"));
   assert.ok(tax.includes("sheet['!views']=[{RTL:true,state:'frozen',ySplit:5,topLeftCell:'A6'}]"));
 });
 
@@ -1552,17 +1552,56 @@ test("withholding and addition reports include purchases, sales, independent jou
   assert.ok(tax.includes("ضرائب الخصم والإضافة — مشتريات ومبيعات وقيود يومية"));
 });
 
-test("tax Excel export writes all journal VAT, settlement and purchase/sales withholding/addition sections on one worksheet", () => {
+test("tax Excel selector exports comprehensive taxes to separate worksheets and keeps VAT sections together", () => {
   const taxStart = source.indexOf("const loadTaxReport=async()=>");
   const taxEnd = source.indexOf("const accountChildren=new Map();", taxStart);
   const tax = source.slice(taxStart, taxEnd);
-  assert.ok(tax.includes('const sheetRows=['));
-  assert.ok(tax.includes("book_append_sheet(workbook,sheet,'موقف الضرائب')"));
-  assert.ok(tax.includes("ضريبة القيمة المضافة — المشتريات / مدخلات"));
-  assert.ok(tax.includes("ضريبة القيمة المضافة — المبيعات / مخرجات"));
-  assert.ok(tax.includes("تفاصيل سداد / تسوية ضريبة المخرجات"));
-  assert.ok(tax.includes("ضريبة الخصم والإضافة — كل القيود"));
-  assert.ok(tax.includes("sheetRows.push([], [name+' — '+transactionName(category)+' — '+sideName(side)]"));
+  assert.ok(tax.includes("const taxExportOptions=["));
+  assert.ok(tax.includes("{value:'all',label:'تقرير شامل للضرائب'}"));
+  assert.ok(tax.includes("{value:'vat_input',label:'ضرائب قيمة مضافة مدخلات'}"));
+  assert.ok(tax.includes("{value:'vat_output',label:'ضرائب قيمة مضافة مخرجات'}"));
+  assert.ok(tax.includes("{value:'vat_all',label:'ضرائب القيمة المضافة — مدخلات ومخرجات وسدادات وملخص'}"));
+  assert.ok(tax.includes("{value:'withholding_sales',label:'ضرائب خصم وإضافة مبيعات'}"));
+  assert.ok(tax.includes("{value:'withholding_purchase',label:'ضرائب خصم وإضافة مشتريات'}"));
+  assert.ok(tax.includes("...extraTaxExportOptions"));
+  assert.ok(tax.includes("select('نوع التقرير للتصدير',taxExportType,value=>setTaxExportType(value),taxExportOptions)"));
+  assert.ok(tax.includes("case 'all':"));
+  assert.ok(tax.includes("appendStyledTaxSheet('القيمة المضافة','تقرير شامل — ضريبة القيمة المضافة',vatAllSections())"));
+  assert.ok(tax.includes("appendTaxTypeSheet('withholding',withholdingRows)"));
+  assert.ok(tax.includes("appendTaxTypeSheet('addition',additionRows)"));
+  assert.ok(tax.includes("extraTaxTypes.forEach(type=>appendTaxTypeSheet(type,taxRows.filter(row=>row.type===type)))"));
+  assert.ok(tax.includes("book_append_sheet(workbook,sheet,sheetName)"));
+  assert.ok(tax.includes("switch(taxExportType)"));
+});
+
+test("tax Excel exports provide distinct input VAT, output VAT, combined VAT, and sales/purchase withholding reports", () => {
+  const taxStart = source.indexOf("const loadTaxReport=async()=>");
+  const taxEnd = source.indexOf("const accountChildren=new Map();", taxStart);
+  const tax = source.slice(taxStart, taxEnd);
+  assert.ok(tax.includes("case 'vat_input':"));
+  assert.ok(tax.includes("case 'vat_output':"));
+  assert.ok(tax.includes("case 'vat_all':"));
+  assert.ok(tax.includes("case 'withholding_sales':"));
+  assert.ok(tax.includes("case 'withholding_purchase':"));
+  assert.ok(tax.includes("vatSection('ضريبة القيمة المضافة — المشتريات / مدخلات',vatHeaders"));
+  assert.ok(tax.includes("vatSection('ضريبة القيمة المضافة — المبيعات / مخرجات',vatHeaders"));
+  assert.ok(tax.includes("vatSection('سداد / تسوية ضريبة المخرجات',taxHeaders"));
+  assert.ok(tax.includes("vatSection('رد / تسوية ضريبة المدخلات',taxHeaders"));
+  assert.ok(tax.includes("vatSection('ملخص تقرير ضريبة القيمة المضافة',['البيان','القيمة بالجنيه'],summaryExcelRows)"));
+  assert.ok(tax.includes("withholdingRows.filter(row=>row.category===category)"));
+  assert.ok(tax.includes("additionRows.filter(row=>row.category===category)"));
+});
+
+test("custom configured tax types are exposed as selectable exports and classified by their tax account", () => {
+  const taxStart = source.indexOf("const loadTaxReport=async()=>");
+  const taxEnd = source.indexOf("const accountChildren=new Map();", taxStart);
+  const tax = source.slice(taxStart, taxEnd);
+  assert.ok(tax.includes("taxCodeRows.filter(item=>item.accountCode&&String(item.taxType||'').trim())"));
+  assert.ok(tax.includes("taxCodeRows.map(item=>String(item.taxType||'').toLowerCase())"));
+  assert.ok(tax.includes("if(configured&&taxCodeRecord&&(!taxCodeRecord.accountCode||String(taxCodeRecord.accountCode)===accountCode)"));
+  assert.ok(tax.includes("value:'other:'+type"));
+  assert.ok(tax.includes("const type=String(taxExportType||'').startsWith('other:')"));
+  assert.ok(tax.includes("appendTaxTypeSheet(type,list)"));
 });
 
 
