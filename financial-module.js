@@ -6614,7 +6614,7 @@ const submitStockIssueDraft=async(issueId)=>{
    h('div',{className:'grid md:grid-cols-3 gap-3 items-end'},
     field('التاريخ من',taxPeriod.from,value=>{setTaxPeriod(old=>Object.assign({},old,{from:value}));setTaxReportLoaded(false);setTaxReportError('');},'date'),
     field('التاريخ إلى',taxPeriod.to,value=>{setTaxPeriod(old=>Object.assign({},old,{to:value}));setTaxReportLoaded(false);setTaxReportError('');},'date'),
-    h('div',{className:'flex flex-wrap items-end gap-2'},button(taxReportLoading?'جارٍ تحميل التقرير...':'عرض التقرير للفترة المحددة',loadTaxReport,'primary',taxReportLoading),h('div',{className:'min-w-[230px] flex-1'},select('نوع التقرير للتصدير',taxExportType,value=>setTaxExportType(value),taxExportOptions)),button('تصدير التقرير المختار Excel',exportTaxWorkbook,'success',!taxReportLoaded||!canExportFinancialReport()))
+    h('div',{className:'flex flex-wrap items-end gap-2'},button(taxReportLoading?'جارٍ تحميل التقرير...':'عرض التقرير للفترة المحددة',loadTaxReport,'primary',taxReportLoading),h('div',{className:'min-w-[230px] flex-1'},select('نوع التقرير للتصدير',taxExportType,value=>setTaxExportType(value),taxExportOptions)),button('تصدير تقرير الضرائب Excel',exportTaxWorkbook,'success',!taxReportLoaded||!canExportFinancialReport()))
    ),
    taxReportError?h('div',{className:'rounded-lg border border-rose-300 bg-rose-50 text-rose-800 p-3 text-sm'},taxReportError):null,
    !taxReportLoaded?h('div',{className:'rounded-xl border p-4 text-center text-slate-500'},taxReportLoading?'جارٍ تحميل جميع القيود المرحلة...':'اضغط عرض التقرير لتحميل القيود المرحلة واستخراج سطور الضرائب فقط.'):null,
