@@ -539,7 +539,7 @@ function applyInvoiceJournalOverride(inv,key,line){
  if(row.debit!==undefined)next.debit=rnd(num(row.debit));
  if(row.credit!==undefined)next.credit=rnd(num(row.credit));
  if(row.partyType!==undefined)next.partyType=txt(row.partyType,80);
- if(row.partyId!==undefined)next.partyId=id(row.partyId);
+ if(row.partyId!==undefined){const partyId=String(row.partyId||"").trim();next.partyId=partyId?id(partyId):"";}
  return next;
 }
 function invoiceReviewErrors(inv,taxCodes,chart,items,warehouses={}){

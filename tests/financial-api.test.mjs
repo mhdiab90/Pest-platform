@@ -3736,6 +3736,19 @@ test("invoice approval accepts a stale zero-VAT primary override and expenses no
   });
   assert.equal(expensedVat.status,"pending_review");
   assert.deepEqual(expensedVat.errors,[],"the primary VAT line may be reclassified to an active expense account");
+  const expensedVatRecord=read("documents/"+expensedVat.id);
+  await invoke("POST","",{
+    action:"updateReviewInvoice",id:expensedVat.id,
+    invoice:{
+      invoiceType:"purchase",date:expensedVatRecord.date,number:expensedVatRecord.number,
+      partyId:vendorId,partyName:"Non-deductible VAT Supplier",currency:"EGP",
+      taxCode:"VAT-IN-14",taxType:"vat_input",taxRate:14,taxAmount:14,
+      otherTaxes:[],discount:0,projectCode:"",
+      // The invoice editor sends empty analytic fields when a non-analytic expense account replaces the VAT control account.
+      journalLineOverrides:{primaryVat:{accountCode:"6501",description:"Non-deductible VAT charged to expenses",partyType:"",partyId:""}}
+    },
+    lines:expensedVatRecord.lines||[],manualJournalLines:[]
+  });
   const expensedVatPosted=await invoke("POST","",{action:"review",id:expensedVat.id,decision:"approve",reason:"treat supplier VAT as company expense"});
   assert.equal(expensedVatPosted.status,"posted");
   const expensedVatJournal=read("journals/"+expensedVatPosted.journalId);
