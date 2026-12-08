@@ -1657,6 +1657,7 @@ function installPestSpreadsheetGrid(root){
   };
   const renderColumns=(state,key)=>{
     state.columnList.replaceChildren();
+    normalizedColumnWeights(state);
     const fit=el("button","pest-grid-fit-button",arabic()?"ملاءمة تلقائية":"Auto-fit columns");fit.type="button";
     fit.addEventListener("click",()=>{
       state.columnWidths=defaultColumnWidthWeights(state.headers);
