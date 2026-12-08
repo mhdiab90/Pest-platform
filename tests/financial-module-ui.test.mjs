@@ -1871,7 +1871,7 @@ test("settlement party detail replaces the register and offers a return action",
 });
 
 test("prepared invoice settlement can be canceled without creating a cash document and restores the prior cash form",()=>{
-  assert.match(source,/settlementCashBackup,setSettlementCashBackup/);
+  assert.match(source,/\[settlementCashBackup,setSettlementCashBackup\]/);
   assert.match(source,/setSettlementCashBackup\(\{cash:Object\.assign\(\{\},cash\),cashFiles:\[\.\.\.\(cashFiles\|\|\[\]\)\]\}\)/);
   assert.match(source,/const cancelPreparedInvoiceCash=\(\)=>\{/);
   assert.match(source,/setCash\(Object\.assign\(\{\},backup\.cash\|\|\{\}\)\)/);
