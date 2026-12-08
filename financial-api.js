@@ -1369,7 +1369,7 @@ export async function handleFinancialRequest(ctx){
    if(paymentDoc.type==="bankLine"&&(String(paymentDoc.partyType||"")!==partyType||String(paymentDoc.direction||"")!==(partyType==="customer"?"in":"out")))throw new Error("حركة البنك لا تطابق نوع الطرف واتجاه التحصيل أو السداد.");
    if(String(paymentDoc.partyId||"")!==partyId)throw new Error("السداد مسجل على طرف تحليلي مختلف. افتح القيد وصحح الطرف قبل إجراء المطابقة.");
    if(paymentDoc.linkedInvoiceId)throw new Error("هذا السداد مرتبط بالفعل بفاتورة أخرى. راجع الارتباط الحالي قبل توزيع أي مبلغ إضافي.");
-  }else if(journal.sourceType!=="manual")throw new Error("يمكن مطابقة القيد اليدوي فقط إذا كان قيدًا مستقلًا غير مرتبط بمصدر آخر.");
+  }else if(journal.sourceType&&!["manual","legacyImport"].includes(String(journal.sourceType)))throw new Error("يمكن مطابقة القيد اليدوي أو قيد الأرشيف المستقل فقط إذا كان قيدًا غير مرتبط بمصدر آخر.");
   const chart=(await adminRead("chartOfAccounts"))||{},lines=Array.isArray(journal.lines)?journal.lines:[];
   const positiveControlAmount=line=>partyType==="customer"?num(line.credit)-num(line.debit):num(line.debit)-num(line.credit);
   const matchingLines=lines.filter(line=>String(line.accountCode||"")===expectedAccount&&String(line.partyId||"")===partyId&&(!line.partyType||String(line.partyType)===partyType));
