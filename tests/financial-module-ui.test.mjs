@@ -1825,7 +1825,7 @@ test("settlement workspace reconciles customer and supplier invoices with posted
   assert.match(source,/\['settlement','سداد وأرصدة','Payments & Balances'\]/);
   assert.match(source,/if\(tab==='settlement'\)content=renderSettlementBalances\(\)/);
   assert.match(screen,/الفواتير/);
-  assert.match(screen,/السدادات غير الموزعة/);
+  assert.match(screen,/السدادات \/ التحصيلات غير الموزعة/);
   assert.match(screen,/مطابقة الفاتورة بالسداد/);
   assert.match(screen,/سجل المطابقات المنفذة/);
   assert.match(screen,/اقتراحات مراجعة القيود المحتمل توجيهها بصورة خاطئة/);
@@ -1847,7 +1847,7 @@ test("settlement balances show full party contact and invoice details and reconc
   assert.ok(start>=0&&end>start);
   for(const label of ["الرقم الضريبي","الهاتف","البريد الإلكتروني","إجمالي الفواتير","المسدد","إشعارات دائنة / مرتجعات","رصيد الأستاذ","فرق المطابقة"]) assert.ok(screen.includes(label),"party summary should show "+label);
   assert.match(screen,/الفواتير/);
-  assert.match(screen,/السدادات غير الموزعة/);
+  assert.match(screen,/السدادات \/ التحصيلات غير الموزعة/);
   assert.match(screen,/مطابقة الفاتورة بالسداد/);
   const registerStart=source.indexOf("const invoiceRegisterPanel=()=>");
   const registerEnd=source.indexOf("const reportsReconciliationStrip=",registerStart);
