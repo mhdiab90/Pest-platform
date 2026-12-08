@@ -6420,7 +6420,7 @@ const submitStockIssueDraft=async(issueId)=>{
   const taxCodeTable=rows(master.taxCodes).filter(item=>['vat_input','vat_output','withholding','addition'].includes(String(item.taxType||''))).map(item=>h('tr',{key:item.code,className:'border-t'},
    h('td',{className:'p-2'},item.code),h('td',{className:'p-2'},item.name),h('td',{className:'p-2'},item.taxType),h('td',{className:'p-2 text-end'},fmt(item.rate)+'%'),h('td',{className:'p-2'},item.accountCode||'—'),h('td',{className:'p-2'},item.effectiveFrom||'—')));
   const taxExportKnownTypes=new Set(['vat_input','vat_output','withholding','addition']);
-  const extraTaxTypes=Array.from(new Set(taxRows.map(row=>String(row.type||'')).filter(type=>type&&!taxExportKnownTypes.has(type))));
+  const extraTaxTypes=Array.from(new Set([...taxRows.map(row=>String(row.type||'')),...taxCodeRows.map(item=>String(item.taxType||'').toLowerCase())].filter(type=>type&&type!=='vat'&&!taxExportKnownTypes.has(type))));
   const extraTaxExportOptions=extraTaxTypes.map(type=>{
    const sample=taxRows.find(row=>row.type===type),codeRecord=taxCodeRows.find(item=>String(item.taxType||'').toLowerCase()===type&&(!sample||!item.accountCode||String(item.accountCode)===String(sample.accountCode)));
    const label=type==='withholding_addition'?'خصم وإضافة مجتمعان':(codeRecord&&codeRecord.name)||(sample&&sample.taxCodeName&&sample.taxCodeName!=='—'?sample.taxCodeName:sample&&sample.accountName)||type;
@@ -6437,7 +6437,7 @@ const submitStockIssueDraft=async(issueId)=>{
   ];
   const exportTaxWorkbook=()=>{
    const Excel=window.XLSX;
-   if(!Excel||!Excel.utils||!Excel.utils.book_new||!Excel.utils.aoa_to_sheet||!Excel.utils.book_append_sheet||!Excel.utils.writeFile){setTaxReportError('مكتبة Excel غير متاحة. حدّث الصفحة ثم أعد المحاولة.');return;}
+   if(!Excel||!Excel.utils||!Excel.utils.book_new||!Excel.utils.aoa_to_sheet||!Excel.utils.book_append_sheet||!Excel.writeFile){setTaxReportError('مكتبة Excel غير متاحة. حدّث الصفحة ثم أعد المحاولة.');return;}
    try{
     const workbook=Excel.utils.book_new(),exportedAt=new Date();
     const rowsForExcel=list=>list.map(row=>[row.journal.date,row.journal.number||row.journal.id,row.documentNumber,row.categoryLabel,row.partyName,row.partyTax,row.accountCode+' — '+row.accountName,row.taxCode+(row.taxCodeName&&row.taxCodeName!=='—'?' — '+row.taxCodeName:''),row.debit,row.credit,row.isVat?row.vatAmount:row.amount]);
@@ -6590,7 +6590,7 @@ const submitStockIssueDraft=async(issueId)=>{
      default:{
       const type=String(taxExportType||'').startsWith('other:')?String(taxExportType).slice(6):'';
       const list=type?taxRows.filter(row=>row.type===type):[];
-      if(!type||!list.length){setTaxReportError('نوع التقرير المحدد غير متاح ضمن الفترة الحالية. حدّث التقرير ثم اختر نوعًا متاحًا.');return;}
+      if(!type){setTaxReportError('اختر نوع تقرير ضريبي صحيحًا.');return;}
       appendTaxTypeSheet(type,list);
      }
     }
