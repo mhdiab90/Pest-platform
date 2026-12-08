@@ -1762,14 +1762,14 @@ const posting=accounts.filter(a=>!a.isGroup&&a.active!==false);
  const flat=flattenJournals(periodJournals),balanceFlat=flattenJournals(balanceJournals);
  const postedJournalMapForInvoices=new Map();
  [...journalRecords,...balanceJournals,...periodJournals].forEach(record=>{if(record&&record.id&&record.status==="posted")postedJournalMapForInvoices.set(String(record.id),record);});
- const partyInvoiceOptions=(partyType,partyId)=>{
+ const partyInvoiceOptions=(partyType,partyId,includeClosed)=>{
   const normalizedPartyId=String(partyId||""),controlCode=partyType==="customer"?"1210":partyType==="vendor"?"281":"";
   if(!normalizedPartyId||!controlCode)return [];
   const expectedType=partyType==="customer"?"sales":"purchase";
   const invoiceDocs=documents.filter(doc=>doc&&doc.type==="invoice"&&doc.status==="posted"&&doc.invoiceType===expectedType&&String(doc.partyId||"")===normalizedPartyId).map(doc=>{
    const total=n(doc.total||doc.totals&&doc.totals.total||0),paid=n(doc.paidAmount||0),allocated=settlementAllocations.filter(item=>item&&item.status==="allocated"&&String(item.invoiceId||"")===String(doc.id||"")&&String(item.partyType||"")===partyType&&String(item.partyId||"")===normalizedPartyId).reduce((sum,item)=>sum+n(item.amount),0);
-   return Object.assign({},doc,{_remaining:Math.max(0,total-paid-n(doc.creditedTotal||0)-allocated),_allocatedAmount:allocated,_sourceType:"invoiceDocument"});
-  }).filter(doc=>doc._remaining>0.009);
+   return Object.assign({},doc,{_remaining:Math.max(0,total-paid-n(doc.creditedTotal||0)-allocated),_allocatedAmount:allocated,_creditedTotal:n(doc.creditedTotal||0),_sourceType:"invoiceDocument"});
+  }).filter(doc=>includeClosed||doc._remaining>0.009);
   const invoiceSourceIds=new Set(invoiceDocs.map(doc=>String(doc.id||"")));
   const legacyInvoices=[];
   postedJournalMapForInvoices.forEach(journal=>{
@@ -1788,9 +1788,9 @@ const posting=accounts.filter(a=>!a.isGroup&&a.active!==false);
    const number=representative.sourceInvoiceNumber||representative.invoiceNumber||representative.documentNumber||journal.invoiceNumber||journal.documentNumber||journal.sourceJournalNumber||journal.reference||journal.number||journal.id;
    const allocated=settlementAllocations.filter(item=>item&&item.status==="allocated"&&String(item.invoiceId||"")===legacyId&&String(item.partyType||"")===partyType&&String(item.partyId||"")===normalizedPartyId).reduce((sum,item)=>sum+n(item.amount),0);
    const remaining=Math.max(0,total-applied-allocated);
-   if(remaining>0.009)legacyInvoices.push({id:legacyId,number:String(number),date:journal.date||"",total,paidAmount:Math.max(0,applied),_allocatedAmount:allocated,_remaining:remaining,_sourceType:"legacyJournal",sourceJournalId:String(journal.id)});
+   if(includeClosed||remaining>0.009)legacyInvoices.push({id:legacyId,number:String(number),date:journal.date||"",total,paidAmount:Math.max(0,applied),_allocatedAmount:allocated,_remaining:remaining,_creditedTotal:0,_sourceType:"legacyJournal",sourceJournalId:String(journal.id)});
   });
-  return invoiceDocs.concat(legacyInvoices).sort((a,b)=>String(a.date||"").localeCompare(String(b.date||"")));
+  return invoiceDocs.concat(legacyInvoices).filter(doc=>includeClosed||doc._remaining>0.009).sort((a,b)=>String(a.date||"").localeCompare(String(b.date||"")));
  };
 
  const balances=flat.reduce((o,l)=>{const a=o[l.accountCode]||(o[l.accountCode]={debit:0,credit:0});a.debit+=n(l.debit);a.credit+=n(l.credit);return o;},{});
@@ -4012,7 +4012,7 @@ const renderJournal = function() {
  const allocatedForPayment=paymentId=>activeAllocations.filter(item=>String(item.paymentId||"")===String(paymentId||"")).reduce((sum,item)=>sum+n(item.amount),0);
  const buildPartySummary=party=>{
   const partyId=String(party.code||party.id||"");if(!partyId)return null;
-  const invoiceRows=partyInvoiceOptions(type,partyId),openTotal=invoiceRows.reduce((sum,item)=>sum+n(item._remaining),0),invoiceTotal=invoiceRows.reduce((sum,item)=>sum+n(item.total||item._remaining),0);
+  const invoiceRows=partyInvoiceOptions(type,partyId,true),openTotal=invoiceRows.reduce((sum,item)=>sum+n(item._remaining),0),invoiceTotal=invoiceRows.reduce((sum,item)=>sum+n(item.total||item._remaining),0);
   const directPaid=invoiceRows.reduce((sum,item)=>sum+n(item.paidAmount||0),0),credited=documents.filter(doc=>doc&&doc.type==="invoice"&&doc.status==="posted"&&doc.invoiceType===(type==="customer"?"sales":"purchase")&&String(doc.partyId||"")===partyId).reduce((sum,doc)=>sum+n(doc.creditedTotal||0),0);
   let ledgerBalance=0,advanceBalance=0;
   balanceFlat.forEach(line=>{
@@ -4196,6 +4196,7 @@ const renderJournal = function() {
   h("td",{className:"p-2 whitespace-nowrap"},invoice.date||"—"),
   h("td",{className:"p-2 text-end"},fmt(invoice.total)),
   h("td",{className:"p-2 text-end"},fmt(n(invoice.paidAmount||0)+n(invoice._allocatedAmount||0))),
+  h("td",{className:"p-2 text-end"},fmt(invoice._creditedTotal||0)),
   h("td",{className:"p-2 text-end font-bold "+(invoice._remaining>0.009?"text-amber-700":"text-emerald-700")},fmt(invoice._remaining)),
   h("td",{className:"p-2 whitespace-nowrap"},h("div",{className:"flex flex-wrap gap-1"},
    button("فتح",()=>openInvoiceSource(invoice),"muted"),
@@ -4247,7 +4248,7 @@ const renderJournal = function() {
     metric(type==="customer"?"دفعات العملاء المقدمة":"دفعات الموردين المقدمة",fmt(partyMetrics.advance))
    ),
    h("div",{className:"rounded-xl border overflow-auto"},h("table",{className:"min-w-[1050px] w-full text-xs text-right"},
-    h("thead",{className:"sticky top-0 bg-slate-100"},h("tr",null,...["كود الطرف","اسم الطرف","فواتير مفتوحة","المتبقي بالفواتير","رصيد الأستاذ","دفعات مقدمة / أرصدة دائنة","فرق المطابقة","آخر حركة"].map(label=>h("th",{className:"p-2 whitespace-nowrap"},label)))),
+    h("thead",{className:"sticky top-0 bg-slate-100"},h("tr",null,...["كود الطرف","اسم الطرف","فواتير مسجلة","المتبقي بالفواتير","رصيد الأستاذ","دفعات مقدمة / أرصدة دائنة","فرق المطابقة","آخر حركة"].map(label=>h("th",{className:"p-2 whitespace-nowrap"},label)))),
     h("tbody",null,partyRowsHtml.length?partyRowsHtml:h("tr",null,h("td",{colSpan:8,className:"p-5 text-center text-slate-500"},"لا توجد أطراف مطابقة للبحث.")))
    ))
   )),
@@ -4261,8 +4262,8 @@ const renderJournal = function() {
    Math.abs(selectedParty.difference)>0.01?h("div",{className:"rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900"},"يوجد فرق بين إجمالي الفواتير المفتوحة ورصيد الأستاذ. لا يتم إخفاء الفرق أو تسويته آليًا؛ راجع القيود غير المرتبطة واقتراحات التصحيح أدناه."):h("div",{className:"rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-xs text-emerald-800"},"إجمالي الفواتير المفتوحة متوافق مع رصيد حساب الرقابة في الأستاذ ضمن هامش قرش واحد."),
    h("div",{className:"grid grid-cols-1 xl:grid-cols-2 gap-3"},
     panel("الفواتير","اختر الفاتورة المراد تسويتها. يعرض الجدول قيمة الفاتورة، ما تم سداده أو تخصيصه، والمتبقي.",h("div",{className:"overflow-auto rounded-lg border"},h("table",{className:"min-w-[680px] w-full text-xs"},
-     h("thead",{className:"bg-slate-100"},h("tr",null,...["رقم الفاتورة","التاريخ","قيمة الفاتورة","المسدد / المخصص","المتبقي","إجراءات"].map(label=>h("th",{className:"p-2 text-start whitespace-nowrap"},label)))),
-     h("tbody",null,invoiceRowsHtml.length?invoiceRowsHtml:h("tr",null,h("td",{colSpan:6,className:"p-5 text-center text-slate-500"},"لا توجد فواتير مفتوحة على هذا الطرف.")))
+     h("thead",{className:"bg-slate-100"},h("tr",null,...["رقم الفاتورة","التاريخ","قيمة الفاتورة","المسدد / المخصص","إشعارات دائنة","المتبقي","إجراءات"].map(label=>h("th",{className:"p-2 text-start whitespace-nowrap"},label)))),
+     h("tbody",null,invoiceRowsHtml.length?invoiceRowsHtml:h("tr",null,h("td",{colSpan:7,className:"p-5 text-center text-slate-500"},"لا توجد فواتير مسجلة على هذا الطرف.")))
     ))),
     panel("السدادات / التحصيلات غير الموزعة","تظهر فقط الحركات المرحلة التي تحمل سطر تسوية على نفس الطرف ولم يرتبط رصيدها كله بفواتير.",h("div",{className:"overflow-auto rounded-lg border"},h("table",{className:"min-w-[780px] w-full text-xs"},
      h("thead",{className:"bg-slate-100"},h("tr",null,...["التاريخ","رقم السند / القيد","المصدر","البيان","قيمة التسوية","تم توزيع","المتاح","التتبع"].map(label=>h("th",{className:"p-2 text-start whitespace-nowrap"},label)))),
