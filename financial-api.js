@@ -966,7 +966,7 @@ export async function handleFinancialRequest(ctx){
    Object.entries(crmClients).forEach(([code,party])=>{if(party&&typeof party==="object")parties[code]={...party,code:party.code||code,partyType:"customer"};});
    Object.entries(crmVendors).forEach(([code,party])=>{if(party&&typeof party==="object")parties[code]={...party,code:party.code||code,partyType:"vendor"};});
    out.parties=parties;
-   out.settlementAllocations=(await adminRead("settlementAllocations"))||{};
+   out.settlementAllocations=hasFinanceArea("partyStatements","view")?(await adminRead("settlementAllocations"))||{}:{};
    out.inventory={balances:(await adminRead("inventory/balances"))||{}};
    return out;
   }
