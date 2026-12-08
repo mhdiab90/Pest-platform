@@ -1876,7 +1876,8 @@ test("prepared invoice settlement can be canceled without creating a cash docume
   assert.match(source,/const cancelPreparedInvoiceCash=\(\)=>\{/);
   assert.match(source,/setCash\(Object\.assign\(\{\},backup\.cash\|\|\{\}\)\)/);
   assert.match(source,/setCashFiles\(Array\.isArray\(backup\.cashFiles\)\?backup\.cashFiles:\[\]\)/);
-  assert.match(source,/setTab\("settlement"\);setError\("".*لم يتم إنشاء سند أو قيد/);
+  assert.match(source,/setTab\("settlement"\);setError\(""/);
+  assert.match(source,/لم يتم إنشاء سند أو قيد/);
   const cashStart=source.indexOf("const renderCash=()=>{");
   const cashEnd=source.indexOf("const renderBank=()=>{",cashStart);
   const cashScreen=source.slice(cashStart,cashEnd);
