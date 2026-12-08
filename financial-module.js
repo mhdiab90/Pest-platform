@@ -4188,9 +4188,15 @@ const renderJournal = function() {
   onClick:()=>{setSettlementPartyId(row.partyId);setSettlementSelectedInvoice("");setSettlementSelectedPayment("");setSettlementAllocationAmount("");}
  },
   h("td",{className:"p-2 font-bold whitespace-nowrap"},row.partyId),
-  h("td",{className:"p-2 min-w-[180px]"},row.partyName),
+  h("td",{className:"p-2 min-w-[170px]"},h("div",{className:"font-bold"},row.partyName),h("div",{className:"mt-1 text-[10px] text-slate-500"},row.party.address||"—")),
+  h("td",{className:"p-2 whitespace-nowrap"},partyTaxNumber(row.party)||"—"),
+  h("td",{className:"p-2 whitespace-nowrap"},row.party.phone||row.party.mobile||row.party.telephone||"—"),
+  h("td",{className:"p-2 min-w-[160px]"},row.party.email||"—"),
   h("td",{className:"p-2 text-end"},String(row.invoiceCount)),
-  h("td",{className:"p-2 text-end font-semibold"},fmt(row.openTotal)),
+  h("td",{className:"p-2 text-end"},fmt(row.invoiceTotal)),
+  h("td",{className:"p-2 text-end"},fmt(row.directPaid)),
+  h("td",{className:"p-2 text-end"},fmt(row.credited)),
+  h("td",{className:"p-2 text-end font-bold text-amber-700"},fmt(row.openTotal)),
   h("td",{className:"p-2 text-end font-bold"},formatBalance(row.ledgerBalance)),
   h("td",{className:"p-2 text-end"},fmt(row.advanceBalance)),
   h("td",{className:"p-2 text-end "+(Math.abs(row.difference)>0.01?"text-rose-700 font-bold":"text-emerald-700")},fmt(row.difference)),
@@ -4256,9 +4262,9 @@ const renderJournal = function() {
     metric(type==="customer"?"رصيد العملاء بالأستاذ":"رصيد الموردين بالأستاذ",fmt(partyMetrics.ledger)),
     metric(type==="customer"?"دفعات العملاء المقدمة":"دفعات الموردين المقدمة",fmt(partyMetrics.advance))
    ),
-   h("div",{className:"rounded-xl border overflow-auto"},h("table",{className:"min-w-[1050px] w-full text-xs text-right"},
-    h("thead",{className:"sticky top-0 bg-slate-100"},h("tr",null,...["كود الطرف","اسم الطرف","فواتير مسجلة","المتبقي بالفواتير","رصيد الأستاذ","دفعات مقدمة / أرصدة دائنة","فرق المطابقة","آخر حركة"].map(label=>h("th",{className:"p-2 whitespace-nowrap"},label)))),
-    h("tbody",null,partyRowsHtml.length?partyRowsHtml:h("tr",null,h("td",{colSpan:8,className:"p-5 text-center text-slate-500"},"لا توجد أطراف مطابقة للبحث.")))
+   h("div",{className:"rounded-xl border overflow-auto"},h("table",{className:"min-w-[1360px] w-full text-xs text-right"},
+    h("thead",{className:"sticky top-0 bg-slate-100"},h("tr",null,...["كود الطرف","اسم الطرف / العنوان","الرقم الضريبي","الهاتف","البريد الإلكتروني","عدد الفواتير","إجمالي الفواتير","المسدد","إشعارات دائنة / مرتجعات","المتبقي","رصيد الأستاذ","دفعات مقدمة / أرصدة دائنة","فرق المطابقة","آخر حركة"].map(label=>h("th",{className:"p-2 whitespace-nowrap"},label)))),
+    h("tbody",null,partyRowsHtml.length?partyRowsHtml:h("tr",null,h("td",{colSpan:14,className:"p-5 text-center text-slate-500"},"لا توجد أطراف مطابقة للبحث.")))
    ))
   )),
   selectedParty?panel("تسوية الطرف: "+selectedParty.partyName,"اختر فاتورة مفتوحة من الجانب الأول وسدادًا غير موزع من الجانب الثاني. يمكنك توزيع دفعة واحدة على عدة فواتير بتنفيذ أكثر من مطابقة، أو ترك الجزء الزائد كرصيد غير موزع.",h("div",{className:"space-y-3"},
