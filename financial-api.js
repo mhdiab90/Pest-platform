@@ -739,7 +739,7 @@ export async function handleFinancialRequest(ctx){
   const linked=await adminRead("documents/"+linkId);
   if(!linked||linked.type!=="invoice"||linked.status!=="posted")throw new Error("اختر فاتورة معتمدة ومرحّلة غير ملغاة.");
   if(linked.invoiceType!==expectedInvoiceType||String(linked.partyId||"")!==normalizedPartyId)throw new Error("الفاتورة المحددة لا تخص الطرف ونوع الحركة المختارين.");
-  const invoiceTotal=num(linked.total||linked.totals&&linked.totals.total||invoiceTotals(linked).total||0),paid=num(linked.paidAmount||0),extraAllocated=settlementAllocationAmount((await adminRead("settlementAllocations"))||{},linkId,partyType,normalizedPartyId),outstanding=rnd(Math.max(0,invoiceTotal-paid-extraAllocated));
+  const invoiceTotal=num(linked.total||linked.totals&&linked.totals.total||invoiceTotals(linked).total||0),paid=num(linked.paidAmount||0)+num(linked.creditedTotal||0),extraAllocated=settlementAllocationAmount((await adminRead("settlementAllocations"))||{},linkId,partyType,normalizedPartyId),outstanding=rnd(Math.max(0,invoiceTotal-paid-extraAllocated));
   return {id:linkId,sourceType:"invoiceDocument",documentId:linkId,partyType,partyId:normalizedPartyId,invoiceType:expectedInvoiceType,number:String(linked.number||linked.id),date:linked.date||"",total:invoiceTotal,paidAmount:paid,outstanding,document:linked};
  };
 
