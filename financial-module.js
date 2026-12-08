@@ -1770,7 +1770,7 @@ const posting=accounts.filter(a=>!a.isGroup&&a.active!==false);
    const total=n(doc.total||doc.totals&&doc.totals.total||0),paid=n(doc.paidAmount||0),allocated=settlementAllocations.filter(item=>item&&item.status==="allocated"&&String(item.invoiceId||"")===String(doc.id||"")&&String(item.partyType||"")===partyType&&String(item.partyId||"")===normalizedPartyId).reduce((sum,item)=>sum+n(item.amount),0);
    return Object.assign({},doc,{_remaining:Math.max(0,total-paid-n(doc.creditedTotal||0)-allocated),_allocatedAmount:allocated,_creditedTotal:n(doc.creditedTotal||0),_sourceType:"invoiceDocument"});
   }).filter(doc=>includeClosed||doc._remaining>0.009);
-  const invoiceSourceIds=new Set(invoiceDocs.map(doc=>String(doc.id||"")));
+  const invoiceSourceIds=new Set(documents.filter(doc=>doc&&doc.type==="invoice"&&doc.status==="posted"&&doc.invoiceType===expectedType&&String(doc.partyId||"")===normalizedPartyId).map(doc=>String(doc.id||"")));
   const legacyInvoices=[];
   postedJournalMapForInvoices.forEach(journal=>{
    if(!journal||journal.reversedByJournalId||journal.revisedByJournalId||journal.sourceType==="journalRevision")return;
@@ -4048,22 +4048,25 @@ const renderJournal = function() {
    const sourceDoc=getSourceDocument(journal);
    let paymentId="",paymentType="",paymentLabel="";
    if(sourceDoc&&sourceDoc.type==="cash"&&String(sourceDoc.movementType||"")===expectedMovement&&sourceDoc.status==="posted"){
-    if(String(sourceDoc.partyId||"")!==partyId||sourceDoc.linkedInvoiceId)return;
+    if(String(sourceDoc.partyId||"")!==partyId)return;
     paymentId=String(sourceDoc.id);paymentType="cash";paymentLabel="سند خزينة";
    }else if(sourceDoc&&sourceDoc.type==="bankLine"&&sourceDoc.status==="posted"&&String(sourceDoc.partyType||"")===type&&String(sourceDoc.partyId||"")===partyId&&String(sourceDoc.direction||"")===(type==="customer"?"in":"out")){
     paymentId=String(sourceDoc.id);paymentType="bankLine";paymentLabel="حركة بنك";
-   }else if(!sourceDoc&&journal.sourceType==="manual"){
+   }else if((!sourceDoc||sourceDoc.type==="journal")&&journal.sourceType==="manual"){
     if(!(journal.lines||[]).some(line=>cashBankAccount(line.accountCode)))return;
     paymentId="JOURNAL-"+String(journal.id);paymentType="journal";paymentLabel="قيد يومية يدوي";
    }else return;
-   const unlinkedAmount=(journal.lines||[]).filter(line=>String(line.accountCode||"")===expectedCode&&String(line.partyId||"")===partyId&&(!line.partyType||String(line.partyType)===type)&&!line.linkedInvoiceId).reduce((sum,line)=>sum+Math.max(0,type==="customer"?n(line.credit)-n(line.debit):n(line.debit)-n(line.credit)),0);
-   const allocated=allocatedForPayment(paymentId),available=Math.max(0,unlinkedAmount-allocated);
-   if(available<=0.009)return;
+   const controlLines=(journal.lines||[]).filter(line=>String(line.accountCode||"")===expectedCode&&String(line.partyId||"")===partyId&&(!line.partyType||String(line.partyType)===type));
+   const controlAmount=controlLines.reduce((sum,line)=>sum+Math.max(0,type==="customer"?n(line.credit)-n(line.debit):n(line.debit)-n(line.credit)),0);
+   const unlinkedAmount=controlLines.filter(line=>!line.linkedInvoiceId).reduce((sum,line)=>sum+Math.max(0,type==="customer"?n(line.credit)-n(line.debit):n(line.debit)-n(line.credit)),0);
+   const directAllocated=controlLines.filter(line=>line.linkedInvoiceId).reduce((sum,line)=>sum+Math.max(0,type==="customer"?n(line.credit)-n(line.debit):n(line.debit)-n(line.credit)),0);
+   const allocated=allocatedForPayment(paymentId),available=Math.max(0,unlinkedAmount-allocated),totalAllocated=directAllocated+allocated;
+   if(available<=0.009&&totalAllocated<=0.009)return;
    output.push({
     id:paymentId,paymentId,paymentType,paymentLabel,sourceDoc,journal,journalId:String(journal.id),
     date:String(sourceDoc&&sourceDoc.date||journal.date||""),number:String(sourceDoc&&(sourceDoc.documentNumber||sourceDoc.number||sourceDoc.reference)||journal.number||journal.journalNumber||journal.id),
     description:String(sourceDoc&&sourceDoc.description||journal.description||""),partyName:String(sourceDoc&&sourceDoc.partyName||party.partyName||""),
-    total:n(sourceDoc&&sourceDoc.amount||unlinkedAmount),controlAmount:unlinkedAmount,allocated,available
+    total:n(sourceDoc&&sourceDoc.amount||controlAmount),controlAmount,allocated:totalAllocated,available,directAllocated,linkedInvoiceId:String(sourceDoc&&sourceDoc.linkedInvoiceId||controlLines.find(line=>line.linkedInvoiceId)?.linkedInvoiceId||"")
    });
   });
   return output.sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.number).localeCompare(String(b.number)));
@@ -4083,7 +4086,7 @@ const renderJournal = function() {
    const sourceDoc=getSourceDocument(journal);
    const isExpectedCash=sourceDoc&&sourceDoc.type==="cash"&&String(sourceDoc.movementType||"")===expectedMovement;
    const isExpectedBank=sourceDoc&&sourceDoc.type==="bankLine"&&String(sourceDoc.direction||"")===(type==="customer"?"in":"out");
-   const isManual=!sourceDoc&&journal.sourceType==="manual"&&(journal.lines||[]).some(line=>cashBankAccount(line.accountCode));
+   const isManual=(!sourceDoc||sourceDoc.type==="journal")&&journal.sourceType==="manual"&&(journal.lines||[]).some(line=>cashBankAccount(line.accountCode));
    if(!isExpectedCash&&!isExpectedBank&&!isManual)return;
    const textBlob=[journal.number,journal.journalNumber,journal.reference,journal.description,journal.invoiceNumber,journal.documentNumber,sourceDoc&&sourceDoc.number,sourceDoc&&sourceDoc.documentNumber,sourceDoc&&sourceDoc.reference,sourceDoc&&sourceDoc.description,sourceDoc&&sourceDoc.partyName,sourceDoc&&sourceDoc.partyId].filter(Boolean).join(" ").toLowerCase();
    const invoiceMatch=invoices.find(invoice=>String(invoice.number||"").length>2&&textBlob.includes(String(invoice.number).toLowerCase()));
@@ -4189,8 +4192,8 @@ const renderJournal = function() {
   h("td",{className:"p-2 whitespace-nowrap"},row.lastDate||"—")
  ));
  const invoiceRowsHtml=selectedParty?selectedInvoices.map(invoice=>h("tr",{
-  key:invoice.id,className:"border-t cursor-pointer "+(String(invoice.id)===String(settlementSelectedInvoice)?"bg-blue-50":"hover:bg-slate-50"),
-  onClick:()=>selectInvoiceForSettlement(invoice)
+  key:invoice.id,className:"border-t "+(invoice._remaining>0.009?"cursor-pointer ":"")+(String(invoice.id)===String(settlementSelectedInvoice)?"bg-blue-50":"hover:bg-slate-50"),
+  onClick:invoice._remaining>0.009?()=>selectInvoiceForSettlement(invoice):undefined
  },
   h("td",{className:"p-2 whitespace-nowrap font-bold"},invoice.number||invoice.id),
   h("td",{className:"p-2 whitespace-nowrap"},invoice.date||"—"),
