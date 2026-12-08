@@ -1585,8 +1585,8 @@ test("tax Excel exports provide distinct input VAT, output VAT, combined VAT, an
   assert.ok(tax.includes("case 'vat_all':"));
   assert.ok(tax.includes("case 'withholding_sales':"));
   assert.ok(tax.includes("case 'withholding_purchase':"));
-  assert.ok(tax.includes("vatSection('ضريبة القيمة المضافة — المشتريات / مدخلات',vatHeaders"));
-  assert.ok(tax.includes("vatSection('ضريبة القيمة المضافة — المبيعات / مخرجات',vatHeaders"));
+  assert.ok(tax.includes("vatSection('فواتير المشتريات — ضريبة القيمة المضافة مدخلات',vatHeaders"));
+  assert.ok(tax.includes("vatSection('فواتير المبيعات — ضريبة القيمة المضافة مخرجات',vatHeaders"));
   assert.ok(tax.includes("vatSection('سداد / تسوية ضريبة المخرجات',taxHeaders"));
   assert.ok(tax.includes("vatSection('رد / تسوية ضريبة المدخلات',taxHeaders"));
   assert.ok(tax.includes("vatSection('ملخص تقرير ضريبة القيمة المضافة',['البيان','القيمة بالجنيه'],summaryExcelRows)"));
