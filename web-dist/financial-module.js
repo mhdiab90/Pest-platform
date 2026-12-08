@@ -1763,12 +1763,17 @@ const posting=accounts.filter(a=>!a.isGroup&&a.active!==false);
  const flat=flattenJournals(periodJournals),balanceFlat=flattenJournals(balanceJournals);
  const postedJournalMapForInvoices=new Map();
  [...journalRecords,...balanceJournals,...periodJournals].forEach(record=>{if(record&&record.id&&record.status==="posted")postedJournalMapForInvoices.set(String(record.id),record);});
+ const activeSettlementAllocations=settlementAllocations.filter(item=>{
+  if(!item||item.status!=="allocated")return false;
+  const journal=postedJournalMapForInvoices.get(String(item.paymentJournalId||""));
+  return Boolean(journal&&journal.status==="posted"&&!journal.reversedByJournalId&&!journal.revisedByJournalId&&!journal.reversalJournalId&&!journal.pendingRevisionId);
+ });
  const partyInvoiceOptions=(partyType,partyId,includeClosed)=>{
   const normalizedPartyId=String(partyId||""),controlCode=partyType==="customer"?"1210":partyType==="vendor"?"281":"";
   if(!normalizedPartyId||!controlCode)return [];
   const expectedType=partyType==="customer"?"sales":"purchase";
   const invoiceDocs=documents.filter(doc=>doc&&doc.type==="invoice"&&doc.status==="posted"&&doc.invoiceType===expectedType&&String(doc.partyId||"")===normalizedPartyId).map(doc=>{
-   const total=n(doc.total||doc.totals&&doc.totals.total||0),paid=n(doc.paidAmount||0),allocated=settlementAllocations.filter(item=>item&&item.status==="allocated"&&String(item.invoiceId||"")===String(doc.id||"")&&String(item.partyType||"")===partyType&&String(item.partyId||"")===normalizedPartyId).reduce((sum,item)=>sum+n(item.amount),0);
+   const total=n(doc.total||doc.totals&&doc.totals.total||0),paid=n(doc.paidAmount||0),allocated=activeSettlementAllocations.filter(item=>String(item.invoiceId||"")===String(doc.id||"")&&String(item.partyType||"")===partyType&&String(item.partyId||"")===normalizedPartyId).reduce((sum,item)=>sum+n(item.amount),0);
    return Object.assign({},doc,{_remaining:Math.max(0,total-paid-n(doc.creditedTotal||0)-allocated),_allocatedAmount:allocated,_creditedTotal:n(doc.creditedTotal||0),_sourceType:"invoiceDocument"});
   }).filter(doc=>includeClosed||doc._remaining>0.009);
   const invoiceSourceIds=new Set(documents.filter(doc=>doc&&doc.type==="invoice"&&doc.status==="posted"&&doc.invoiceType===expectedType&&String(doc.partyId||"")===normalizedPartyId).map(doc=>String(doc.id||"")));
@@ -1787,7 +1792,7 @@ const posting=accounts.filter(a=>!a.isGroup&&a.active!==false);
    },0);},0);
    const representative=controlLines.find(line=>line.sourceInvoiceNumber||line.invoiceNumber||line.documentNumber)||controlLines[0]||{};
    const number=representative.sourceInvoiceNumber||representative.invoiceNumber||representative.documentNumber||journal.invoiceNumber||journal.documentNumber||journal.sourceJournalNumber||journal.reference||journal.number||journal.id;
-   const allocated=settlementAllocations.filter(item=>item&&item.status==="allocated"&&String(item.invoiceId||"")===legacyId&&String(item.partyType||"")===partyType&&String(item.partyId||"")===normalizedPartyId).reduce((sum,item)=>sum+n(item.amount),0);
+   const allocated=activeSettlementAllocations.filter(item=>String(item.invoiceId||"")===legacyId&&String(item.partyType||"")===partyType&&String(item.partyId||"")===normalizedPartyId).reduce((sum,item)=>sum+n(item.amount),0);
    const remaining=Math.max(0,total-applied-allocated);
    if(includeClosed||remaining>0.009)legacyInvoices.push({id:legacyId,number:String(number),date:journal.date||"",total,paidAmount:Math.max(0,applied),_allocatedAmount:allocated,_remaining:remaining,_creditedTotal:0,_sourceType:"legacyJournal",sourceJournalId:String(journal.id)});
   });
@@ -4008,14 +4013,13 @@ const renderJournal = function() {
  };
   const renderSettlementBalances=()=>{
  const type=settlementPartyType,partyList=type==="customer"?allClients:allVendors,expectedCode=type==="customer"?"1210":"281",expectedMovement=type==="customer"?"customer_receipt":"supplier_payment";
- const currentSettlementJournalIds=new Set([...journalRecords,...balanceJournals,...periodJournals].filter(journal=>journal&&journal.status==="posted"&&!journal.reversedByJournalId&&!journal.revisedByJournalId&&!journal.reversalJournalId&&!journal.pendingRevisionId).map(journal=>String(journal.id||"")));
- const activeAllocations=settlementAllocations.filter(item=>item&&item.status==="allocated"&&currentSettlementJournalIds.has(String(item.paymentJournalId||"")));
+ const activeAllocations=activeSettlementAllocations;
  const allocatedForInvoice=invoiceId=>activeAllocations.filter(item=>String(item.invoiceId||"")===String(invoiceId||"")).reduce((sum,item)=>sum+n(item.amount),0);
  const allocatedForPayment=paymentId=>activeAllocations.filter(item=>String(item.paymentId||"")===String(paymentId||"")).reduce((sum,item)=>sum+n(item.amount),0);
  const buildPartySummary=party=>{
   const partyId=String(party.code||party.id||"");if(!partyId)return null;
   const invoiceRows=partyInvoiceOptions(type,partyId,true),openTotal=invoiceRows.reduce((sum,item)=>sum+n(item._remaining),0),invoiceTotal=invoiceRows.reduce((sum,item)=>sum+n(item.total||item._remaining),0);
-  const directPaid=invoiceRows.reduce((sum,item)=>sum+n(item.paidAmount||0),0),credited=documents.filter(doc=>doc&&doc.type==="invoice"&&doc.status==="posted"&&doc.invoiceType===(type==="customer"?"sales":"purchase")&&String(doc.partyId||"")===partyId).reduce((sum,doc)=>sum+n(doc.creditedTotal||0),0);
+  const directPaid=invoiceRows.reduce((sum,item)=>sum+n(item.paidAmount||0)+n(item._allocatedAmount||0),0),credited=documents.filter(doc=>doc&&doc.type==="invoice"&&doc.status==="posted"&&doc.invoiceType===(type==="customer"?"sales":"purchase")&&String(doc.partyId||"")===partyId).reduce((sum,doc)=>sum+n(doc.creditedTotal||0),0);
   let ledgerBalance=0,advanceBalance=0;
   balanceFlat.forEach(line=>{
    if(String(line.partyId||"")!==partyId||line.partyType&&String(line.partyType)!==type)return;
@@ -7535,7 +7539,7 @@ const invoiceRegisterPanel=()=>{
   const salesTotal=posted.filter(doc=>doc.type==='invoice').reduce((sum,doc)=>sum+totalOf(doc),0);
   const outputVat=posted.reduce((sum,doc)=>sum+(doc.type==='invoice'?vatOf(doc):-vatOf(doc)),0);
   const returnsTotal=posted.filter(doc=>doc.type==='creditNote').reduce((sum,doc)=>sum+totalOf(doc),0);
-  const invoiceManualAllocations=settlementAllocations.filter(item=>item&&item.status==='allocated'&&item.partyType==='customer');
+  const invoiceManualAllocations=activeSettlementAllocations.filter(item=>item.partyType==='customer');
   const manualAllocatedForInvoice=invoiceId=>invoiceManualAllocations.filter(item=>String(item.invoiceId||'')===String(invoiceId||'')).reduce((sum,item)=>sum+n(item.amount),0);
   const outstanding=posted.filter(doc=>doc.type==='invoice').reduce((sum,doc)=>sum+Math.max(0,totalOf(doc)-n(doc.paidAmount||0)-n(doc.creditedTotal||0)-manualAllocatedForInvoice(doc.id)),0);
   const pill=doc=>{
