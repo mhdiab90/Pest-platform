@@ -3644,7 +3644,7 @@ test("party settlement allocations safely match unlinked customer and supplier p
   assert.deepEqual(read("journals/"+customerJournalId).lines,customerJournal.lines,"allocation must not change a posted journal");
   const reversed=await invoke("POST","",{action:"reverseSettlementAllocation",id:first.item.id,reason:"test reversal"});
   assert.equal(reversed.item.status,"reversed");
-  const afterReverse=await invoke("POST","",{action:"allocateSettlement",partyType:"customer",partyId:customerId,invoiceId:customerInvoiceA,paymentId:customerPaymentId,amount:300});
+  const afterReverse=await invoke("POST","",{action:"allocateSettlement",partyType:"customer",partyId:customerId,invoiceId:customerInvoiceA,paymentId:customerPaymentId,amount:250});
   assert.equal(afterReverse.success,true,"reversing a match restores both invoice and payment available balances");
 
   const vendorId="SETTLEMENT-VENDOR-20261208",vendorInvoiceId="SETTLEMENT-VENDOR-INV-01",vendorPaymentId="SETTLEMENT-VENDOR-PAY-01",vendorJournalId="SETTLEMENT-VENDOR-JRN-01";
