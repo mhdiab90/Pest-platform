@@ -1588,7 +1588,7 @@ test("tax Excel exports provide distinct input VAT, output VAT, combined VAT, an
   assert.ok(tax.includes("vatSection('فواتير المشتريات — ضريبة القيمة المضافة مدخلات',vatHeaders"));
   assert.ok(tax.includes("vatSection('فواتير المبيعات — ضريبة القيمة المضافة مخرجات',vatHeaders"));
   assert.ok(tax.includes("vatSection('سداد / تسوية ضريبة المخرجات',taxHeaders"));
-  assert.ok(tax.includes("vatSection('رد / تسوية ضريبة المدخلات',taxHeaders"));
+  assert.ok(tax.includes("vatSection('رد / تسوية ضريبة المدخلات',vatHeaders,vatRowsForExcel(vatInputRefundRows)"));
   assert.ok(tax.includes("vatSection('ملخص تقرير ضريبة القيمة المضافة',['البيان','القيمة بالجنيه'],summaryExcelRows)"));
   assert.ok(tax.includes("withholdingRows.filter(row=>row.category===category)"));
   assert.ok(tax.includes("additionRows.filter(row=>row.category===category)"));
@@ -1619,15 +1619,15 @@ test("VAT credit notes are classified with their invoice type and displayed belo
   assert.ok(tax.includes("const purchaseVat=purchaseVatInvoices-purchaseCreditNoteVat"));
   assert.ok(tax.includes("const salesCreditNoteVat=vatSalesCreditNoteRows.reduce"));
   assert.ok(tax.includes("const purchaseCreditNoteVat=vatPurchaseCreditNoteRows.reduce"));
-  assert.ok(tax.includes("const vatAllSections=()=>["));
-  const purchaseInvoiceIndex=tax.indexOf("فواتير المشتريات — ضريبة القيمة المضافة مدخلات");
-  const purchaseCreditIndex=tax.indexOf("الإشعارات الدائنة — مشتريات",purchaseInvoiceIndex);
-  const salesInvoiceIndex=tax.indexOf("فواتير المبيعات — ضريبة القيمة المضافة مخرجات",purchaseCreditIndex);
-  const salesCreditIndex=tax.indexOf("الإشعارات الدائنة — مبيعات",salesInvoiceIndex);
-  const summaryIndex=tax.indexOf("ملخص تقرير ضريبة القيمة المضافة",salesCreditIndex);
-  assert.ok(purchaseInvoiceIndex>=0&&purchaseCreditIndex>purchaseInvoiceIndex);
-  assert.ok(salesInvoiceIndex>purchaseCreditIndex&&salesCreditIndex>salesInvoiceIndex);
-  assert.ok(summaryIndex>salesCreditIndex,"the VAT summary must follow both credit-note tables");
+  assert.ok(tax.includes("const vatAllSections=()=>{"));
+  const purchaseInvoiceIndex=tax.indexOf("vatSection('فواتير المشتريات — ضريبة القيمة المضافة مدخلات'");
+  const purchaseReturnsIndex=tax.indexOf("vatSection('رد / تسوية ضريبة المدخلات',vatHeaders,vatRowsForExcel(vatInputRefundRows)",purchaseInvoiceIndex);
+  const salesInvoiceIndex=tax.indexOf("vatSection('فواتير المبيعات — ضريبة القيمة المضافة مخرجات'",purchaseReturnsIndex);
+  const salesCreditIndex=tax.indexOf("vatSection('الإشعارات الدائنة — مبيعات'",salesInvoiceIndex);
+  const summaryIndex=tax.indexOf("hasVatActivity?vatSection('ملخص تقرير ضريبة القيمة المضافة'",salesCreditIndex);
+  assert.ok(purchaseInvoiceIndex>=0&&purchaseReturnsIndex>purchaseInvoiceIndex);
+  assert.ok(salesInvoiceIndex>purchaseReturnsIndex&&salesCreditIndex>salesInvoiceIndex);
+  assert.ok(summaryIndex>salesCreditIndex,"the VAT summary must follow the input-return and sales sections");
   assert.ok(tax.includes("const summaryExcelRows=["));
   assert.ok(tax.includes("خصم إشعارات دائنة المبيعات"));
   assert.ok(tax.includes("خصم إشعارات دائنة المشتريات"));
@@ -1641,9 +1641,35 @@ test("input-only and output-only VAT exports also include the matching credit-no
   const taxEnd = source.indexOf("const accountChildren=new Map();", taxStart);
   const tax = source.slice(taxStart, taxEnd);
   assert.ok(tax.includes("case 'vat_input':"));
-  assert.ok(tax.includes("vatRowsForExcel(vatPurchaseCreditNoteRows),vatExcelTotalsRow(vatPurchaseCreditNoteRows)"));
+  assert.ok(tax.includes("vatRowsForExcel(vatInputRefundRows),vatExcelTotalsRow(vatInputRefundRows)"));
   assert.ok(tax.includes("case 'vat_output':"));
   assert.ok(tax.includes("vatRowsForExcel(vatSalesCreditNoteRows),vatExcelTotalsRow(vatSalesCreditNoteRows)"));
+});
+
+test("purchase credit notes are combined with input VAT refunds under purchase inputs in Excel", () => {
+  const taxStart = source.indexOf("const loadTaxReport=async()=>");
+  const taxEnd = source.indexOf("const accountChildren=new Map();", taxStart);
+  const tax = source.slice(taxStart, taxEnd);
+  assert.ok(tax.includes("const vatInputRefundRows=vatPurchaseCreditNoteRows.concat(vatRefundRows)"));
+  const purchaseInvoices = tax.indexOf("vatSection('فواتير المشتريات — ضريبة القيمة المضافة مدخلات'");
+  const inputReturns = tax.indexOf("vatSection('رد / تسوية ضريبة المدخلات',vatHeaders,vatRowsForExcel(vatInputRefundRows)");
+  const salesInvoices = tax.indexOf("vatSection('فواتير المبيعات — ضريبة القيمة المضافة مخرجات'");
+  assert.ok(purchaseInvoices >= 0 && inputReturns > purchaseInvoices && salesInvoices > inputReturns);
+  assert.ok(!tax.includes("vatSection('رد / تسوية ضريبة المدخلات',taxHeaders,rowsForExcel(vatRefundRows))"));
+  assert.ok(tax.includes("purchaseCreditNoteVat+vatRefunds"));
+  assert.ok(!tax.includes("['إجمالي رد / تسوية ضريبة المدخلات',vatRefunds]"));
+});
+
+test("tax Excel export omits empty tables and does not create empty tax workbooks", () => {
+  const taxStart = source.indexOf("const loadTaxReport=async()=>");
+  const taxEnd = source.indexOf("const accountChildren=new Map();", taxStart);
+  const tax = source.slice(taxStart, taxEnd);
+  assert.ok(tax.includes("sections=(Array.isArray(sections)?sections:[]).filter(section=>section&&Array.isArray(section.rows)&&section.rows.length)"));
+  assert.ok(tax.includes("if(!sections.length)return false"));
+  assert.ok(!tax.includes("if(!sections.length)sections.push(vatSection('تفاصيل '+typeName"));
+  assert.ok(!tax.includes("sections.length?sections:[vatSection('ضرائب الخصم والإضافة"));
+  assert.ok(tax.includes("if(!workbook.SheetNames.length)"));
+  assert.ok(tax.includes("لم يتم إنشاء ملف Excel فارغ"));
 });
 
 test("dated finance tables show independent from/to date filters on every screen and apply them to the row date column", () => {
