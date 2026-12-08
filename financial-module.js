@@ -4005,7 +4005,289 @@ const renderJournal = function() {
   ));
   return h("div",{className:"space-y-4"},inbox,sentOutbox,archivedInbox,archivedSent,detail);
  };
-  const renderPartyStatements = function() {
+  const renderSettlementBalances=()=>{
+ const type=settlementPartyType,partyList=type==="customer"?allClients:allVendors,expectedCode=type==="customer"?"1210":"281",expectedMovement=type==="customer"?"customer_receipt":"supplier_payment";
+ const activeAllocations=settlementAllocations.filter(item=>item&&item.status==="allocated");
+ const allocatedForInvoice=invoiceId=>activeAllocations.filter(item=>String(item.invoiceId||"")===String(invoiceId||"")).reduce((sum,item)=>sum+n(item.amount),0);
+ const allocatedForPayment=paymentId=>activeAllocations.filter(item=>String(item.paymentId||"")===String(paymentId||"")).reduce((sum,item)=>sum+n(item.amount),0);
+ const buildPartySummary=party=>{
+  const partyId=String(party.code||party.id||"");if(!partyId)return null;
+  const invoiceRows=partyInvoiceOptions(type,partyId),openTotal=invoiceRows.reduce((sum,item)=>sum+n(item._remaining),0),invoiceTotal=invoiceRows.reduce((sum,item)=>sum+n(item.total||item._remaining),0);
+  const directPaid=invoiceRows.reduce((sum,item)=>sum+n(item.paidAmount||0),0),credited=documents.filter(doc=>doc&&doc.type==="invoice"&&doc.status==="posted"&&doc.invoiceType===(type==="customer"?"sales":"purchase")&&String(doc.partyId||"")===partyId).reduce((sum,doc)=>sum+n(doc.creditedTotal||0),0);
+  let ledgerBalance=0,advanceBalance=0;
+  balanceFlat.forEach(line=>{
+   if(String(line.partyId||"")!==partyId||line.partyType&&String(line.partyType)!==type)return;
+   if(type==="customer"&&String(line.accountCode)==="1210")ledgerBalance+=n(line.debit)-n(line.credit);
+   if(type==="vendor"&&String(line.accountCode)==="281")ledgerBalance+=n(line.credit)-n(line.debit);
+   if(type==="customer"&&String(line.accountCode)==="2130")advanceBalance+=n(line.credit)-n(line.debit);
+   if(type==="vendor"&&String(line.accountCode)==="1240")advanceBalance+=n(line.debit)-n(line.credit);
+  });
+  const lastDate=invoiceRows.map(item=>String(item.date||"")).sort().slice(-1)[0]||"";
+  return {party,partyId,type,partyName:partyName(party)||party.name||partyId,invoiceRows,invoiceCount:invoiceRows.length,openTotal,invoiceTotal,directPaid,credited,ledgerBalance,advanceBalance,difference:openTotal-ledgerBalance,lastDate};
+ };
+ const allPartySummaries=partyList.map(buildPartySummary).filter(Boolean);
+ const query=String(settlementSearch||"").trim().toLowerCase();
+ const visiblePartySummaries=allPartySummaries.filter(row=>!query||[row.partyId,row.partyName,partyTaxNumber(row.party),row.party.phone,row.party.mobile,row.party.email,row.party.address].join(" ").toLowerCase().includes(query)).sort((a,b)=>Math.abs(b.ledgerBalance)-Math.abs(a.ledgerBalance)||b.openTotal-a.openTotal||String(a.partyName).localeCompare(String(b.partyName),"ar"));
+ const selectedParty=allPartySummaries.find(row=>row.partyId===String(settlementPartyId||""))||null;
+ const formatBalance=value=>{
+  const number=n(value),label=type==="customer"?(number>=0?"مدين على العميل":"دائن لصالح العميل"):(number>=0?"دائن للمورد":"مدين على المورد");
+  return fmt(Math.abs(number))+" "+label;
+ };
+ const allJournals=Array.from(new Map([...postedJournalMapForInvoices.values(),...journalRecords,...balanceJournals,...periodJournals].filter(journal=>journal&&journal.id&&journal.status==="posted").map(journal=>[String(journal.id),journal])).values());
+ const documentById=new Map(documents.filter(doc=>doc&&doc.id).map(doc=>[String(doc.id),doc]));
+ const getSourceDocument=journal=>documentById.get(String(journal.sourceId||""))||documents.find(doc=>String(doc.journalId||"")===String(journal.id))||null;
+ const cashBankAccount=code=>{
+  const account=accounts.find(item=>String(item.code)===String(code||""));
+  return Boolean(account&&account.type==="asset"&&(account.isCash===true||account.isBank===true||["1110","1120"].includes(String(code))||/خزين|نقدية|بنك|cash|bank/i.test(String(account.name||""))));
+ };
+ const paymentRowsForParty=party=>{
+  if(!party)return [];
+  const partyId=String(party.partyId),output=[];
+  allJournals.forEach(journal=>{
+   if(!journal||journal.reversedByJournalId||journal.revisedByJournalId||["invoice","creditNote","salesInvoiceCogs","salesInvoiceCogsReversal","stockIssue","stockIssueReversal","journalReversal","journalRevision"].includes(String(journal.sourceType||"")))return;
+   const sourceDoc=getSourceDocument(journal);
+   let paymentId="",paymentType="",paymentLabel="";
+   if(sourceDoc&&sourceDoc.type==="cash"&&String(sourceDoc.movementType||"")===expectedMovement&&sourceDoc.status==="posted"){
+    if(String(sourceDoc.partyId||"")!==partyId||sourceDoc.linkedInvoiceId)return;
+    paymentId=String(sourceDoc.id);paymentType="cash";paymentLabel="سند خزينة";
+   }else if(sourceDoc&&sourceDoc.type==="bankLine"&&sourceDoc.status==="posted"&&String(sourceDoc.partyType||"")===type&&String(sourceDoc.partyId||"")===partyId&&String(sourceDoc.direction||"")===(type==="customer"?"in":"out")){
+    paymentId=String(sourceDoc.id);paymentType="bankLine";paymentLabel="حركة بنك";
+   }else if(!sourceDoc&&journal.sourceType==="manual"){
+    if(!(journal.lines||[]).some(line=>cashBankAccount(line.accountCode)))return;
+    paymentId="JOURNAL-"+String(journal.id);paymentType="journal";paymentLabel="قيد يومية يدوي";
+   }else return;
+   const unlinkedAmount=(journal.lines||[]).filter(line=>String(line.accountCode||"")===expectedCode&&String(line.partyId||"")===partyId&&(!line.partyType||String(line.partyType)===type)&&!line.linkedInvoiceId).reduce((sum,line)=>sum+Math.max(0,type==="customer"?n(line.credit)-n(line.debit):n(line.debit)-n(line.credit)),0);
+   const allocated=allocatedForPayment(paymentId),available=Math.max(0,unlinkedAmount-allocated);
+   if(available<=0.009)return;
+   output.push({
+    id:paymentId,paymentId,paymentType,paymentLabel,sourceDoc,journal,journalId:String(journal.id),
+    date:String(sourceDoc&&sourceDoc.date||journal.date||""),number:String(sourceDoc&&(sourceDoc.documentNumber||sourceDoc.number||sourceDoc.reference)||journal.number||journal.journalNumber||journal.id),
+    description:String(sourceDoc&&sourceDoc.description||journal.description||""),partyName:String(sourceDoc&&sourceDoc.partyName||party.partyName||""),
+    total:n(sourceDoc&&sourceDoc.amount||unlinkedAmount),controlAmount:unlinkedAmount,allocated,available
+   });
+  });
+  return output.sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.number).localeCompare(String(b.number)));
+ };
+ const selectedInvoices=selectedParty?selectedParty.invoiceRows:[];
+ const selectedPayments=selectedParty?paymentRowsForParty(selectedParty):[];
+ const openInvoices=selectedInvoices.filter(item=>n(item._remaining)>0.009);
+ const selectedInvoice=openInvoices.find(item=>String(item.id)===String(settlementSelectedInvoice||""))||null;
+ const selectedPayment=selectedPayments.find(item=>String(item.paymentId)===String(settlementSelectedPayment||""))||null;
+ const suggestionsForParty=party=>{
+  if(!party)return [];
+  const invoices=party.invoiceRows.filter(item=>n(item._remaining)>0.009),matches=[],seen=new Set();
+  const targetName=String(party.partyName||"").trim().toLowerCase();
+  allJournals.forEach(journal=>{
+   if(!journal||journal.reversedByJournalId||journal.revisedByJournalId||["invoice","creditNote","salesInvoiceCogs","salesInvoiceCogsReversal","stockIssue","stockIssueReversal","journalReversal","journalRevision"].includes(String(journal.sourceType||"")))return;
+   if(invoices.some(invoice=>String(invoice.sourceJournalId||"")===String(journal.id)))return;
+   const sourceDoc=getSourceDocument(journal);
+   const isExpectedCash=sourceDoc&&sourceDoc.type==="cash"&&String(sourceDoc.movementType||"")===expectedMovement;
+   const isExpectedBank=sourceDoc&&sourceDoc.type==="bankLine"&&String(sourceDoc.direction||"")===(type==="customer"?"in":"out");
+   const isManual=!sourceDoc&&journal.sourceType==="manual"&&(journal.lines||[]).some(line=>cashBankAccount(line.accountCode));
+   if(!isExpectedCash&&!isExpectedBank&&!isManual)return;
+   const textBlob=[journal.number,journal.journalNumber,journal.reference,journal.description,journal.invoiceNumber,journal.documentNumber,sourceDoc&&sourceDoc.number,sourceDoc&&sourceDoc.documentNumber,sourceDoc&&sourceDoc.reference,sourceDoc&&sourceDoc.description,sourceDoc&&sourceDoc.partyName,sourceDoc&&sourceDoc.partyId].filter(Boolean).join(" ").toLowerCase();
+   const invoiceMatch=invoices.find(invoice=>String(invoice.number||"").length>2&&textBlob.includes(String(invoice.number).toLowerCase()));
+   const nameMention=targetName.length>2&&textBlob.includes(targetName);
+   const sourcePartyId=String(sourceDoc&&sourceDoc.partyId||"");
+   const sourcePartyMatch=Boolean(sourceDoc&&sourcePartyId===party.partyId);
+   const expectedLines=(journal.lines||[]).filter(line=>String(line.accountCode||"")===expectedCode);
+   const matchingPartyLine=expectedLines.find(line=>String(line.partyId||"")===party.partyId&&(!line.partyType||String(line.partyType)===type));
+   const wrongPartyLine=expectedLines.find(line=>String(line.partyId||"")!==party.partyId||line.partyType&&String(line.partyType)!==type);
+   const wrongAccount=expectedLines.length===0&&sourcePartyMatch;
+   const amount= n(sourceDoc&&sourceDoc.amount||0)||expectedLines.reduce((sum,line)=>sum+Math.abs(n(line.debit)-n(line.credit)),0);
+   const amountMatch=invoices.find(invoice=>Math.abs(amount-n(invoice._remaining))<=0.01||Math.abs(amount-n(invoice.total))<=0.01);
+   const uniqueAmount=Boolean(amountMatch&&invoices.filter(invoice=>Math.abs(n(invoice._remaining)-n(amount))<=0.01||Math.abs(n(invoice.total)-n(amount))<=0.01).length===1);
+   const textClue=Boolean(invoiceMatch||nameMention);
+   if(!(textClue||sourcePartyMatch&&(!matchingPartyLine||wrongAccount)||uniqueAmount))return;
+   if(matchingPartyLine&&!wrongPartyLine&&!textClue)return;
+   const key=String(journal.id);if(seen.has(key))return;seen.add(key);
+   const reasons=[];
+   if(invoiceMatch)reasons.push("البيان أو المرجع يحتوي رقم الفاتورة "+invoiceMatch.number);
+   if(nameMention)reasons.push("اسم الطرف ظاهر في البيان أو المرجع");
+   if(sourcePartyMatch&&!matchingPartyLine)reasons.push("سند المصدر مسجل على الطرف الصحيح لكن سطر القيد لا يحمل حساب/طرف التسوية الصحيح");
+   if(wrongPartyLine)reasons.push("سطر التسوية الحالي مسجل على طرف تحليلي مختلف: "+String(wrongPartyLine.partyName||wrongPartyLine.partyId||"غير محدد"));
+   if(wrongAccount)reasons.push("سند الطرف لا يتضمن سطرًا على حساب "+expectedCode);
+   if(uniqueAmount&&!textClue)reasons.push("المبلغ يطابق بصورة فريدة رصيد فاتورة مفتوحة؛ يلزم تأكيد أصل المستند");
+   matches.push({
+    journalId:String(journal.id),journal,sourceDoc,number:String(sourceDoc&&(sourceDoc.documentNumber||sourceDoc.number)||journal.number||journal.id),
+    date:String(sourceDoc&&sourceDoc.date||journal.date||""),amount,reasons,
+    confidence:textClue||sourcePartyMatch?"قرينة من البيان أو مستند المصدر":"مطابقة مبلغ فريدة تحتاج تأكيد",
+    invoice:invoiceMatch||amountMatch||null
+   });
+  });
+  return matches.sort((a,b)=>(a.confidence===b.confidence?0:a.confidence==="قرينة من البيان أو مستند المصدر"?-1:1)||String(b.date).localeCompare(String(a.date))).slice(0,50);
+ };
+ const selectedSuggestions=suggestionsForParty(selectedParty);
+ const openInvoiceSource=invoice=>{
+  if(!invoice)return;
+  if(invoice.sourceJournalId){void openStatementJournal(invoice.sourceJournalId);return;}
+  const doc=documents.find(item=>String(item.id||"")===String(invoice.documentId||invoice.id||""));
+  if(doc)openInvoiceDiagnostic({doc});
+ };
+ const prepareInvoiceCash=invoice=>{
+  if(!selectedParty||!invoice)return;
+  const movement=type==="customer"?"customer_receipt":"supplier_payment",label=type==="customer"?"تحصيل من العميل ":"سداد للمورد ";
+  setCash(previous=>Object.assign({},previous,{
+   movementType:movement,date:today(),amount:String(n(invoice._remaining).toFixed(2)),
+   description:label+selectedParty.partyName+" — فاتورة "+String(invoice.number||invoice.id),
+   reference:String(invoice.number||""),documentNumber:"",linkedInvoiceId:String(invoice.id||""),
+   linkedInvoiceSourceType:String(invoice._sourceType||"invoiceDocument"),linkedInvoiceNumber:String(invoice.number||""),
+   partyType:type,partyId:selectedParty.partyId,partyName:selectedParty.partyName,journalLines:null
+  }));
+  setCashFiles([]);setTab("cash");setError("");setNotice("تم تجهيز سند "+(type==="customer"?"تحصيل":"سداد")+" للفاتورة. راجع الحساب والمبلغ والمرفقات ثم أرسل السند للمراجعة.");
+ };
+ const selectInvoiceForSettlement=invoice=>{
+  setSettlementSelectedInvoice(String(invoice.id));
+  const payment=selectedPayments.find(item=>String(item.paymentId)===String(settlementSelectedPayment||""));
+  if(payment)setSettlementAllocationAmount(String(Math.min(n(invoice._remaining),n(payment.available)).toFixed(2)));
+ };
+ const selectPaymentForSettlement=payment=>{
+  setSettlementSelectedPayment(String(payment.paymentId));
+  const invoice=openInvoices.find(item=>String(item.id)===String(settlementSelectedInvoice||""));
+  if(invoice)setSettlementAllocationAmount(String(Math.min(n(invoice._remaining),n(payment.available)).toFixed(2)));
+ };
+ const executeSettlementAllocation=async()=>{
+  if(!selectedParty||!selectedInvoice||!selectedPayment){setError("اختر الطرف والفاتورة والسداد قبل تنفيذ المطابقة.");return;}
+  const amount=Number(settlementAllocationAmount);
+  if(!Number.isFinite(amount)||amount<=0){setError("أدخل مبلغ تسوية صحيحًا أكبر من صفر.");return;}
+  if(amount>n(selectedInvoice._remaining)+0.01||amount>n(selectedPayment.available)+0.01){setError("مبلغ المطابقة يتجاوز المتبقي على الفاتورة أو الجزء غير الموزع من السداد.");return;}
+  setBusy(true);setError("");
+  try{
+   const result=await api("","POST",{action:"allocateSettlement",partyType:type,partyId:selectedParty.partyId,invoiceId:selectedInvoice.id,paymentId:selectedPayment.paymentId,amount});
+   setSettlementAllocations(previous=>[...previous.filter(item=>String(item.id)!==String(result.item&&result.item.id)),result.item]);
+   setNotice("تمت مطابقة "+fmt(amount)+" جنيه بين الفاتورة "+selectedInvoice.number+" والسداد "+selectedPayment.number+". لم يتم تعديل القيد المرحّل.");
+   setSettlementAllocationAmount("");
+   await refresh({silent:true,keepBusy:true});
+  }catch(error){setError("تعذر تنفيذ المطابقة: "+(error.message||String(error)));}
+  finally{setBusy(false);}
+ };
+ const reverseSettlement=asyncallocation=>{
+  if(!allocation||!window.confirm("سيتم فك المطابقة بين الفاتورة والسداد دون حذف القيد أو حركة الخزينة. هل تريد المتابعة؟"))return;
+  setBusy(true);setError("");
+  try{
+   const result=await api("","POST",{action:"reverseSettlementAllocation",id:allocation.id,reason:"فك المطابقة من شاشة سداد وأرصدة"});
+   setSettlementAllocations(previous=>previous.map(item=>String(item.id)===String(allocation.id)?result.item:item));
+   setNotice("تم فك المطابقة. عاد المبلغ إلى رصيد الفاتورة والسداد غير الموزع.");
+   await refresh({silent:true,keepBusy:true});
+  }catch(error){setError("تعذر فك المطابقة: "+(error.message||String(error)));}
+  finally{setBusy(false);}
+ };
+ const partyMetrics=allPartySummaries.reduce((total,row)=>({
+  open:total.open+row.openTotal,ledger:total.ledger+row.ledgerBalance,advance:total.advance+row.advanceBalance,count:total.count+row.invoiceCount
+ }),{open:0,ledger:0,advance:0,count:0});
+ const partyRowsHtml=visiblePartySummaries.map(row=>h("tr",{
+  key:row.partyId,className:"border-t hover:bg-blue-50 cursor-pointer "+(row.partyId===settlementPartyId?"bg-blue-50":""),
+  onClick:()=>{setSettlementPartyId(row.partyId);setSettlementSelectedInvoice("");setSettlementSelectedPayment("");setSettlementAllocationAmount("");}
+ },
+  h("td",{className:"p-2 font-bold whitespace-nowrap"},row.partyId),
+  h("td",{className:"p-2 min-w-[180px]"},row.partyName),
+  h("td",{className:"p-2 text-end"},String(row.invoiceCount)),
+  h("td",{className:"p-2 text-end font-semibold"},fmt(row.openTotal)),
+  h("td",{className:"p-2 text-end font-bold"},formatBalance(row.ledgerBalance)),
+  h("td",{className:"p-2 text-end"},fmt(row.advanceBalance)),
+  h("td",{className:"p-2 text-end "+(Math.abs(row.difference)>0.01?"text-rose-700 font-bold":"text-emerald-700")},fmt(row.difference)),
+  h("td",{className:"p-2 whitespace-nowrap"},row.lastDate||"—")
+ ));
+ const invoiceRowsHtml=selectedParty?selectedInvoices.map(invoice=>h("tr",{
+  key:invoice.id,className:"border-t cursor-pointer "+(String(invoice.id)===String(settlementSelectedInvoice)?"bg-blue-50":"hover:bg-slate-50"),
+  onClick:()=>selectInvoiceForSettlement(invoice)
+ },
+  h("td",{className:"p-2 whitespace-nowrap font-bold"},invoice.number||invoice.id),
+  h("td",{className:"p-2 whitespace-nowrap"},invoice.date||"—"),
+  h("td",{className:"p-2 text-end"},fmt(invoice.total)),
+  h("td",{className:"p-2 text-end"},fmt(n(invoice.paidAmount||0)+n(invoice._allocatedAmount||0))),
+  h("td",{className:"p-2 text-end font-bold "+(invoice._remaining>0.009?"text-amber-700":"text-emerald-700")},fmt(invoice._remaining)),
+  h("td",{className:"p-2 whitespace-nowrap"},h("div",{className:"flex flex-wrap gap-1"},
+   button("فتح",()=>openInvoiceSource(invoice),"muted"),
+   invoice._remaining>0.009?button(type==="customer"?"تجهيز تحصيل":"تجهيز سداد",()=>prepareInvoiceCash(invoice),"primary"):null
+  ))
+ )): [];
+ const paymentRowsHtml=selectedParty?selectedPayments.map(payment=>h("tr",{
+  key:payment.paymentId,className:"border-t cursor-pointer "+(String(payment.paymentId)===String(settlementSelectedPayment)?"bg-blue-50":"hover:bg-slate-50"),
+  onClick:()=>selectPaymentForSettlement(payment)
+ },
+  h("td",{className:"p-2 whitespace-nowrap"},payment.date||"—"),
+  h("td",{className:"p-2 font-bold whitespace-nowrap"},payment.number),
+  h("td",{className:"p-2"},payment.paymentLabel),
+  h("td",{className:"p-2"},payment.description||"—"),
+  h("td",{className:"p-2 text-end"},fmt(payment.controlAmount)),
+  h("td",{className:"p-2 text-end"},fmt(payment.allocated)),
+  h("td",{className:"p-2 text-end font-extrabold text-emerald-700"},fmt(payment.available)),
+  h("td",{className:"p-2"},button("فتح القيد",()=>void openStatementJournal(payment.journalId),"muted"))
+ )): [];
+ const selectedAllocations=selectedParty?activeAllocations.filter(item=>String(item.partyType)===type&&String(item.partyId)===selectedParty.partyId).sort((a,b)=>String(b.date||"").localeCompare(String(a.date||""))):[];
+ const allocationRows=selectedAllocations.map(item=>h("tr",{key:item.id,className:"border-t"},
+  h("td",{className:"p-2"},item.date||"—"),
+  h("td",{className:"p-2 font-bold"},item.invoiceNumber||item.invoiceId),
+  h("td",{className:"p-2"},item.paymentNumber||item.paymentId),
+  h("td",{className:"p-2 text-end font-bold"},fmt(item.amount)),
+  h("td",{className:"p-2"},item.paymentJournalNumber||item.paymentJournalId||"—"),
+  h("td",{className:"p-2"},canFinance("partyStatements","edit")?button("فك المطابقة",()=>void reverseSettlement(item),"danger",busy):"—")
+ ));
+ const suggestionRows=selectedSuggestions.map(item=>h("tr",{key:item.journalId,className:"border-t"},
+  h("td",{className:"p-2"},item.date||"—"),
+  h("td",{className:"p-2 font-bold"},item.number||item.journalId),
+  h("td",{className:"p-2"},item.sourceDoc&&item.sourceDoc.partyName||item.journal.description||"—"),
+  h("td",{className:"p-2 text-end"},fmt(item.amount)),
+  h("td",{className:"p-2"},h("div",{className:"font-semibold"},item.confidence),h("ul",{className:"list-disc pr-4 text-[11px] text-slate-600"},item.reasons.map((reason,index)=>h("li",{key:index},reason)))),
+  h("td",{className:"p-2"},button("فتح القيد للتصحيح",()=>void openStatementJournal(item.journalId),"primary"))
+ ));
+ const selectedInvoiceAmount=selectedInvoice?n(selectedInvoice._remaining):0,selectedPaymentAmount=selectedPayment?n(selectedPayment.available):0;
+ return h("div",{className:"space-y-4"},
+  panel("سداد وأرصدة العملاء والموردين","متابعة الفواتير المفتوحة، والمدفوعات والتحصيلات التي لم توزع على فاتورة، ومطابقة رصيد الأطراف مع الأستاذ. اختر الطرف لعرض الفواتير والسدادات وربطهما تفصيليًا.",h("div",{className:"space-y-3"},
+   h("div",{className:"grid grid-cols-1 md:grid-cols-4 gap-2 items-end"},
+    select("نوع الطرف",type,value=>{setSettlementPartyType(value);setSettlementPartyId("");setSettlementSelectedInvoice("");setSettlementSelectedPayment("");setSettlementAllocationAmount("");},[{value:"customer",label:"العملاء — تحصيلات مستحقة"},{value:"vendor",label:"الموردون — مستحقات سداد"}]),
+    h("div",{className:"md:col-span-2"},field("بحث باسم الطرف أو الكود أو الهاتف أو الرقم الضريبي",settlementSearch,setSettlementSearch,"search")),
+    h("div",{className:"rounded-lg border bg-slate-50 p-2 text-xs text-slate-600"},"عملة العرض: جنيه مصري · القيود المرحلة فقط")
+   ),
+   h("div",{className:"grid grid-cols-2 md:grid-cols-4 gap-2"},
+    metric("عدد الأطراف",String(allPartySummaries.length)),
+    metric("إجمالي الفواتير المفتوحة",fmt(partyMetrics.open)),
+    metric(type==="customer"?"رصيد العملاء بالأستاذ":"رصيد الموردين بالأستاذ",fmt(partyMetrics.ledger)),
+    metric(type==="customer"?"دفعات العملاء المقدمة":"دفعات الموردين المقدمة",fmt(partyMetrics.advance))
+   ),
+   h("div",{className:"rounded-xl border overflow-auto"},h("table",{className:"min-w-[1050px] w-full text-xs text-right"},
+    h("thead",{className:"sticky top-0 bg-slate-100"},h("tr",null,...["كود الطرف","اسم الطرف","فواتير مفتوحة","المتبقي بالفواتير","رصيد الأستاذ","دفعات مقدمة / أرصدة دائنة","فرق المطابقة","آخر حركة"].map(label=>h("th",{className:"p-2 whitespace-nowrap"},label)))),
+    h("tbody",null,partyRowsHtml.length?partyRowsHtml:h("tr",null,h("td",{colSpan:8,className:"p-5 text-center text-slate-500"},"لا توجد أطراف مطابقة للبحث.")))
+   ))
+  )),
+  selectedParty?panel("تسوية الطرف: "+selectedParty.partyName,"اختر فاتورة مفتوحة من الجانب الأول وسدادًا غير موزع من الجانب الثاني. يمكنك توزيع دفعة واحدة على عدة فواتير بتنفيذ أكثر من مطابقة، أو ترك الجزء الزائد كرصيد غير موزع.",h("div",{className:"space-y-3"},
+   h("div",{className:"grid grid-cols-2 md:grid-cols-4 gap-2"},
+    metric("إجمالي المفتوح بالفواتير",fmt(selectedParty.openTotal)),
+    metric("رصيد حساب الرقابة "+expectedCode,formatBalance(selectedParty.ledgerBalance)),
+    metric("دفعات مقدمة / رصيد دائن",fmt(selectedParty.advanceBalance)),
+    metric("فرق مطابقة الفواتير مع الأستاذ",fmt(selectedParty.difference))
+   ),
+   Math.abs(selectedParty.difference)>0.01?h("div",{className:"rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900"},"يوجد فرق بين إجمالي الفواتير المفتوحة ورصيد الأستاذ. لا يتم إخفاء الفرق أو تسويته آليًا؛ راجع القيود غير المرتبطة واقتراحات التصحيح أدناه."):h("div",{className:"rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-xs text-emerald-800"},"إجمالي الفواتير المفتوحة متوافق مع رصيد حساب الرقابة في الأستاذ ضمن هامش قرش واحد."),
+   h("div",{className:"grid grid-cols-1 xl:grid-cols-2 gap-3"},
+    panel("الفواتير","اختر الفاتورة المراد تسويتها. يعرض الجدول قيمة الفاتورة، ما تم سداده أو تخصيصه، والمتبقي.",h("div",{className:"overflow-auto rounded-lg border"},h("table",{className:"min-w-[680px] w-full text-xs"},
+     h("thead",{className:"bg-slate-100"},h("tr",null,...["رقم الفاتورة","التاريخ","قيمة الفاتورة","المسدد / المخصص","المتبقي","إجراءات"].map(label=>h("th",{className:"p-2 text-start whitespace-nowrap"},label)))),
+     h("tbody",null,invoiceRowsHtml.length?invoiceRowsHtml:h("tr",null,h("td",{colSpan:6,className:"p-5 text-center text-slate-500"},"لا توجد فواتير مفتوحة على هذا الطرف.")))
+    ))),
+    panel("السدادات / التحصيلات غير الموزعة","تظهر فقط الحركات المرحلة التي تحمل سطر تسوية على نفس الطرف ولم يرتبط رصيدها كله بفواتير.",h("div",{className:"overflow-auto rounded-lg border"},h("table",{className:"min-w-[780px] w-full text-xs"},
+     h("thead",{className:"bg-slate-100"},h("tr",null,...["التاريخ","رقم السند / القيد","المصدر","البيان","قيمة التسوية","تم توزيع","المتاح","التتبع"].map(label=>h("th",{className:"p-2 text-start whitespace-nowrap"},label)))),
+     h("tbody",null,paymentRowsHtml.length?paymentRowsHtml:h("tr",null,h("td",{colSpan:8,className:"p-5 text-center text-slate-500"},"لا توجد سدادات أو تحصيلات غير موزعة لهذا الطرف.")))
+    )))
+   ),
+   h("div",{className:"rounded-xl border border-blue-200 bg-blue-50/50 p-3 space-y-2"},
+    h("div",{className:"font-bold text-sm text-blue-950"},"مطابقة الفاتورة بالسداد"),
+    h("div",{className:"grid grid-cols-1 md:grid-cols-3 gap-2 text-xs"},
+     h("div",{className:"rounded-lg bg-white border p-2"},h("div",{className:"text-slate-500"},"الفاتورة المحددة"),h("b",null,selectedInvoice?String(selectedInvoice.number||selectedInvoice.id)+" · متبقي "+fmt(selectedInvoiceAmount):"لم يتم اختيار فاتورة")),
+     h("div",{className:"rounded-lg bg-white border p-2"},h("div",{className:"text-slate-500"},"السداد المحدد"),h("b",null,selectedPayment?String(selectedPayment.number)+" · متاح "+fmt(selectedPaymentAmount):"لم يتم اختيار سداد")),
+     h("div",null,field("مبلغ المطابقة",settlementAllocationAmount,setSettlementAllocationAmount,"number"))
+    ),
+    h("div",{className:"flex flex-wrap items-center gap-2"},
+     button("مطابقة المبلغ المحدد",()=>void executeSettlementAllocation(),"primary",busy||!canFinance("partyStatements","edit")||!selectedInvoice||!selectedPayment||Number(settlementAllocationAmount)<=0),
+     selectedInvoice&&selectedPayment?button("مطابقة كامل المتاح",()=>setSettlementAllocationAmount(String(Math.min(selectedInvoiceAmount,selectedPaymentAmount).toFixed(2))),"muted"):null,
+     h("span",{className:"text-[11px] text-slate-600"},"الربط لا يعدّل القيد أو البنك أو الخزينة؛ يسجل تخصيصًا فرعيًا موثقًا ويمكن فك المطابقة.")
+    )
+   ),
+   panel("سجل المطابقات المنفذة","كل تخصيص بين فاتورة وسداد مع إمكانية فك المطابقة دون حذف أي مستند محاسبي.",allocationRows.length?table(["التاريخ","الفاتورة","السداد","المبلغ","رقم القيد","الإجراء"],allocationRows,null,{hideSearch:true}):h("p",{className:"text-xs text-slate-500"},"لا توجد مطابقات يدوية مسجلة لهذا الطرف بعد.")),
+   panel("اقتراحات مراجعة القيود المحتمل توجيهها بصورة خاطئة","يعتمد الاقتراح على رقم الفاتورة أو اسم الطرف أو وجود سند مصدر للطرف مع سطر قيد مختلف، وقد يعرض مطابقة مبلغ فريدة كاحتمال يحتاج فحصًا. لن يتم نقل الطرف أو تعديل القيد تلقائيًا.",suggestionRows.length?table(["التاريخ","رقم القيد / السند","البيان","المبلغ المحتمل","سبب الاقتراح","الإجراء"],suggestionRows,null,{hideSearch:true}):h("p",{className:"text-xs text-slate-500"},"لا توجد قيود مرشحة للتصحيح لهذا الطرف وفق القرائن الحالية."))
+  )):h("div",{className:"rounded-xl border border-dashed p-6 text-center text-sm text-slate-500"},"اختر عميلًا أو موردًا من الجدول لعرض فواتيره والسدادات المرتبطة به.")
+ );
+};
+const renderPartyStatements = function() {
   const accountByCode=new Map(accounts.filter(account=>account&&account.code).map(account=>[String(account.code),account]));
   const accountChildren=new Map(),accountRoots=[];
   accounts.filter(account=>account&&account.code).forEach(account=>{
