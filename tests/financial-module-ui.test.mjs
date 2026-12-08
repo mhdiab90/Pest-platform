@@ -1569,7 +1569,7 @@ test("tax Excel selector exports comprehensive taxes to separate worksheets and 
   assert.ok(tax.includes("appendStyledTaxSheet('القيمة المضافة','تقرير شامل — ضريبة القيمة المضافة',vatAllSections())"));
   assert.ok(tax.includes("appendTaxTypeSheet('withholding',withholdingRows)"));
   assert.ok(tax.includes("appendTaxTypeSheet('addition',additionRows)"));
-  assert.ok(tax.includes("extraTaxTypes.forEach(type=>appendTaxTypeSheet(type,taxRows.filter(row=>row.type===type)))"));
+  assert.ok(tax.includes("extraTaxTypes.filter(type=>type!=='withholding_addition').forEach(type=>appendTaxTypeSheet(type,taxRows.filter(row=>row.type===type)))"));
   assert.ok(tax.includes("book_append_sheet(workbook,sheet,sheetName)"));
   assert.ok(tax.includes("switch(taxExportType)"));
 });
