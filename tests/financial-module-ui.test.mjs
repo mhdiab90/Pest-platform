@@ -1835,7 +1835,9 @@ test("settlement workspace reconciles customer and supplier invoices with posted
   assert.match(screen,/فتح القيد للتصحيح/);
   assert.match(screen,/prepareInvoiceCash/);
   assert.match(screen,/partyInvoiceOptions\(type,partyId,true\)/);
-  assert.match(source,/settlementAllocations\.filter\(item=>item&&item\.status==="allocated"/);
+  assert.match(source,/const activeSettlementAllocations=settlementAllocations\.filter\(item=>/);
+  assert.match(source,/activeSettlementAllocations\.filter\(item=>String\(item\.invoiceId\|\|""\)/);
+  assert.match(source,/directPaid=invoiceRows\.reduce\(\(sum,item\)=>sum\+n\(item\.paidAmount\|\|0\)\+n\(item\._allocatedAmount\|\|0\)/);
   assert.match(source,/setSettlementAllocations\(rows\(b\.settlementAllocations\|\|\{\}\)\)/);
 });
 
