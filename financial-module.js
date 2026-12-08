@@ -6319,6 +6319,8 @@ const submitStockIssueDraft=async(issueId)=>{
   const vatSalesCreditNoteRows=taxRows.filter(row=>row.type==='vat_output'&&row.isCreditNote);
   const vatPaymentRows=taxRows.filter(row=>row.type==='vat_output'&&row.isPayment&&!row.isCreditNote);
   const vatRefundRows=taxRows.filter(row=>row.type==='vat_input'&&row.isRefund&&!row.isCreditNote);
+  // Purchase credit notes and other input-VAT refunds/settlements belong to one input-return section.
+  const vatInputRefundRows=vatPurchaseCreditNoteRows.concat(vatRefundRows);
   const withholdingRows=taxRows.filter(row=>row.type==='withholding');
   const additionRows=taxRows.filter(row=>row.type==='addition');
   const combinedRows=taxRows.filter(row=>row.type==='withholding_addition');
@@ -6462,17 +6464,18 @@ const submitStockIssueDraft=async(issueId)=>{
      ['خصم إشعارات دائنة المبيعات',salesCreditNoteVat],
      ['صافي ضريبة المبيعات — المخرجات',salesVat],
      ['ضريبة المشتريات — المدخلات قبل الإشعارات الدائنة',purchaseVatInvoices],
-     ['خصم إشعارات دائنة المشتريات',purchaseCreditNoteVat],
+     ['رد / تسوية ضريبة المدخلات — شاملة الإشعارات الدائنة للمشتريات',purchaseCreditNoteVat+vatRefunds],
      ['صافي ضريبة المشتريات — المدخلات',purchaseVat],
      ['الفرق بين المخرجات والمدخلات',vatNetDifference],
      ['إجمالي سداد / تسوية ضريبة المخرجات',vatPayments],
-     ['إجمالي رد / تسوية ضريبة المدخلات',vatRefunds],
      ['رصيد ضريبة القيمة المضافة أول الفترة',openingVat],
      ['صافي حركة ضريبة القيمة المضافة خلال الفترة',periodVatMovement],
      ['رصيد ضريبة القيمة المضافة آخر الفترة',closingVat]
     ];
     const reportMeta=['الفترة',taxPeriod.from+' إلى '+taxPeriod.to,'تاريخ التصدير',exportedAt.toLocaleString('ar-EG-u-nu-latn')];
     const appendStyledTaxSheet=(requestedName,title,sections)=>{
+     sections=(Array.isArray(sections)?sections:[]).filter(section=>section&&Array.isArray(section.rows)&&section.rows.length);
+     if(!sections.length)return false;
      const sheetRows=[[title],reportMeta,[]],sectionTitleRows=new Set(),headerRows=new Set(),sectionMerges=[];
      let firstDetailHeader=-1;
      sections.forEach(section=>{
@@ -6544,15 +6547,17 @@ const submitStockIssueDraft=async(issueId)=>{
      Excel.utils.book_append_sheet(workbook,sheet,sheetName);
     };
     const vatSection=(title,headers,rows,totalRow)=>({title,headers,rows,totalRow});
-    const vatAllSections=()=>[
-     vatSection('فواتير المشتريات — ضريبة القيمة المضافة مدخلات',vatHeaders,vatRowsForExcel(vatPurchaseRows),vatExcelTotalsRow(vatPurchaseRows)),
-     vatSection('الإشعارات الدائنة — مشتريات',vatHeaders,vatRowsForExcel(vatPurchaseCreditNoteRows),vatExcelTotalsRow(vatPurchaseCreditNoteRows)),
-     vatSection('فواتير المبيعات — ضريبة القيمة المضافة مخرجات',vatHeaders,vatRowsForExcel(vatSalesRows),vatExcelTotalsRow(vatSalesRows)),
-     vatSection('الإشعارات الدائنة — مبيعات',vatHeaders,vatRowsForExcel(vatSalesCreditNoteRows),vatExcelTotalsRow(vatSalesCreditNoteRows)),
-     vatSection('سداد / تسوية ضريبة المخرجات',taxHeaders,rowsForExcel(vatPaymentRows)),
-     vatSection('رد / تسوية ضريبة المدخلات',taxHeaders,rowsForExcel(vatRefundRows)),
-     vatSection('ملخص تقرير ضريبة القيمة المضافة',['البيان','القيمة بالجنيه'],summaryExcelRows)
-    ];
+    const vatAllSections=()=>{
+     const hasVatActivity=vatPurchaseRows.length||vatInputRefundRows.length||vatSalesRows.length||vatSalesCreditNoteRows.length||vatPaymentRows.length;
+     return [
+      vatSection('فواتير المشتريات — ضريبة القيمة المضافة مدخلات',vatHeaders,vatRowsForExcel(vatPurchaseRows),vatExcelTotalsRow(vatPurchaseRows)),
+      vatSection('رد / تسوية ضريبة المدخلات',vatHeaders,vatRowsForExcel(vatInputRefundRows),vatExcelTotalsRow(vatInputRefundRows)),
+      vatSection('فواتير المبيعات — ضريبة القيمة المضافة مخرجات',vatHeaders,vatRowsForExcel(vatSalesRows),vatExcelTotalsRow(vatSalesRows)),
+      vatSection('الإشعارات الدائنة — مبيعات',vatHeaders,vatRowsForExcel(vatSalesCreditNoteRows),vatExcelTotalsRow(vatSalesCreditNoteRows)),
+      vatSection('سداد / تسوية ضريبة المخرجات',taxHeaders,rowsForExcel(vatPaymentRows)),
+      hasVatActivity?vatSection('ملخص تقرير ضريبة القيمة المضافة',['البيان','القيمة بالجنيه'],summaryExcelRows):null
+     ].filter(section=>section&&Array.isArray(section.rows)&&section.rows.length);
+    };
     const typeSections=(list,typeName)=>{
      const sections=[];
      ['purchase','sales','independent'].forEach(category=>{
@@ -6561,7 +6566,6 @@ const submitStockIssueDraft=async(issueId)=>{
        if(group.length)sections.push(vatSection(typeName+' — '+transactionName(category)+' — '+sideName(side),taxHeaders,rowsForExcel(group)));
       });
      });
-     if(!sections.length)sections.push(vatSection('تفاصيل '+typeName,taxHeaders,rowsForExcel(list)));
      return sections;
     };
     const taxKindName=type=>{
@@ -6571,7 +6575,7 @@ const submitStockIssueDraft=async(issueId)=>{
      const sample=taxRows.find(row=>row.type===type),codeRecord=taxCodeRows.find(item=>String(item.taxType||'').toLowerCase()===type&&(!sample||!item.accountCode||String(item.accountCode)===String(sample.accountCode)));
      return (codeRecord&&codeRecord.name)||(sample&&sample.taxCodeName&&sample.taxCodeName!=='—'?sample.taxCodeName:sample&&sample.accountName)||type;
     };
-    const appendTaxTypeSheet=(type,list)=>appendStyledTaxSheet(taxKindName(type),taxKindName(type),typeSections(list,taxKindName(type)));
+    const appendTaxTypeSheet=(type,list)=>Array.isArray(list)&&list.length?appendStyledTaxSheet(taxKindName(type),taxKindName(type),typeSections(list,taxKindName(type))):false;
     const appendSalesPurchaseWithholdingSheet=category=>{
      const categoryName=category==='sales'?'مبيعات':'مشتريات',groups=[
       {type:'withholding',name:'ضريبة الخصم',rows:withholdingRows.filter(row=>row.category===category)},
@@ -6579,11 +6583,11 @@ const submitStockIssueDraft=async(issueId)=>{
       {type:'withholding_addition',name:'خصم وإضافة مجتمعان',rows:combinedRows.filter(row=>row.category===category)}
      ].filter(group=>group.rows.length);
      const sections=groups.map(group=>vatSection(group.name+' — '+categoryName,taxHeaders,rowsForExcel(group.rows)));
-     appendStyledTaxSheet('خصم وإضافة '+categoryName,'تقرير ضرائب الخصم والإضافة — '+categoryName,sections.length?sections:[vatSection('ضرائب الخصم والإضافة — '+categoryName,taxHeaders,[])]);
+     if(sections.length)appendStyledTaxSheet('خصم وإضافة '+categoryName,'تقرير ضرائب الخصم والإضافة — '+categoryName,sections);
     };
     switch(taxExportType){
      case 'vat_input':
-      appendStyledTaxSheet('ضريبة مدخلات','تقرير ضريبة القيمة المضافة — مدخلات',[vatSection('فواتير المشتريات — ضريبة القيمة المضافة مدخلات',vatHeaders,vatRowsForExcel(vatPurchaseRows),vatExcelTotalsRow(vatPurchaseRows)),vatSection('الإشعارات الدائنة — مشتريات',vatHeaders,vatRowsForExcel(vatPurchaseCreditNoteRows),vatExcelTotalsRow(vatPurchaseCreditNoteRows))]);
+      appendStyledTaxSheet('ضريبة مدخلات','تقرير ضريبة القيمة المضافة — مدخلات',[vatSection('فواتير المشتريات — ضريبة القيمة المضافة مدخلات',vatHeaders,vatRowsForExcel(vatPurchaseRows),vatExcelTotalsRow(vatPurchaseRows)),vatSection('رد / تسوية ضريبة المدخلات',vatHeaders,vatRowsForExcel(vatInputRefundRows),vatExcelTotalsRow(vatInputRefundRows))]);
       break;
      case 'vat_output':
       appendStyledTaxSheet('ضريبة مخرجات','تقرير ضريبة القيمة المضافة — مخرجات',[vatSection('فواتير المبيعات — ضريبة القيمة المضافة مخرجات',vatHeaders,vatRowsForExcel(vatSalesRows),vatExcelTotalsRow(vatSalesRows)),vatSection('الإشعارات الدائنة — مبيعات',vatHeaders,vatRowsForExcel(vatSalesCreditNoteRows),vatExcelTotalsRow(vatSalesCreditNoteRows))]);
@@ -6611,6 +6615,7 @@ const submitStockIssueDraft=async(issueId)=>{
       appendTaxTypeSheet(type,list);
      }
     }
+    if(!workbook.SheetNames.length){setTaxReportError('لا توجد بيانات ضريبية في الفترة المحددة لنوع التقرير المختار؛ لم يتم إنشاء ملف Excel فارغ.');return;}
     const selectedOption=taxExportOptions.find(option=>option.value===taxExportType);
     const reportLabel=selectedOption&&selectedOption.label||'تقرير الضرائب';
     workbook.Props={Title:reportLabel,Subject:'VAT, withholding, addition and configured tax reports',Author:currentUser&&(currentUser.fullName||currentUser.username||currentUser.email)||'Pest Platform',CreatedDate:exportedAt};
