@@ -4058,9 +4058,10 @@ const renderJournal = function() {
     paymentId="JOURNAL-"+String(journal.id);paymentType="journal";paymentLabel="قيد يومية يدوي";
    }else return;
    const controlLines=(journal.lines||[]).filter(line=>String(line.accountCode||"")===expectedCode&&String(line.partyId||"")===partyId&&(!line.partyType||String(line.partyType)===type));
-   const controlAmount=controlLines.reduce((sum,line)=>sum+Math.max(0,type==="customer"?n(line.credit)-n(line.debit):n(line.debit)-n(line.credit)),0);
-   const unlinkedAmount=controlLines.filter(line=>!line.linkedInvoiceId).reduce((sum,line)=>sum+Math.max(0,type==="customer"?n(line.credit)-n(line.debit):n(line.debit)-n(line.credit)),0);
-   const directAllocated=controlLines.filter(line=>line.linkedInvoiceId).reduce((sum,line)=>sum+Math.max(0,type==="customer"?n(line.credit)-n(line.debit):n(line.debit)-n(line.credit)),0);
+   const positiveControlAmount=line=>type==="customer"?n(line.credit)-n(line.debit):n(line.debit)-n(line.credit);
+   const controlAmount=Math.max(0,controlLines.reduce((sum,line)=>sum+positiveControlAmount(line),0));
+   const unlinkedAmount=Math.max(0,controlLines.filter(line=>!line.linkedInvoiceId).reduce((sum,line)=>sum+positiveControlAmount(line),0));
+   const directAllocated=Math.max(0,controlLines.filter(line=>line.linkedInvoiceId).reduce((sum,line)=>sum+positiveControlAmount(line),0));
    const allocated=allocatedForPayment(paymentId),available=Math.max(0,unlinkedAmount-allocated),totalAllocated=directAllocated+allocated;
    if(available<=0.009&&totalAllocated<=0.009)return;
    output.push({
@@ -7525,7 +7526,9 @@ const invoiceRegisterPanel=()=>{
   const salesTotal=posted.filter(doc=>doc.type==='invoice').reduce((sum,doc)=>sum+totalOf(doc),0);
   const outputVat=posted.reduce((sum,doc)=>sum+(doc.type==='invoice'?vatOf(doc):-vatOf(doc)),0);
   const returnsTotal=posted.filter(doc=>doc.type==='creditNote').reduce((sum,doc)=>sum+totalOf(doc),0);
-  const outstanding=posted.filter(doc=>doc.type==='invoice').reduce((sum,doc)=>sum+Math.max(0,totalOf(doc)-n(doc.paidAmount||0)-n(doc.creditedTotal||0)),0);
+  const invoiceManualAllocations=settlementAllocations.filter(item=>item&&item.status==='allocated'&&item.partyType==='customer');
+  const manualAllocatedForInvoice=invoiceId=>invoiceManualAllocations.filter(item=>String(item.invoiceId||'')===String(invoiceId||'')).reduce((sum,item)=>sum+n(item.amount),0);
+  const outstanding=posted.filter(doc=>doc.type==='invoice').reduce((sum,doc)=>sum+Math.max(0,totalOf(doc)-n(doc.paidAmount||0)-n(doc.creditedTotal||0)-manualAllocatedForInvoice(doc.id)),0);
   const pill=doc=>{
     const status=String(doc.status||'');
     const label=doc.type==='creditNote'?'مرتجع — إشعار دائن':status==='posted'?'مرحّل':status==='rejected'?'مرفوض':status==='needs_correction'?'يحتاج تصحيح':'بانتظار المراجعة';
@@ -7536,7 +7539,7 @@ const invoiceRegisterPanel=()=>{
   const list=all.slice().sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
   const bodyRows=list.map((doc,index)=>{
     const isReturn=doc.type==='creditNote',sign=isReturn?-1:1,total=totalOf(doc),paid=n(doc.paidAmount||0);
-    const remaining=isReturn?0:Math.max(0,total-paid-n(doc.creditedTotal||0));
+    const manualAllocated=isReturn?0:manualAllocatedForInvoice(doc.id),remaining=isReturn?0:Math.max(0,total-paid-n(doc.creditedTotal||0)-manualAllocated);
     return h('tr',{key:String(doc.id||doc.number||index),className:'border-t hover:bg-blue-50'},
       h('td',{className:'p-2 whitespace-nowrap'},String(doc.date||'').slice(0,10)||'—'),
       h('td',{className:'p-2 font-bold'},String(doc.number||'—')),
@@ -7544,7 +7547,7 @@ const invoiceRegisterPanel=()=>{
       h('td',{className:'p-2 text-end'},fmt(sign*netOf(doc))),
       h('td',{className:'p-2 text-end'},fmt(sign*vatOf(doc))),
       h('td',{className:'p-2 text-end font-bold'},fmt(sign*total)),
-      h('td',{className:'p-2 text-end'},fmt(paid)),
+      h('td',{className:'p-2 text-end'},fmt(paid+manualAllocated)),
       h('td',{className:'p-2 text-end'},fmt(remaining)),
       h('td',{className:'p-2'},pill(doc)),
       h('td',{className:'p-2'},doc.journalId?h('button',{type:'button',className:'text-blue-700 underline',onClick:()=>openStatementJournal(doc.journalId)},String(doc.journalNumber||doc.journalId)):'—')
