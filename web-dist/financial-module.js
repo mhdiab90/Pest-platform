@@ -513,6 +513,7 @@ function FinanceModule(props){
  const [selectedMasterCodes,setSelectedMasterCodes]=React.useState([]);
  const [partyStatement,setPartyStatement]=React.useState({type:'account',id:''}),[partyRows,setPartyRows]=React.useState([]);
  const [settlementAllocations,setSettlementAllocations]=React.useState([]),[settlementPartyType,setSettlementPartyType]=React.useState("customer"),[settlementPartyId,setSettlementPartyId]=React.useState(""),[settlementSearch,setSettlementSearch]=React.useState(""),[settlementSelectedInvoice,setSettlementSelectedInvoice]=React.useState(""),[settlementSelectedPayment,setSettlementSelectedPayment]=React.useState(""),[settlementAllocationAmount,setSettlementAllocationAmount]=React.useState("");
+ const [settlementCashBackup,setSettlementCashBackup]=React.useState(null);
  const [partyStatementView,setPartyStatementView]=React.useState("details");
  const [partnerCurrentAccounts,setPartnerCurrentAccounts]=React.useState([]),[partnerCurrentSelectedUid,setPartnerCurrentSelectedUid]=React.useState(''),[partnerCurrentSearch,setPartnerCurrentSearch]=React.useState(''),[partnerCurrentAttachmentView,setPartnerCurrentAttachmentView]=React.useState(null);
  const [accountDetailCode,setAccountDetailCode]=React.useState(''),[statementJournalId,setStatementJournalId]=React.useState('');
@@ -3205,6 +3206,7 @@ const submitJournal=async()=>{
    setNotice("تم حفظ السند "+(r.documentNumber||"") +" وإرساله إلى المراجعة. الرصيد الفعلي يشمل الحركة المعلقة، بينما الرصيد بعد الاعتماد لا يتغير قبل موافقة المراجع."+(attachmentErrors.length?" تعذر رفع بعض المرفقات: "+attachmentErrors.join(" · "):cashFiles.length?" تم ربط المرفقات بنجاح.":""));
    setCash(o=>Object.assign({},o,{amount:'',description:'',reference:'',documentNumber:'',linkedInvoiceId:'',journalLines:null}));
    setCashFiles([]);
+   setSettlementCashBackup(null);
    await refresh();
   }catch(e){setError(e.message||String(e));}finally{setBusy(false);}
  };
@@ -4138,6 +4140,7 @@ const renderJournal = function() {
  };
  const prepareInvoiceCash=invoice=>{
   if(!selectedParty||!invoice)return;
+  setSettlementCashBackup({cash:Object.assign({},cash),cashFiles:[...(cashFiles||[])]});
   const movement=type==="customer"?"customer_receipt":"supplier_payment",label=type==="customer"?"تحصيل من العميل ":"سداد للمورد ";
   setCash(previous=>Object.assign({},previous,{
    movementType:movement,date:today(),amount:String(n(invoice._remaining).toFixed(2)),
@@ -4147,6 +4150,15 @@ const renderJournal = function() {
    partyType:type,partyId:selectedParty.partyId,partyName:selectedParty.partyName,journalLines:null
   }));
   setCashFiles([]);setTab("cash");setError("");setNotice("تم تجهيز سند "+(type==="customer"?"تحصيل":"سداد")+" للفاتورة. راجع الحساب والمبلغ والمرفقات ثم أرسل السند للمراجعة.");
+ };
+ const cancelPreparedInvoiceCash=()=>{
+  if(!settlementCashBackup)return;
+  const backup=settlementCashBackup;
+  setCash(Object.assign({},backup.cash||{}));
+  setCashFiles(Array.isArray(backup.cashFiles)?backup.cashFiles:[]);
+  setSettlementCashBackup(null);
+  setTab("settlement");setError("");
+  setNotice("تم إلغاء تجهيز السداد والعودة إلى مطابقة الفواتير والسدادات. لم يتم إنشاء سند أو قيد.");
  };
  const selectInvoiceForSettlement=invoice=>{
   setSettlementSelectedInvoice(String(invoice.id));
@@ -4254,7 +4266,7 @@ const renderJournal = function() {
  ));
  const selectedInvoiceAmount=selectedInvoice?n(selectedInvoice._remaining):0,selectedPaymentAmount=selectedPayment?n(selectedPayment.available):0;
  return h("div",{className:"space-y-4"},
-  panel("سداد وأرصدة العملاء والموردين","متابعة الفواتير المفتوحة، والمدفوعات والتحصيلات التي لم توزع على فاتورة، ومطابقة رصيد الأطراف مع الأستاذ. اختر الطرف لعرض الفواتير والسدادات وربطهما تفصيليًا.",h("div",{className:"space-y-3"},
+  selectedParty?null:panel("سداد وأرصدة العملاء والموردين","متابعة الفواتير المفتوحة، والمدفوعات والتحصيلات التي لم توزع على فاتورة، ومطابقة رصيد الأطراف مع الأستاذ. اختر الطرف لعرض الفواتير والسدادات وربطهما تفصيليًا.",h("div",{className:"space-y-3"},
    h("div",{className:"grid grid-cols-1 md:grid-cols-4 gap-2 items-end"},
     select("نوع الطرف",type,value=>{setSettlementPartyType(value);setSettlementPartyId("");setSettlementSelectedInvoice("");setSettlementSelectedPayment("");setSettlementAllocationAmount("");},[{value:"customer",label:"العملاء — تحصيلات مستحقة"},{value:"vendor",label:"الموردون — مستحقات سداد"}]),
     h("div",{className:"md:col-span-2"},field("بحث باسم الطرف أو الكود أو الهاتف أو الرقم الضريبي",settlementSearch,setSettlementSearch,"search")),
@@ -4271,7 +4283,7 @@ const renderJournal = function() {
     h("tbody",null,partyRowsHtml.length?partyRowsHtml:h("tr",null,h("td",{colSpan:14,className:"p-5 text-center text-slate-500"},"لا توجد أطراف مطابقة للبحث.")))
    ))
   )),
-  selectedParty?panel("تسوية الطرف: "+selectedParty.partyName,"اختر فاتورة مفتوحة من الجانب الأول وسدادًا غير موزع من الجانب الثاني. يمكنك توزيع دفعة واحدة على عدة فواتير بتنفيذ أكثر من مطابقة، أو ترك الجزء الزائد كرصيد غير موزع.",h("div",{className:"space-y-3"},
+  selectedParty?h("div",{className:"space-y-3"},button("العودة للسجل",()=>{setSettlementPartyId("");setSettlementSelectedInvoice("");setSettlementSelectedPayment("");setSettlementAllocationAmount("");},"muted"),panel("تسوية الطرف: "+selectedParty.partyName,"اختر فاتورة مفتوحة من الجانب الأول وسدادًا غير موزع من الجانب الثاني. يمكنك توزيع دفعة واحدة على عدة فواتير بتنفيذ أكثر من مطابقة، أو ترك الجزء الزائد كرصيد غير موزع.",h("div",{className:"space-y-3"},
    h("div",{className:"grid grid-cols-2 md:grid-cols-4 gap-2"},
     metric("إجمالي المفتوح بالفواتير",fmt(selectedParty.openTotal)),
     metric("رصيد حساب الرقابة "+expectedCode,formatBalance(selectedParty.ledgerBalance)),
@@ -4304,7 +4316,7 @@ const renderJournal = function() {
    ),
    panel("سجل المطابقات المنفذة","كل تخصيص بين فاتورة وسداد مع إمكانية فك المطابقة دون حذف أي مستند محاسبي.",allocationRows.length?table(["التاريخ","الفاتورة","السداد","المبلغ","رقم القيد","الإجراء"],allocationRows,null,{hideSearch:true}):h("p",{className:"text-xs text-slate-500"},"لا توجد مطابقات يدوية مسجلة لهذا الطرف بعد.")),
    panel("اقتراحات مراجعة القيود المحتمل توجيهها بصورة خاطئة","يعتمد الاقتراح على رقم الفاتورة أو اسم الطرف أو وجود سند مصدر للطرف مع سطر قيد مختلف، وقد يعرض مطابقة مبلغ فريدة كاحتمال يحتاج فحصًا. لن يتم نقل الطرف أو تعديل القيد تلقائيًا.",suggestionRows.length?table(["التاريخ","رقم القيد / السند","البيان","المبلغ المحتمل","سبب الاقتراح","الإجراء"],suggestionRows,null,{hideSearch:true}):h("p",{className:"text-xs text-slate-500"},"لا توجد قيود مرشحة للتصحيح لهذا الطرف وفق القرائن الحالية."))
-  )):h("div",{className:"rounded-xl border border-dashed p-6 text-center text-sm text-slate-500"},"اختر عميلًا أو موردًا من الجدول لعرض فواتيره والسدادات المرتبطة به.")
+  ))):null
  );
 };
 const renderPartyStatements = function() {
@@ -5348,7 +5360,8 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
      h("div",{className:"flex flex-wrap gap-2"},button("＋ إضافة سطر للقيد",()=>setCash(old=>Object.assign({},old,{journalLines:(Array.isArray(old.journalLines)&&old.journalLines.length?old.journalLines:suggestedLines).concat([{accountCode:"6100",description:cash.description||"",debit:0,credit:0,costCenterId:"",partyType:"",partyId:""}])})),"muted"),button("إعادة توليد القيد المقترح",()=>setCash(old=>Object.assign({},old,{journalLines:null})),"muted"))
     ),
     h("div",{className:"flex flex-wrap items-center gap-2"},
-     h("span",{className:"text-xs text-slate-500"},"رقم السند يتولد آليًا بشكل فريد عند الحفظ."),
+     settlementCashBackup?button("إلغاء تجهيز السداد",cancelPreparedInvoiceCash,"danger",busy):null,
+      h("span",{className:"text-xs text-slate-500"},"رقم السند يتولد آليًا بشكل فريد عند الحفظ."),
      button(busy?"جارٍ الحفظ...":"حفظ السند وإرساله للمراجعة",()=>submitCash(previewLines),"primary",busy||!canFinance("cash","add")||amount<=0||!cash.description.trim()||(isParty&&!cash.partyId)||(isEmployee&&!cash.employeeUid)||((isOther||isAdvanceExpense)&&!cash.offsetAccountCode)||(isTransfer&&!cash.bankAccountCode)||(isTaxPayment&&!("2110,2120".split(",").includes(String(cash.taxAccountCode||"2110"))))||Math.abs(difference)>0.01||!previewLines.length||linkedInvoice&&amount>invoiceOutstanding+0.01)
     )
    )),
@@ -8618,5 +8631,5 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
    if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',schedule); else schedule();
  })();
  window.PEST_FINANCE_MODULE=FinanceModule;
- window.PEST_FINANCE_MODULE_VERSION="20261208-settlement-reconciliation-v1";
+ window.PEST_FINANCE_MODULE_VERSION="20261208-settlement-navigation-cancel-v1";
 })();
