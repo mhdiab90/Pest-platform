@@ -1598,7 +1598,7 @@ test("custom configured tax types are exposed as selectable exports and classifi
   const tax = source.slice(taxStart, taxEnd);
   assert.ok(tax.includes("taxCodeRows.filter(item=>item.accountCode&&String(item.taxType||'').trim())"));
   assert.ok(tax.includes("taxCodeRows.map(item=>String(item.taxType||'').toLowerCase())"));
-  assert.ok(tax.includes("if(configured&&taxCodeRecord&&(!taxCodeRecord.accountCode||String(taxCodeRecord.accountCode)===accountCode)"));
+  assert.ok(tax.includes("if(configured&&taxCode&&(!taxCode.accountCode||String(taxCode.accountCode)===accountCode)"));
   assert.ok(tax.includes("value:'other:'+type"));
   assert.ok(tax.includes("const type=String(taxExportType||'').startsWith('other:')"));
   assert.ok(tax.includes("appendTaxTypeSheet(type,list)"));
