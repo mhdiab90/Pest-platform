@@ -1619,7 +1619,7 @@ test("VAT credit notes are classified with their invoice type and displayed belo
   assert.ok(tax.includes("const purchaseVat=purchaseVatInvoices-purchaseCreditNoteVat"));
   assert.ok(tax.includes("const salesCreditNoteVat=vatSalesCreditNoteRows.reduce"));
   assert.ok(tax.includes("const purchaseCreditNoteVat=vatPurchaseCreditNoteRows.reduce"));
-  assert.ok(tax.includes("const vatAllSections()=>"));
+  assert.ok(tax.includes("const vatAllSections=()=>["));
   const purchaseInvoiceIndex=tax.indexOf("فواتير المشتريات — ضريبة القيمة المضافة مدخلات");
   const purchaseCreditIndex=tax.indexOf("الإشعارات الدائنة — مشتريات",purchaseInvoiceIndex);
   const salesInvoiceIndex=tax.indexOf("فواتير المبيعات — ضريبة القيمة المضافة مخرجات",purchaseCreditIndex);
