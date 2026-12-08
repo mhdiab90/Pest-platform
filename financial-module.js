@@ -6585,7 +6585,7 @@ const submitStockIssueDraft=async(issueId)=>{
       appendTaxTypeSheet('withholding',withholdingRows);
       appendTaxTypeSheet('addition',additionRows);
       if(combinedRows.length)appendTaxTypeSheet('withholding_addition',combinedRows);
-      extraTaxTypes.forEach(type=>appendTaxTypeSheet(type,taxRows.filter(row=>row.type===type)));
+      extraTaxTypes.filter(type=>type!=='withholding_addition').forEach(type=>appendTaxTypeSheet(type,taxRows.filter(row=>row.type===type)));
       break;
      default:{
       const type=String(taxExportType||'').startsWith('other:')?String(taxExportType).slice(6):'';
