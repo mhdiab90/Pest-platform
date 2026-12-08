@@ -1545,7 +1545,8 @@ const ledgerDebit=auditBalanceFlat.reduce((sum,line)=>sum+Number(line.debit||0),
   }).catch(error=>{if(active)setError(error.message||String(error));});
   return()=>{active=false;};
  },[tab,report,currentUser&&currentUser.uid]);
- React.useEffect(()=>{if((['overview','reports','accountAnalysis','accountReview','smartClosingReview','partyStatements','tax','centers'].includes(tab)&&canFinance(financeTabAreas[tab],"view"))||(tab==='review'&&canFinance('reports','view')))loadPeriod();},[tab,period.from,period.to,currentUser&&currentUser.uid]);
+ React.useEffect(()=>{if((['overview','reports','accountAnalysis','accountReview','smartClosingReview','partyStatements','settlement','tax','centers'].includes(tab)&&canFinance(financeTabAreas[tab],"view"))||(tab==='review'&&canFinance('reports','view')))loadPeriod();},[tab,period.from,period.to,currentUser&&currentUser.uid]);
+ React.useEffect(()=>{if(tab!=="settlement"||!canFinance("partyStatements","view"))return;let active=true;void refresh({silent:true}).catch(error=>{if(active)setError(error.message||String(error));});return()=>{active=false;};},[tab,currentUser&&currentUser.uid]);
  React.useEffect(()=>{
   if(!['smartClosingReview','accountReview'].includes(tab)||!canFinance('reports','view'))return;
   let active=true;
