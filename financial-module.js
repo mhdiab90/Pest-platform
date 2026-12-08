@@ -4169,7 +4169,7 @@ const renderJournal = function() {
   }catch(error){setError("تعذر تنفيذ المطابقة: "+(error.message||String(error)));}
   finally{setBusy(false);}
  };
- const reverseSettlement=asyncallocation=>{
+ const reverseSettlement=async allocation=>{
   if(!allocation||!window.confirm("سيتم فك المطابقة بين الفاتورة والسداد دون حذف القيد أو حركة الخزينة. هل تريد المتابعة؟"))return;
   setBusy(true);setError("");
   try{
