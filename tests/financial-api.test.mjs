@@ -3642,6 +3642,13 @@ test("party settlement allocations safely match unlinked customer and supplier p
     /المبلغ أكبر من المتبقي/
   );
   assert.deepEqual(read("journals/"+customerJournalId).lines,customerJournal.lines,"allocation must not change a posted journal");
+  const reversedCustomerJournal={...customerJournal,reversedByJournalId:"SETTLEMENT-CUSTOMER-REVERSAL"};
+  write("journals/"+customerJournalId,reversedCustomerJournal);
+  await assert.rejects(
+    invoke("POST","",{action:"submitCash",movementType:"customer_receipt",date:"2026-12-02",amount:501,currency:"EGP",partyId:customerId,partyName:"Settlement Customer",cashAccountCode:"1110",linkedInvoiceId:customerInvoiceA,description:"A reversed payment allocation must no longer reduce the invoice"}),
+    /المبلغ أكبر من المتبقي/
+  );
+  write("journals/"+customerJournalId,customerJournal);
   const reversed=await invoke("POST","",{action:"reverseSettlementAllocation",id:first.item.id,reason:"test reversal"});
   assert.equal(reversed.item.status,"reversed");
   const afterReverse=await invoke("POST","",{action:"allocateSettlement",partyType:"customer",partyId:customerId,invoiceId:customerInvoiceA,paymentId:customerPaymentId,amount:250});
