@@ -1546,7 +1546,7 @@ const ledgerDebit=auditBalanceFlat.reduce((sum,line)=>sum+Number(line.debit||0),
   return()=>{active=false;};
  },[tab,report,currentUser&&currentUser.uid]);
  React.useEffect(()=>{if((['overview','reports','accountAnalysis','accountReview','smartClosingReview','partyStatements','settlement','tax','centers'].includes(tab)&&canFinance(financeTabAreas[tab],"view"))||(tab==='review'&&canFinance('reports','view')))loadPeriod();},[tab,period.from,period.to,currentUser&&currentUser.uid]);
- React.useEffect(()=>{if(tab!=="settlement"||!canFinance("partyStatements","view"))return;let active=true;void refresh({silent:true}).catch(error=>{if(active)setError(error.message||String(error));});return()=>{active=false;};},[tab,currentUser&&currentUser.uid]);
+ React.useEffect(()=>{if(tab!=="settlement"||!canFinance("partyStatements","view"))return;void refresh();},[tab,currentUser&&currentUser.uid]);
  React.useEffect(()=>{
   if(!['smartClosingReview','accountReview'].includes(tab)||!canFinance('reports','view'))return;
   let active=true;
@@ -4067,7 +4067,7 @@ const renderJournal = function() {
     id:paymentId,paymentId,paymentType,paymentLabel,sourceDoc,journal,journalId:String(journal.id),
     date:String(sourceDoc&&sourceDoc.date||journal.date||""),number:String(sourceDoc&&(sourceDoc.documentNumber||sourceDoc.number||sourceDoc.reference)||journal.number||journal.journalNumber||journal.id),
     description:String(sourceDoc&&sourceDoc.description||journal.description||""),partyName:String(sourceDoc&&sourceDoc.partyName||party.partyName||""),
-    total:n(sourceDoc&&sourceDoc.amount||controlAmount),controlAmount,allocated:totalAllocated,available,directAllocated,linkedInvoiceId:String(sourceDoc&&sourceDoc.linkedInvoiceId||controlLines.find(line=>line.linkedInvoiceId)?.linkedInvoiceId||"")
+    total:n(sourceDoc&&sourceDoc.amount||controlAmount),controlAmount,allocated:totalAllocated,available,directAllocated,linkedInvoiceId:String(sourceDoc&&sourceDoc.linkedInvoiceId||controlLines.find(line=>line.linkedInvoiceId)?.linkedInvoiceId||""),linkedInvoiceNumber:String(sourceDoc&&sourceDoc.linkedInvoiceNumber||controlLines.find(line=>line.linkedInvoiceId)?.linkedInvoiceNumber||"")
    });
   });
   return output.sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.number).localeCompare(String(b.number)));
@@ -4215,6 +4215,7 @@ const renderJournal = function() {
   h("td",{className:"p-2 font-bold whitespace-nowrap"},payment.number),
   h("td",{className:"p-2"},payment.paymentLabel),
   h("td",{className:"p-2"},payment.description||"—"),
+  h("td",{className:"p-2"},payment.linkedInvoiceNumber||payment.linkedInvoiceId||"—"),
   h("td",{className:"p-2 text-end"},fmt(payment.controlAmount)),
   h("td",{className:"p-2 text-end"},fmt(payment.allocated)),
   h("td",{className:"p-2 text-end font-extrabold text-emerald-700"},fmt(payment.available)),
@@ -4243,7 +4244,7 @@ const renderJournal = function() {
    h("div",{className:"grid grid-cols-1 md:grid-cols-4 gap-2 items-end"},
     select("نوع الطرف",type,value=>{setSettlementPartyType(value);setSettlementPartyId("");setSettlementSelectedInvoice("");setSettlementSelectedPayment("");setSettlementAllocationAmount("");},[{value:"customer",label:"العملاء — تحصيلات مستحقة"},{value:"vendor",label:"الموردون — مستحقات سداد"}]),
     h("div",{className:"md:col-span-2"},field("بحث باسم الطرف أو الكود أو الهاتف أو الرقم الضريبي",settlementSearch,setSettlementSearch,"search")),
-    h("div",{className:"rounded-lg border bg-slate-50 p-2 text-xs text-slate-600"},"عملة العرض: جنيه مصري · القيود المرحلة فقط")
+    h("div",{className:"flex items-end"},button("تحديث البيانات",()=>{void refresh();void loadPeriod();},"muted",busy))
    ),
    h("div",{className:"grid grid-cols-2 md:grid-cols-4 gap-2"},
     metric("عدد الأطراف",String(allPartySummaries.length)),
@@ -4270,8 +4271,8 @@ const renderJournal = function() {
      h("tbody",null,invoiceRowsHtml.length?invoiceRowsHtml:h("tr",null,h("td",{colSpan:7,className:"p-5 text-center text-slate-500"},"لا توجد فواتير مسجلة على هذا الطرف.")))
     ))),
     panel("السدادات / التحصيلات غير الموزعة","تظهر فقط الحركات المرحلة التي تحمل سطر تسوية على نفس الطرف ولم يرتبط رصيدها كله بفواتير.",h("div",{className:"overflow-auto rounded-lg border"},h("table",{className:"min-w-[780px] w-full text-xs"},
-     h("thead",{className:"bg-slate-100"},h("tr",null,...["التاريخ","رقم السند / القيد","المصدر","البيان","قيمة التسوية","تم توزيع","المتاح","التتبع"].map(label=>h("th",{className:"p-2 text-start whitespace-nowrap"},label)))),
-     h("tbody",null,paymentRowsHtml.length?paymentRowsHtml:h("tr",null,h("td",{colSpan:8,className:"p-5 text-center text-slate-500"},"لا توجد سدادات أو تحصيلات غير موزعة لهذا الطرف.")))
+     h("thead",{className:"bg-slate-100"},h("tr",null,...["التاريخ","رقم السند / القيد","المصدر","البيان","الفاتورة المرتبطة","قيمة التسوية","تم توزيع","المتاح","التتبع"].map(label=>h("th",{className:"p-2 text-start whitespace-nowrap"},label)))),
+     h("tbody",null,paymentRowsHtml.length?paymentRowsHtml:h("tr",null,h("td",{colSpan:9,className:"p-5 text-center text-slate-500"},"لا توجد سدادات أو تحصيلات غير موزعة أو مرتبطة بهذا الطرف.")))
     )))
    ),
    h("div",{className:"rounded-xl border border-blue-200 bg-blue-50/50 p-3 space-y-2"},
