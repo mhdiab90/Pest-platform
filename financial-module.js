@@ -462,7 +462,7 @@ function FinanceModule(props){
   return React.createElement(type,nextAttributes,...children.map(translateChild));
  };
 
- const financeTabAreas={legacyImport:"journal",inventoryMovements:'inventory',overview:"overview",journal:"journal",openingBalances:"journal",review:"review",invoices:"invoices",assignments:"assignments",partyStatements:"partyStatements",partnerCurrent:"partyStatements",masters:"masters",accounts:"accounts",centers:"centers",inventory:"inventory",cash:"cash",bank:"bank",tax:"tax",reports:"reports",accountAnalysis:"reports",accountReview:"reports",smartClosingReview:"reports"};
+ const financeTabAreas={legacyImport:"journal",inventoryMovements:'inventory',overview:"overview",journal:"journal",openingBalances:"journal",review:"review",invoices:"invoices",assignments:"assignments",partyStatements:"partyStatements",settlement:"partyStatements",partnerCurrent:"partyStatements",masters:"masters",accounts:"accounts",centers:"centers",inventory:"inventory",cash:"cash",bank:"bank",tax:"tax",reports:"reports",accountAnalysis:"reports",accountReview:"reports",smartClosingReview:"reports"};
  const financeMasterAreas={parties:"masters",financingParties:"masters",securityDepositParties:"masters",employeeAdvances:"masters",employeeCustodies:"masters",chartOfAccounts:"accounts",costCenters:"centers",items:"inventory",itemGroups:"inventory",warehouses:"inventory",bankAccounts:"bank",taxCodes:"tax"};
  const canFinance=(area,action="view")=>{
   if(currentUser&&currentUser.role==="admin")return true;
@@ -512,6 +512,7 @@ function FinanceModule(props){
  const [legacyImportPackage,setLegacyImportPackage]=React.useState(null),[legacyImportFileName,setLegacyImportFileName]=React.useState(""),[legacyImportProgress,setLegacyImportProgress]=React.useState(null);
  const [selectedMasterCodes,setSelectedMasterCodes]=React.useState([]);
  const [partyStatement,setPartyStatement]=React.useState({type:'account',id:''}),[partyRows,setPartyRows]=React.useState([]);
+ const [settlementAllocations,setSettlementAllocations]=React.useState([]),[settlementPartyType,setSettlementPartyType]=React.useState("customer"),[settlementPartyId,setSettlementPartyId]=React.useState(""),[settlementSearch,setSettlementSearch]=React.useState(""),[settlementSelectedInvoice,setSettlementSelectedInvoice]=React.useState(""),[settlementSelectedPayment,setSettlementSelectedPayment]=React.useState(""),[settlementAllocationAmount,setSettlementAllocationAmount]=React.useState("");
  const [partyStatementView,setPartyStatementView]=React.useState("details");
  const [partnerCurrentAccounts,setPartnerCurrentAccounts]=React.useState([]),[partnerCurrentSelectedUid,setPartnerCurrentSelectedUid]=React.useState(''),[partnerCurrentSearch,setPartnerCurrentSearch]=React.useState(''),[partnerCurrentAttachmentView,setPartnerCurrentAttachmentView]=React.useState(null);
  const [accountDetailCode,setAccountDetailCode]=React.useState(''),[statementJournalId,setStatementJournalId]=React.useState('');
@@ -852,10 +853,11 @@ function FinanceModule(props){
    const b=await api('?resource=bootstrap');
    const [r,d,j]=await Promise.all([
     !initialOnly&&canFinance('review','view')?api('?resource=review'):Promise.resolve({items:{}}),
-    !initialOnly&&(['invoices','journal','cash','bank'].some(area=>canFinance(area,'view'))||((tab==='accountReview'||tab==='smartClosingReview'||tab==='review')&&canFinance('reports','view')))?api('?resource=documents'):Promise.resolve({items:{}}),
-    !initialOnly&&(canFinance('journal','view')||((tab==='accountReview'||tab==='smartClosingReview'||tab==='review')&&canFinance('reports','view')))?api('?resource=journals').catch(()=>({items:{}})):Promise.resolve({items:{}})
+    !initialOnly&&(['invoices','journal','cash','bank'].some(area=>canFinance(area,'view'))||(tab==='settlement'&&canFinance('partyStatements','view'))||((tab==='accountReview'||tab==='smartClosingReview'||tab==='review')&&canFinance('reports','view')))?api('?resource=documents'):Promise.resolve({items:{}}),
+    !initialOnly&&(canFinance('journal','view')||(tab==='settlement'&&canFinance('partyStatements','view'))||((tab==='accountReview'||tab==='smartClosingReview'||tab==='review')&&canFinance('reports','view')))?api('?resource=journals').catch(()=>({items:{}})):Promise.resolve({items:{}})
    ]);
    setMaster(previous=>Object.assign({chartOfAccounts:{},costCenters:{},items:{},itemGroups:{},warehouses:{},bankAccounts:{},taxCodes:{},parties:{},financingParties:{},securityDepositParties:{},employeeAdvances:{},employeeCustodies:{},settings:{},inventory:{balances:{},movements:{}}},previous,b,{inventory:Object.assign({},previous.inventory||{},{balances:previous.inventory&&previous.inventory.balances||{},movements:previous.inventory&&previous.inventory.movements||{}})}));
+   setSettlementAllocations(rows(b.settlementAllocations||{}));
    const partyRows=rows(b.parties||{});
    setClients(partyRows.filter(item=>item.partyType==='customer'));
    setVendors(partyRows.filter(item=>item.partyType==='vendor'));
@@ -1765,8 +1767,8 @@ const posting=accounts.filter(a=>!a.isGroup&&a.active!==false);
   if(!normalizedPartyId||!controlCode)return [];
   const expectedType=partyType==="customer"?"sales":"purchase";
   const invoiceDocs=documents.filter(doc=>doc&&doc.type==="invoice"&&doc.status==="posted"&&doc.invoiceType===expectedType&&String(doc.partyId||"")===normalizedPartyId).map(doc=>{
-   const total=n(doc.total||doc.totals&&doc.totals.total||0),paid=n(doc.paidAmount||0);
-   return Object.assign({},doc,{_remaining:Math.max(0,total-paid-n(doc.creditedTotal||0)),_sourceType:"invoiceDocument"});
+   const total=n(doc.total||doc.totals&&doc.totals.total||0),paid=n(doc.paidAmount||0),allocated=settlementAllocations.filter(item=>item&&item.status==="allocated"&&String(item.invoiceId||"")===String(doc.id||"")&&String(item.partyType||"")===partyType&&String(item.partyId||"")===normalizedPartyId).reduce((sum,item)=>sum+n(item.amount),0);
+   return Object.assign({},doc,{_remaining:Math.max(0,total-paid-n(doc.creditedTotal||0)-allocated),_allocatedAmount:allocated,_sourceType:"invoiceDocument"});
   }).filter(doc=>doc._remaining>0.009);
   const invoiceSourceIds=new Set(invoiceDocs.map(doc=>String(doc.id||"")));
   const legacyInvoices=[];
@@ -1784,8 +1786,9 @@ const posting=accounts.filter(a=>!a.isGroup&&a.active!==false);
    },0),0);
    const representative=controlLines.find(line=>line.sourceInvoiceNumber||line.invoiceNumber||line.documentNumber)||controlLines[0]||{};
    const number=representative.sourceInvoiceNumber||representative.invoiceNumber||representative.documentNumber||journal.invoiceNumber||journal.documentNumber||journal.sourceJournalNumber||journal.reference||journal.number||journal.id;
-   const remaining=Math.max(0,total-applied);
-   if(remaining>0.009)legacyInvoices.push({id:legacyId,number:String(number),date:journal.date||"",total,paidAmount:Math.max(0,applied),_remaining:remaining,_sourceType:"legacyJournal",sourceJournalId:String(journal.id)});
+   const allocated=settlementAllocations.filter(item=>item&&item.status==="allocated"&&String(item.invoiceId||"")===legacyId&&String(item.partyType||"")===partyType&&String(item.partyId||"")===normalizedPartyId).reduce((sum,item)=>sum+n(item.amount),0);
+   const remaining=Math.max(0,total-applied-allocated);
+   if(remaining>0.009)legacyInvoices.push({id:legacyId,number:String(number),date:journal.date||"",total,paidAmount:Math.max(0,applied),_allocatedAmount:allocated,_remaining:remaining,_sourceType:"legacyJournal",sourceJournalId:String(journal.id)});
   });
   return invoiceDocs.concat(legacyInvoices).sort((a,b)=>String(a.date||"").localeCompare(String(b.date||"")));
  };
@@ -3492,7 +3495,7 @@ const submitJournal=async()=>{
    setInvoiceDecisionDoc(doc);setTab('invoices');
   };
   const nav=[
- ['overview','ملخص مالي','Financial Summary'],['journal','القيود اليومية','Journal Entries'],['openingBalances','الأرصدة الافتتاحية','Opening Balances'],['review','المراجعة والاعتماد','Review & Approval'],['smartClosingReview','الإقفال والمراجعة الذكية','Smart Closing & Review'],['invoices','فواتير العملاء والموردين','Customer & Supplier Invoices'],['assignments','الإجراءات المحولة إليّ','Tasks Assigned to Me'],['partyStatements','كشوف الحسابات والأطراف','Account & Party Statements'],['partnerCurrent','جاري الشركاء',"Partners' Current Accounts"],['masters','دليل الأكواد والبيانات الأساسية','Master Codes & Master Data'],['inventory','حركة المخزن','Inventory Movements'],['cash','الخزينة والتحصيل والسداد','Cash, Receipts & Payments'],['bank','كشوف البنوك','Bank Statements'],['tax','الضرائب','Taxes'],['accountAnalysis','تحليل الحسابات','Account Analysis'],['reports','القوائم المالية','Financial Statements'],['legacyImport','استيراد أرشيف القيود','Legacy Journal Archive Import']
+ ['overview','ملخص مالي','Financial Summary'],['journal','القيود اليومية','Journal Entries'],['openingBalances','الأرصدة الافتتاحية','Opening Balances'],['review','المراجعة والاعتماد','Review & Approval'],['smartClosingReview','الإقفال والمراجعة الذكية','Smart Closing & Review'],['invoices','فواتير العملاء والموردين','Customer & Supplier Invoices'],['assignments','الإجراءات المحولة إليّ','Tasks Assigned to Me'],['partyStatements','كشوف الحسابات والأطراف','Account & Party Statements'],['settlement','سداد وأرصدة','Payments & Balances'],['partnerCurrent','جاري الشركاء',"Partners' Current Accounts"],['masters','دليل الأكواد والبيانات الأساسية','Master Codes & Master Data'],['inventory','حركة المخزن','Inventory Movements'],['cash','الخزينة والتحصيل والسداد','Cash, Receipts & Payments'],['bank','كشوف البنوك','Bank Statements'],['tax','الضرائب','Taxes'],['accountAnalysis','تحليل الحسابات','Account Analysis'],['reports','القوائم المالية','Financial Statements'],['legacyImport','استيراد أرشيف القيود','Legacy Journal Archive Import']
  ];
  const canViewMasterDirectory=()=>["masters","accounts","centers","inventory","bank","tax"].some(area=>canFinance(area,"view"));
  const visibleNav=masterDirectoryOnly?[]:nav.filter(item=>item[0]!=="masters"&&(item[0]==="legacyImport"?(currentUser&&currentUser.role==="admin"):canFinance(financeTabAreas[item[0]],"view"))); window.PEST_FINANCE_NAV=nav.map(x=>({id:x[0],ar:x[1],en:x[2]})); window.PEST_FINANCE_SET_TAB=id=>{ if(nav.some(x=>x[0]===id)){ setTab(id); setNotice(""); setError(""); } }; React.useEffect(()=>{ try{ window.dispatchEvent(new CustomEvent("pest:finance-tab",{detail:{id:tab}})); }catch(_){} },[tab]);
@@ -8269,6 +8272,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
  if(tab==='assignments')content=renderAssignments();
  if(tab==='assignments')content=renderAssignments();
  if(tab==='partyStatements')content=renderPartyStatements();
+ if(tab==='settlement')content=renderSettlementBalances();
  if(tab==='partnerCurrent')content=renderPartnerCurrent();
  if(tab==='legacyImport')content=renderLegacyImport();
  if(tab==='masters')content=renderMasters();
@@ -8310,5 +8314,5 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
    if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',schedule); else schedule();
  })();
  window.PEST_FINANCE_MODULE=FinanceModule;
- window.PEST_FINANCE_MODULE_VERSION="20261208-review-invoice-attachment-open-v1";
+ window.PEST_FINANCE_MODULE_VERSION="20261208-settlement-reconciliation-v1";
 })();
