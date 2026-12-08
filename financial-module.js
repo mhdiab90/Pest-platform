@@ -488,7 +488,7 @@ function FinanceModule(props){
  const [journalModal,setJournalModal]=React.useState(null),[journalModalDraft,setJournalModalDraft]=React.useState(null),[journalModalAutoBalance,setJournalModalAutoBalance]=React.useState(null);
  const [clients,setClients]=React.useState([]),[vendors,setVendors]=React.useState([]),[projects,setProjects]=React.useState([]);
  const [period,setPeriod]=React.useState({from:today().slice(0,7),to:today().slice(0,7)}),[report,setReport]=React.useState('trial'),[agingAsOf,setAgingAsOf]=React.useState(today()),[closeYear,setCloseYear]=React.useState(String(today()).slice(0,4)),[closeRetainedCode,setCloseRetainedCode]=React.useState(''),[closedYears,setClosedYears]=React.useState([]),[closeBusy,setCloseBusy]=React.useState(false),[creditSourceId,setCreditSourceId]=React.useState(''),[creditReason,setCreditReason]=React.useState(''),[creditGoods,setCreditGoods]=React.useState(true),[creditRows,setCreditRows]=React.useState([]),[creditBusy,setCreditBusy]=React.useState(false);
- const [taxPeriod,setTaxPeriod]=React.useState(()=>({from:today().slice(0,7)+'-01',to:today()})),[taxReportDocuments,setTaxReportDocuments]=React.useState([]),[taxReportJournals,setTaxReportJournals]=React.useState([]),[taxReportLoading,setTaxReportLoading]=React.useState(false),[taxReportLoaded,setTaxReportLoaded]=React.useState(false),[taxReportError,setTaxReportError]=React.useState('');
+ const [taxPeriod,setTaxPeriod]=React.useState(()=>({from:today().slice(0,7)+'-01',to:today()})),[taxReportDocuments,setTaxReportDocuments]=React.useState([]),[taxReportJournals,setTaxReportJournals]=React.useState([]),[taxReportLoading,setTaxReportLoading]=React.useState(false),[taxReportLoaded,setTaxReportLoaded]=React.useState(false),[taxReportError,setTaxReportError]=React.useState(''),[taxExportType,setTaxExportType]=React.useState('all');
  const [assignmentItems,setAssignmentItems]=React.useState([]),[sentAssignmentItems,setSentAssignmentItems]=React.useState([]),[selectedAssignmentId,setSelectedAssignmentId]=React.useState(''),[assignmentLines,setAssignmentLines]=React.useState([]),[assignmentHeader,setAssignmentHeader]=React.useState({}),[assignmentBusy,setAssignmentBusy]=React.useState(false),[assignmentInstruction,setAssignmentInstruction]=React.useState('مراجعة تصنيف البنود وتحديد الأكواد المخزنية أو حسابات المصروفات'),[assignmentUserUid,setAssignmentUserUid]=React.useState(''),[forwardUserUid,setForwardUserUid]=React.useState(''),[forwardInstruction,setForwardInstruction]=React.useState('استكمال ومراجعة بيانات الفاتورة'),[selectedAssignmentSource,setSelectedAssignmentSource]=React.useState('received'),[assignmentEditInstruction,setAssignmentEditInstruction]=React.useState('');
  const [selected,setSelected]=React.useState(null),[offset,setOffset]=React.useState('6100');
  const [duplicateSourceDoc,setDuplicateSourceDoc]=React.useState(null),[duplicateSourceLoading,setDuplicateSourceLoading]=React.useState(false),[duplicateSourceError,setDuplicateSourceError]=React.useState('');
@@ -6205,7 +6205,7 @@ const submitStockIssueDraft=async(issueId)=>{
   const inRange=value=>String(value||'')>=taxPeriod.from&&String(value||'')<=taxPeriod.to;
   const taxCodeRows=rows(master.taxCodes);
   const codeMap=new Map(taxCodeRows.map(item=>[String(item.code),item]));
-  const taxTypeByAccount=new Map(taxCodeRows.filter(item=>item.accountCode&&['vat_input','vat_output','withholding','addition'].includes(String(item.taxType||''))).map(item=>[String(item.accountCode),String(item.taxType)]));
+  const taxTypeByAccount=new Map(taxCodeRows.filter(item=>item.accountCode&&String(item.taxType||'').trim()).map(item=>[String(item.accountCode),String(item.taxType).toLowerCase()]));
   const accountMap=new Map(accounts.map(item=>[String(item.code),item]));
   const documentById=new Map(taxReportDocuments.map(item=>[String(item.id||''),item]));
   const documentByJournal=new Map();
@@ -6240,6 +6240,8 @@ const submitStockIssueDraft=async(issueId)=>{
     return 'withholding';
    }
    if(/اضاف|addition/.test(taxLabel))return 'addition';
+   // Include configured non-standard tax types in the report and export selector, but only when the tax code is linked to this posting account.
+   if(configured&&taxCodeRecord&&(!taxCodeRecord.accountCode||String(taxCodeRecord.accountCode)===accountCode)&&!['vat_input','vat_output'].includes(configured))return configured;
    return '';
   };
   const journalDateValid=journal=>journal&&journal.status==='posted'&&/^\d{4}-\d{2}-\d{2}$/.test(String(journal.date||''));
