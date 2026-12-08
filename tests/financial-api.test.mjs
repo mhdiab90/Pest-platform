@@ -3612,3 +3612,96 @@ test("manual sales journals cannot be approved before a linked stock issue and C
   assert.ok(read("ledger/5100/2026-12/"+cogs.id+"_1"));
   assert.ok(read("costLedger/"+projectCode+"/2026-12/"+cogs.id+"_1"));
 });
+
+
+test("party settlement allocations safely match unlinked customer and supplier payments to invoices and can be reversed", async () => {
+  await invoke("GET","?resource=bootstrap");
+  const customerId="SETTLEMENT-CUSTOMER-20261208",customerInvoiceA="SETTLEMENT-CUST-INV-A",customerInvoiceB="SETTLEMENT-CUST-INV-B",customerPaymentId="SETTLEMENT-CUST-PAY-01",customerJournalId="SETTLEMENT-CUST-JRN-01";
+  write("parties/"+customerId,{code:customerId,name:"Settlement Customer",partyType:"customer",active:true});
+  write("clients/"+customerId,{code:customerId,name:"Settlement Customer",status:"active"});
+  write("documents/"+customerInvoiceA,{id:customerInvoiceA,type:"invoice",invoiceType:"sales",status:"posted",number:"SET-C-001",date:"2026-11-01",partyId:customerId,partyName:"Settlement Customer",total:500,totals:{total:500},paidAmount:0});
+  write("documents/"+customerInvoiceB,{id:customerInvoiceB,type:"invoice",invoiceType:"sales",status:"posted",number:"SET-C-002",date:"2026-11-02",partyId:customerId,partyName:"Settlement Customer",total:200,totals:{total:200},paidAmount:0});
+  const customerJournal={id:customerJournalId,type:"journal",number:"SET-J-C-01",sourceType:"cash",sourceId:customerPaymentId,date:"2026-11-20",status:"posted",lines:[
+    {accountCode:"1110",debit:300,credit:0,description:"Customer collection"},
+    {accountCode:"1210",debit:0,credit:300,description:"Unallocated customer receipt",partyType:"customer",partyId:customerId}
+  ]};
+  write("journals/"+customerJournalId,customerJournal);
+  write("documents/"+customerPaymentId,{id:customerPaymentId,type:"cash",status:"posted",movementType:"customer_receipt",date:"2026-11-20",documentNumber:"RCPT-SET-01",amount:300,partyType:"customer",partyId:customerId,partyName:"Settlement Customer",cashAccountCode:"1110",journalId:customerJournalId,description:"Customer receipt"});
+  const first=await invoke("POST","",{action:"allocateSettlement",partyType:"customer",partyId:customerId,invoiceId:customerInvoiceA,paymentId:customerPaymentId,amount:200});
+  assert.equal(first.success,true);
+  assert.equal(first.item.status,"allocated");
+  assert.equal(read("settlementAllocations/"+first.item.id).amount,200);
+  const second=await invoke("POST","",{action:"allocateSettlement",partyType:"customer",partyId:customerId,invoiceId:customerInvoiceB,paymentId:customerPaymentId,amount:50});
+  assert.equal(second.success,true,"one payment can be split across more than one invoice");
+  await assert.rejects(
+    invoke("POST","",{action:"allocateSettlement",partyType:"customer",partyId:customerId,invoiceId:customerInvoiceB,paymentId:customerPaymentId,amount:51}),
+    /الجزء غير الموزع من السداد/
+  );
+  await assert.rejects(
+    invoke("POST","",{action:"submitCash",movementType:"customer_receipt",date:"2026-12-01",amount:301,currency:"EGP",partyId:customerId,partyName:"Settlement Customer",cashAccountCode:"1110",linkedInvoiceId:customerInvoiceA,description:"Must respect the reconciliation allocation"}),
+    /المبلغ أكبر من المتبقي/
+  );
+  assert.deepEqual(read("journals/"+customerJournalId).lines,customerJournal.lines,"allocation must not change a posted journal");
+  const reversedCustomerJournal={...customerJournal,reversedByJournalId:"SETTLEMENT-CUSTOMER-REVERSAL"};
+  write("journals/"+customerJournalId,reversedCustomerJournal);
+  await assert.rejects(
+    invoke("POST","",{action:"submitCash",movementType:"customer_receipt",date:"2026-12-02",amount:501,currency:"EGP",partyId:customerId,partyName:"Settlement Customer",cashAccountCode:"1110",linkedInvoiceId:customerInvoiceA,description:"A reversed payment allocation must no longer reduce the invoice"}),
+    /المبلغ أكبر من المتبقي/
+  );
+  write("journals/"+customerJournalId,customerJournal);
+  const reversed=await invoke("POST","",{action:"reverseSettlementAllocation",id:first.item.id,reason:"test reversal"});
+  assert.equal(reversed.item.status,"reversed");
+  const afterReverse=await invoke("POST","",{action:"allocateSettlement",partyType:"customer",partyId:customerId,invoiceId:customerInvoiceA,paymentId:customerPaymentId,amount:250});
+  assert.equal(afterReverse.success,true,"reversing a match restores both invoice and payment available balances");
+
+  const vendorId="SETTLEMENT-VENDOR-20261208",vendorInvoiceId="SETTLEMENT-VENDOR-INV-01",vendorPaymentId="SETTLEMENT-VENDOR-PAY-01",vendorJournalId="SETTLEMENT-VENDOR-JRN-01";
+  write("parties/"+vendorId,{code:vendorId,name:"Settlement Vendor",partyType:"vendor",active:true});
+  write("vendors/"+vendorId,{code:vendorId,name:"Settlement Vendor",status:"active"});
+  write("documents/"+vendorInvoiceId,{id:vendorInvoiceId,type:"invoice",invoiceType:"purchase",status:"posted",number:"SET-V-001",date:"2026-11-03",partyId:vendorId,partyName:"Settlement Vendor",total:600,totals:{total:600},paidAmount:0});
+  const vendorJournal={id:vendorJournalId,type:"journal",number:"SET-J-V-01",sourceType:"cash",sourceId:vendorPaymentId,date:"2026-11-22",status:"posted",lines:[
+    {accountCode:"281",debit:250,credit:0,description:"Unallocated supplier payment",partyType:"vendor",partyId:vendorId},
+    {accountCode:"1110",debit:0,credit:250,description:"Supplier payment"}
+  ]};
+  write("journals/"+vendorJournalId,vendorJournal);
+  write("documents/"+vendorPaymentId,{id:vendorPaymentId,type:"cash",status:"posted",movementType:"supplier_payment",date:"2026-11-22",documentNumber:"PAY-SET-01",amount:250,partyType:"vendor",partyId:vendorId,partyName:"Settlement Vendor",cashAccountCode:"1110",journalId:vendorJournalId,description:"Supplier payment"});
+  const vendorAllocation=await invoke("POST","",{action:"allocateSettlement",partyType:"vendor",partyId:vendorId,invoiceId:vendorInvoiceId,paymentId:vendorPaymentId,amount:200});
+  assert.equal(vendorAllocation.success,true);
+  assert.equal(vendorAllocation.invoiceOutstanding,400);
+  assert.equal(vendorAllocation.paymentAvailable,50);
+  await assert.rejects(
+    invoke("POST","",{action:"allocateSettlement",partyType:"vendor",partyId:vendorId,invoiceId:vendorInvoiceId,paymentId:vendorPaymentId,amount:51}),
+    /الجزء غير الموزع من السداد/
+  );
+  await assert.rejects(
+    invoke("POST","",{action:"allocateSettlement",partyType:"vendor",partyId:vendorId,invoiceId:vendorInvoiceId,paymentId:customerPaymentId,amount:10}),
+    /نوع سند الخزينة لا يطابق/
+  );
+  const settlements=await invoke("GET","?resource=settlements");
+  assert.ok(Object.values(settlements.items).some(item=>item.id===vendorAllocation.item.id));
+});
+
+test("party reconciliation allocation requires edit permission and rejects payments assigned to a different party", async () => {
+  const customerId="SETTLEMENT-SECURE-CUSTOMER",otherCustomerId="SETTLEMENT-SECURE-OTHER",invoiceId="SETTLEMENT-SECURE-INVOICE",paymentId="SETTLEMENT-SECURE-PAYMENT",journalId="SETTLEMENT-SECURE-JOURNAL";
+  write("documents/"+invoiceId,{id:invoiceId,type:"invoice",invoiceType:"sales",status:"posted",number:"SEC-SET-001",date:"2026-11-01",partyId:customerId,total:100,totals:{total:100}});
+  const journal={id:journalId,number:"SEC-SET-JRN",sourceType:"cash",sourceId:paymentId,date:"2026-11-02",status:"posted",lines:[
+    {accountCode:"1110",debit:100,credit:0},
+    {accountCode:"1210",debit:0,credit:100,partyType:"customer",partyId:otherCustomerId}
+  ]};
+  write("journals/"+journalId,journal);
+  write("documents/"+paymentId,{id:paymentId,type:"cash",status:"posted",movementType:"customer_receipt",partyId:otherCustomerId,amount:100,journalId});
+  const userProfile={uid:"settlement-viewer",role:"user",status:"active"},userClaims={sub:userProfile.uid};
+  const viewPermissions={"financial_partyStatements":{view:true}};
+  const userRequirePermission=(_profile,moduleName,action)=>{
+    if(viewPermissions[moduleName]?.[action]!==true)throw new Error("Permission denied: "+moduleName+"."+action+".");
+  };
+  await assert.rejects(
+    invoke("POST","",{action:"allocateSettlement",partyType:"customer",partyId:customerId,invoiceId,paymentId,amount:50},{profile:userProfile,claims:userClaims,hasPermission:(_profile,moduleName,action)=>viewPermissions[moduleName]?.[action]===true,requirePermission:userRequirePermission}),
+    /Permission denied: financial_partyStatements.edit/
+  );
+  await assert.rejects(
+    invoke("POST","",{action:"allocateSettlement",partyType:"customer",partyId:customerId,invoiceId,paymentId,amount:50}),
+    /السداد مسجل على طرف تحليلي مختلف/
+  );
+  assert.equal(Object.keys(read("settlementAllocations")||{}).some(key=>read("settlementAllocations/"+key).invoiceId===invoiceId),false);
+});
+

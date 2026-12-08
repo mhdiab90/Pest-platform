@@ -12,7 +12,7 @@ test("the credit note screen is reachable and submits through the review queue",
 });
 
 test("credited amounts reduce what the subledger still shows as open", () => {
-  assert.match(source, /_remaining:Math\.max\(0,total-paid-n\(doc\.creditedTotal\|\|0\)\)/, "open amounts subtract credit notes");
+  assert.match(source, /_remaining:Math\.max\(0,total-paid-n\(doc\.creditedTotal\|\|0\)-allocated\)/, "open amounts subtract credit notes");
 });
 
 test("the sales register carries a credit notes section", () => {
