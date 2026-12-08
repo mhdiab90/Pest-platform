@@ -1839,3 +1839,21 @@ test("settlement workspace reconciles customer and supplier invoices with posted
   assert.match(source,/setSettlementAllocations\(rows\(b\.settlementAllocations\|\|\{\}\)\)/);
 });
 
+
+test("settlement balances show full party contact and invoice details and reconcile the sales invoice register",()=>{
+  const start=source.indexOf("const renderSettlementBalances=()=>");
+  const end=source.indexOf("const renderPartyStatements = function()",start);
+  const screen=source.slice(start,end);
+  assert.ok(start>=0&&end>start);
+  for(const label of ["الرقم الضريبي","الهاتف","البريد الإلكتروني","إجمالي الفواتير","المسدد","إشعارات دائنة / مرتجعات","رصيد الأستاذ","فرق المطابقة"]) assert.ok(screen.includes(label),"party summary should show "+label);
+  assert.match(screen,/الفواتير/);
+  assert.match(screen,/السدادات غير الموزعة/);
+  assert.match(screen,/مطابقة الفاتورة بالسداد/);
+  const registerStart=source.indexOf("const invoiceRegisterPanel=()=>");
+  const registerEnd=source.indexOf("const reportsReconciliationStrip=",registerStart);
+  const register=source.slice(registerStart,registerEnd);
+  assert.match(register,/manualAllocatedForInvoice/);
+  assert.match(register,/paid\+manualAllocated/);
+  assert.match(register,/n\(doc\.creditedTotal\|\|0\)-manualAllocatedForInvoice\(doc\.id\)/);
+});
+
