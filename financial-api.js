@@ -1374,7 +1374,7 @@ export async function handleFinancialRequest(ctx){
   const positiveControlAmount=line=>partyType==="customer"?num(line.credit)-num(line.debit):num(line.debit)-num(line.credit);
   const matchingLines=lines.filter(line=>String(line.accountCode||"")===expectedAccount&&String(line.partyId||"")===partyId&&(!line.partyType||String(line.partyType)===partyType));
   if(!matchingLines.length)throw new Error("قيد السداد لا يحتوي على حساب "+expectedAccount+" للطرف التحليلي المحدد. افتح القيد للتصحيح بدل ربط مبلغ غير مطابق.");
-  const unlinkedControlAmount=rnd(matchingLines.filter(line=>!line.linkedInvoiceId).reduce((sum,line)=>sum+Math.max(0,positiveControlAmount(line)),0));
+  const unlinkedControlAmount=rnd(Math.max(0,matchingLines.filter(line=>!line.linkedInvoiceId).reduce((sum,line)=>sum+positiveControlAmount(line),0)));
   if(unlinkedControlAmount<=0.009)throw new Error("لا يوجد مبلغ سداد غير مربوط بفاتورة في هذا القيد.");
   if(!paymentDoc){
    const hasCashOrBank=lines.some(line=>{
