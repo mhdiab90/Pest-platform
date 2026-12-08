@@ -484,7 +484,9 @@ function invoiceJournalOverrideErrors(inv,chart,centers){
  const purchase=inv.invoiceType==="purchase",allowed=new Set(["party"]);
  (inv.lines||[]).forEach((line,index)=>allowed.add("invoiceLine:"+index));
  const hasVat=invoiceTotals(inv).vat>0;
- if(hasVat)allowed.add("primaryVat");
+ // The UI may retain an earlier primaryVat override after the VAT amount is changed to zero.
+ // Keep the key recognized, but ignore its stale settings when no VAT journal line will be generated.
+ allowed.add("primaryVat");
  normalizeInvoiceOtherTaxes(inv.otherTaxes).forEach((tax,index)=>allowed.add("otherTax:"+index));
  Object.keys(overrides).forEach(key=>{
   if(!allowed.has(key))errors.push("سطر غير معروف في تعديلات القيد المقترح: "+key);
@@ -493,6 +495,7 @@ function invoiceJournalOverrideErrors(inv,chart,centers){
    errors.push("بيانات تعديل السطر "+key+" غير صحيحة.");
    return;
   }
+  if(key==="primaryVat"&&!hasVat)return;
   Object.keys(row).forEach(field=>{
    if(!["accountCode","description","costCenterId","debit","credit","deleted","partyType","partyId"].includes(field))errors.push("حقل غير مسموح في تعديل السطر "+key+": "+field);
   });
