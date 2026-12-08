@@ -1212,7 +1212,7 @@ function PestCrmModuleSlot(props){
 }
 
 function FinanceModuleSlot(props){
-  const FINANCE_MODULE_BUILD='20261208-review-invoice-attachment-open-v1';
+  const FINANCE_MODULE_BUILD='20261208-settlement-reconciliation-v1';
   const [FinanceModule,setFinanceModule]=useState(()=>window.PEST_FINANCE_MODULE_VERSION===FINANCE_MODULE_BUILD?window.PEST_FINANCE_MODULE:null);
   const [loadError,setLoadError]=useState('');
   useEffect(()=>{
