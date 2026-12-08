@@ -1,3 +1,4 @@
+// Rebuild the existing Worker after publishing the refreshed web assets (2026-12-08). No runtime configuration changes.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "pest-platform",
