@@ -713,8 +713,13 @@ export async function handleFinancialRequest(ctx){
   }));
   return map;
  };
- const settlementAllocationAmount=(records,invoiceId,partyType,partyId)=>{
-  return Object.values(records||{}).filter(record=>record&&record.status==="allocated"&&String(record.invoiceId||"")===String(invoiceId||"")&&String(record.partyType||"")===String(partyType||"")&&String(record.partyId||"")===String(partyId||"")).reduce((sum,record)=>sum+num(record.amount||0),0);
+ const settlementAllocationAmount=async(records,invoiceId,partyType,partyId)=>{
+  const journals=await readPostedJournalMap();
+  return Object.values(records||{}).filter(record=>{
+   if(!record||record.status!=="allocated"||String(record.invoiceId||"")!==String(invoiceId||"")||String(record.partyType||"")!==String(partyType||"")||String(record.partyId||"")!==String(partyId||""))return false;
+   const paymentJournal=journals.get(String(record.paymentJournalId||""));
+   return Boolean(paymentJournal&&paymentJournal.status==="posted"&&!paymentJournal.reversedByJournalId&&!paymentJournal.revisedByJournalId&&!paymentJournal.reversalJournalId&&!paymentJournal.pendingRevisionId);
+  }).reduce((sum,record)=>sum+num(record.amount||0),0);
  };
  const resolveOpenInvoiceLink=async(linkedInvoiceId,partyType,partyId)=>{
   const linkId=id(linkedInvoiceId),normalizedPartyId=id(partyId),expectedInvoiceType=partyType==="customer"?"sales":partyType==="vendor"?"purchase":"";
@@ -730,7 +735,7 @@ export async function handleFinancialRequest(ctx){
     if(String(line.linkedInvoiceId||"")!==linkId||String(line.accountCode||"")!==controlCode||String(line.partyId||"")!==normalizedPartyId)return;
     alreadyApplied+=partyType==="customer"?Number(line.credit||0)-Number(line.debit||0):Number(line.debit||0)-Number(line.credit||0);
    });});
-   const extraAllocations=settlementAllocationAmount((await adminRead("settlementAllocations"))||{},linkId,partyType,normalizedPartyId);
+   const extraAllocations=await settlementAllocationAmount((await adminRead("settlementAllocations"))||{},linkId,partyType,normalizedPartyId);
    alreadyApplied+=extraAllocations;
    const invoiceLine=sourceLines.find(line=>line.sourceInvoiceNumber||line.invoiceNumber||line.documentNumber)||sourceLines[0]||{};
    const sourceInvoiceNumber=String(invoiceLine.sourceInvoiceNumber||invoiceLine.invoiceNumber||invoiceLine.documentNumber||source.invoiceNumber||source.documentNumber||source.sourceJournalNumber||source.reference||source.number||sourceJournalId),outstanding=rnd(Math.max(0,invoiceTotal-alreadyApplied));
@@ -739,7 +744,7 @@ export async function handleFinancialRequest(ctx){
   const linked=await adminRead("documents/"+linkId);
   if(!linked||linked.type!=="invoice"||linked.status!=="posted")throw new Error("اختر فاتورة معتمدة ومرحّلة غير ملغاة.");
   if(linked.invoiceType!==expectedInvoiceType||String(linked.partyId||"")!==normalizedPartyId)throw new Error("الفاتورة المحددة لا تخص الطرف ونوع الحركة المختارين.");
-  const invoiceTotal=num(linked.total||linked.totals&&linked.totals.total||invoiceTotals(linked).total||0),paid=num(linked.paidAmount||0)+num(linked.creditedTotal||0),extraAllocated=settlementAllocationAmount((await adminRead("settlementAllocations"))||{},linkId,partyType,normalizedPartyId),outstanding=rnd(Math.max(0,invoiceTotal-paid-extraAllocated));
+  const invoiceTotal=num(linked.total||linked.totals&&linked.totals.total||invoiceTotals(linked).total||0),paid=num(linked.paidAmount||0)+num(linked.creditedTotal||0),extraAllocated=await settlementAllocationAmount((await adminRead("settlementAllocations"))||{},linkId,partyType,normalizedPartyId),outstanding=rnd(Math.max(0,invoiceTotal-paid-extraAllocated));
   return {id:linkId,sourceType:"invoiceDocument",documentId:linkId,partyType,partyId:normalizedPartyId,invoiceType:expectedInvoiceType,number:String(linked.number||linked.id),date:linked.date||"",total:invoiceTotal,paidAmount:paid,outstanding,document:linked};
  };
 
