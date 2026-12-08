@@ -4008,7 +4008,8 @@ const renderJournal = function() {
  };
   const renderSettlementBalances=()=>{
  const type=settlementPartyType,partyList=type==="customer"?allClients:allVendors,expectedCode=type==="customer"?"1210":"281",expectedMovement=type==="customer"?"customer_receipt":"supplier_payment";
- const activeAllocations=settlementAllocations.filter(item=>item&&item.status==="allocated");
+ const currentSettlementJournalIds=new Set([...journalRecords,...balanceJournals,...periodJournals].filter(journal=>journal&&journal.status==="posted"&&!journal.reversedByJournalId&&!journal.revisedByJournalId&&!journal.reversalJournalId&&!journal.pendingRevisionId).map(journal=>String(journal.id||"")));
+ const activeAllocations=settlementAllocations.filter(item=>item&&item.status==="allocated"&&currentSettlementJournalIds.has(String(item.paymentJournalId||"")));
  const allocatedForInvoice=invoiceId=>activeAllocations.filter(item=>String(item.invoiceId||"")===String(invoiceId||"")).reduce((sum,item)=>sum+n(item.amount),0);
  const allocatedForPayment=paymentId=>activeAllocations.filter(item=>String(item.paymentId||"")===String(paymentId||"")).reduce((sum,item)=>sum+n(item.amount),0);
  const buildPartySummary=party=>{
