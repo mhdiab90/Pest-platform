@@ -731,7 +731,7 @@ export async function handleFinancialRequest(ctx){
    const invoiceTotal=rnd(sourceLines.reduce((sum,line)=>sum+(partyType==="customer"?Number(line.debit||0)-Number(line.credit||0):Number(line.credit||0)-Number(line.debit||0)),0));
    if(invoiceTotal<=0.009)throw new Error("القيد المحدد لا يحتوي على رصيد فاتورة مفتوح للطرف والحساب التحليلي المختارين.");
    let alreadyApplied=0;
-   journals.forEach(journal=>{if(String(journal.id||"")===sourceJournalId)return;(Array.isArray(journal.lines)?journal.lines:[]).forEach(line=>{
+   journals.forEach(journal=>{if(!journal||String(journal.id||"")===sourceJournalId||journal.reversedByJournalId||journal.revisedByJournalId||journal.reversalJournalId||journal.pendingRevisionId||["journalReversal","journalRevision"].includes(String(journal.sourceType||"")))return;(Array.isArray(journal.lines)?journal.lines:[]).forEach(line=>{
     if(String(line.linkedInvoiceId||"")!==linkId||String(line.accountCode||"")!==controlCode||String(line.partyId||"")!==normalizedPartyId)return;
     alreadyApplied+=partyType==="customer"?Number(line.credit||0)-Number(line.debit||0):Number(line.debit||0)-Number(line.credit||0);
    });});
