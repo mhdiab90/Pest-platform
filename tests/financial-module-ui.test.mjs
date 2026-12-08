@@ -1470,9 +1470,11 @@ test("tax reports use exact date filters and include every posted journal tax li
   assert.ok(tax.includes('taxPeriod.to'));
   assert.ok(tax.includes("const journalsInPeriod=journals.filter(journal=>inRange(journal.date))"));
   assert.ok(tax.includes("const taxRows=journalsInPeriod.flatMap"));
-  assert.ok(tax.includes("const vatPurchaseRows=taxRows.filter(row=>row.type==='vat_input'&&!row.isRefund)"));
-  assert.ok(tax.includes("const vatSalesRows=taxRows.filter(row=>row.type==='vat_output'&&!row.isPayment)"));
-  assert.ok(tax.includes("const vatPaymentRows=taxRows.filter(row=>row.type==='vat_output'&&row.isPayment)"));
+  assert.ok(tax.includes("const vatPurchaseRows=taxRows.filter(row=>row.type==='vat_input'&&!row.isRefund&&!row.isCreditNote)"));
+  assert.ok(tax.includes("const vatPurchaseCreditNoteRows=taxRows.filter(row=>row.type==='vat_input'&&row.isCreditNote)"));
+  assert.ok(tax.includes("const vatSalesRows=taxRows.filter(row=>row.type==='vat_output'&&!row.isPayment&&!row.isCreditNote)"));
+  assert.ok(tax.includes("const vatSalesCreditNoteRows=taxRows.filter(row=>row.type==='vat_output'&&row.isCreditNote)"));
+  assert.ok(tax.includes("const vatPaymentRows=taxRows.filter(row=>row.type==='vat_output'&&row.isPayment&&!row.isCreditNote)"));
   assert.ok(tax.includes("if(!type||Math.abs(debit)+Math.abs(credit)<0.005)return null"));
   assert.ok(tax.includes("openStatementJournal(row.journal.id)"));
   assert.ok(!tax.includes("invoicePairs"));
@@ -1513,7 +1515,7 @@ test("VAT report displays invoice base, VAT and gross totals and separates payme
   assert.ok(tax.includes("const vatTableRows=list=>"));
   assert.ok(tax.includes("const groupVatRows=list=>"));
   assert.ok(tax.includes("const grouped=groupVatRows(list)"));
-  assert.ok(tax.includes("const vatPaymentRows=taxRows.filter(row=>row.type==='vat_output'&&row.isPayment)"));
+  assert.ok(tax.includes("const vatPaymentRows=taxRows.filter(row=>row.type==='vat_output'&&row.isPayment&&!row.isCreditNote)"));
   assert.ok(tax.includes("const vatNetDifference=salesVat-purchaseVat"));
   assert.ok(tax.includes("const paymentRows=taxTableRows(vatPaymentRows)"));
 });
@@ -1583,8 +1585,8 @@ test("tax Excel exports provide distinct input VAT, output VAT, combined VAT, an
   assert.ok(tax.includes("case 'vat_all':"));
   assert.ok(tax.includes("case 'withholding_sales':"));
   assert.ok(tax.includes("case 'withholding_purchase':"));
-  assert.ok(tax.includes("vatSection('ضريبة القيمة المضافة — المشتريات / مدخلات',vatHeaders"));
-  assert.ok(tax.includes("vatSection('ضريبة القيمة المضافة — المبيعات / مخرجات',vatHeaders"));
+  assert.ok(tax.includes("vatSection('فواتير المشتريات — ضريبة القيمة المضافة مدخلات',vatHeaders"));
+  assert.ok(tax.includes("vatSection('فواتير المبيعات — ضريبة القيمة المضافة مخرجات',vatHeaders"));
   assert.ok(tax.includes("vatSection('سداد / تسوية ضريبة المخرجات',taxHeaders"));
   assert.ok(tax.includes("vatSection('رد / تسوية ضريبة المدخلات',taxHeaders"));
   assert.ok(tax.includes("vatSection('ملخص تقرير ضريبة القيمة المضافة',['البيان','القيمة بالجنيه'],summaryExcelRows)"));
@@ -1604,6 +1606,45 @@ test("custom configured tax types are exposed as selectable exports and classifi
   assert.ok(tax.includes("appendTaxTypeSheet(type,list)"));
 });
 
+
+test("VAT credit notes are classified with their invoice type and displayed below matching invoice tables", () => {
+  const taxStart = source.indexOf("const loadTaxReport=async()=>");
+  const taxEnd = source.indexOf("const accountChildren=new Map();", taxStart);
+  const tax = source.slice(taxStart, taxEnd);
+  assert.ok(tax.includes("document.type==='invoice'||document.type==='creditNote'"));
+  assert.ok(tax.includes("const isCreditNote=Boolean(document&&document.type==='creditNote')"));
+  assert.ok(tax.includes("document.type==='invoice'||isCreditNote"));
+  assert.ok(tax.includes("categoryLabel:isCreditNote?(category==='purchase'?'إشعار دائن مشتريات':'إشعار دائن مبيعات')"));
+  assert.ok(tax.includes("const salesVat=salesVatInvoices-salesCreditNoteVat"));
+  assert.ok(tax.includes("const purchaseVat=purchaseVatInvoices-purchaseCreditNoteVat"));
+  assert.ok(tax.includes("const salesCreditNoteVat=vatSalesCreditNoteRows.reduce"));
+  assert.ok(tax.includes("const purchaseCreditNoteVat=vatPurchaseCreditNoteRows.reduce"));
+  assert.ok(tax.includes("const vatAllSections=()=>["));
+  const purchaseInvoiceIndex=tax.indexOf("فواتير المشتريات — ضريبة القيمة المضافة مدخلات");
+  const purchaseCreditIndex=tax.indexOf("الإشعارات الدائنة — مشتريات",purchaseInvoiceIndex);
+  const salesInvoiceIndex=tax.indexOf("فواتير المبيعات — ضريبة القيمة المضافة مخرجات",purchaseCreditIndex);
+  const salesCreditIndex=tax.indexOf("الإشعارات الدائنة — مبيعات",salesInvoiceIndex);
+  const summaryIndex=tax.indexOf("ملخص تقرير ضريبة القيمة المضافة",salesCreditIndex);
+  assert.ok(purchaseInvoiceIndex>=0&&purchaseCreditIndex>purchaseInvoiceIndex);
+  assert.ok(salesInvoiceIndex>purchaseCreditIndex&&salesCreditIndex>salesInvoiceIndex);
+  assert.ok(summaryIndex>salesCreditIndex,"the VAT summary must follow both credit-note tables");
+  assert.ok(tax.includes("const summaryExcelRows=["));
+  assert.ok(tax.includes("خصم إشعارات دائنة المبيعات"));
+  assert.ok(tax.includes("خصم إشعارات دائنة المشتريات"));
+  assert.ok(tax.includes("panel('الإشعارات الدائنة — مشتريات'"));
+  assert.ok(tax.includes("panel('الإشعارات الدائنة — مبيعات'"));
+  assert.ok(tax.indexOf("panel('ملخص موقف ضريبة القيمة المضافة'")>tax.indexOf("panel('دليل الأكواد الضريبية'"),"the on-screen VAT summary should be after the tax details");
+});
+
+test("input-only and output-only VAT exports also include the matching credit-note table below invoices", () => {
+  const taxStart = source.indexOf("const loadTaxReport=async()=>");
+  const taxEnd = source.indexOf("const accountChildren=new Map();", taxStart);
+  const tax = source.slice(taxStart, taxEnd);
+  assert.ok(tax.includes("case 'vat_input':"));
+  assert.ok(tax.includes("vatRowsForExcel(vatPurchaseCreditNoteRows),vatExcelTotalsRow(vatPurchaseCreditNoteRows)"));
+  assert.ok(tax.includes("case 'vat_output':"));
+  assert.ok(tax.includes("vatRowsForExcel(vatSalesCreditNoteRows),vatExcelTotalsRow(vatSalesCreditNoteRows)"));
+});
 
 test("dated finance tables show independent from/to date filters on every screen and apply them to the row date column", () => {
   assert.ok(source.includes("const [screenDateFilters,setScreenDateFilters]=React.useState({})"));
