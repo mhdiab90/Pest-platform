@@ -1781,10 +1781,10 @@ const posting=accounts.filter(a=>!a.isGroup&&a.active!==false);
    const total=controlLines.reduce((sum,line)=>sum+(partyType==="customer"?n(line.debit)-n(line.credit):n(line.credit)-n(line.debit)),0);
    if(total<=0.009)return;
    const legacyId="LEGACY-JOURNAL-"+String(journal.id);
-   const applied=Array.from(postedJournalMapForInvoices.values()).reduce((sum,entry)=>sum+(Array.isArray(entry.lines)?entry.lines:[]).reduce((part,line)=>{
+   const applied=Array.from(postedJournalMapForInvoices.values()).reduce((sum,entry)=>{if(!entry||entry.reversedByJournalId||entry.revisedByJournalId||entry.reversalJournalId||entry.pendingRevisionId||["journalReversal","journalRevision"].includes(String(entry.sourceType||"")))return sum;return sum+(Array.isArray(entry.lines)?entry.lines:[]).reduce((part,line)=>{
     if(String(line.linkedInvoiceId||"")!==legacyId||String(line.accountCode||"")!==controlCode||String(line.partyId||"")!==normalizedPartyId)return part;
     return part+(partyType==="customer"?n(line.credit)-n(line.debit):n(line.debit)-n(line.credit));
-   },0),0);
+   },0);},0);
    const representative=controlLines.find(line=>line.sourceInvoiceNumber||line.invoiceNumber||line.documentNumber)||controlLines[0]||{};
    const number=representative.sourceInvoiceNumber||representative.invoiceNumber||representative.documentNumber||journal.invoiceNumber||journal.documentNumber||journal.sourceJournalNumber||journal.reference||journal.number||journal.id;
    const allocated=settlementAllocations.filter(item=>item&&item.status==="allocated"&&String(item.invoiceId||"")===legacyId&&String(item.partyType||"")===partyType&&String(item.partyId||"")===normalizedPartyId).reduce((sum,item)=>sum+n(item.amount),0);
@@ -4087,7 +4087,7 @@ const renderJournal = function() {
    if(!journal||journal.reversedByJournalId||journal.revisedByJournalId||["invoice","creditNote","salesInvoiceCogs","salesInvoiceCogsReversal","stockIssue","stockIssueReversal","journalReversal","journalRevision"].includes(String(journal.sourceType||"")))return;
    if(invoices.some(invoice=>String(invoice.sourceJournalId||"")===String(journal.id)))return;
    const sourceDoc=getSourceDocument(journal);
-   const isExpectedCash=sourceDoc&&sourceDoc.type==="cash"&&String(sourceDoc.movementType||"")===expectedMovement;
+   const isExpectedCash=sourceDoc&&sourceDoc.type==="cash"&&["customer_receipt","supplier_payment"].includes(String(sourceDoc.movementType||""));
    const isExpectedBank=sourceDoc&&sourceDoc.type==="bankLine"&&String(sourceDoc.direction||"")===(type==="customer"?"in":"out");
    const isManual=(!sourceDoc||sourceDoc.type==="journal")&&["manual","legacyImport",""].includes(String(journal.sourceType||""))&&(journal.lines||[]).some(line=>cashBankAccount(line.accountCode));
    if(!isExpectedCash&&!isExpectedBank&&!isManual)return;
@@ -4096,6 +4096,7 @@ const renderJournal = function() {
    const nameMention=targetName.length>2&&textBlob.includes(targetName);
    const sourcePartyId=String(sourceDoc&&sourceDoc.partyId||"");
    const sourcePartyMatch=Boolean(sourceDoc&&sourcePartyId===party.partyId);
+   const sourcePartyMismatch=Boolean(sourceDoc&&sourcePartyId&&sourcePartyId!==party.partyId);
    const expectedLines=(journal.lines||[]).filter(line=>String(line.accountCode||"")===expectedCode);
    const matchingPartyLine=expectedLines.find(line=>String(line.partyId||"")===party.partyId&&(!line.partyType||String(line.partyType)===type));
    const wrongPartyLine=expectedLines.find(line=>String(line.partyId||"")!==party.partyId||line.partyType&&String(line.partyType)!==type);
@@ -4104,7 +4105,7 @@ const renderJournal = function() {
    const amountMatch=invoices.find(invoice=>Math.abs(amount-n(invoice._remaining))<=0.01||Math.abs(amount-n(invoice.total))<=0.01);
    const uniqueAmount=Boolean(amountMatch&&invoices.filter(invoice=>Math.abs(n(invoice._remaining)-n(amount))<=0.01||Math.abs(n(invoice.total)-n(amount))<=0.01).length===1);
    const textClue=Boolean(invoiceMatch||nameMention);
-   if(!(textClue||sourcePartyMatch&&(!matchingPartyLine||wrongAccount)||uniqueAmount))return;
+   if(!(textClue||sourcePartyMatch&&(!matchingPartyLine||wrongAccount)||sourcePartyMismatch&&(wrongPartyLine||invoiceMatch||nameMention)||uniqueAmount))return;
    if(matchingPartyLine&&!wrongPartyLine&&!textClue)return;
    const key=String(journal.id);if(seen.has(key))return;seen.add(key);
    const reasons=[];
@@ -4112,6 +4113,7 @@ const renderJournal = function() {
    if(nameMention)reasons.push("اسم الطرف ظاهر في البيان أو المرجع");
    if(sourcePartyMatch&&!matchingPartyLine)reasons.push("سند المصدر مسجل على الطرف الصحيح لكن سطر القيد لا يحمل حساب/طرف التسوية الصحيح");
    if(wrongPartyLine)reasons.push("سطر التسوية الحالي مسجل على طرف تحليلي مختلف: "+String(wrongPartyLine.partyName||wrongPartyLine.partyId||"غير محدد"));
+   if(sourcePartyMismatch)reasons.push("سند المصدر مسجل على طرف مختلف: "+String(sourceDoc.partyName||sourcePartyId));
    if(wrongAccount)reasons.push("سند الطرف لا يتضمن سطرًا على حساب "+expectedCode);
    if(uniqueAmount&&!textClue)reasons.push("المبلغ يطابق بصورة فريدة رصيد فاتورة مفتوحة؛ يلزم تأكيد أصل المستند");
    matches.push({
