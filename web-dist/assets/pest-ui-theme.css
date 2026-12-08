@@ -170,3 +170,40 @@
 @media(prefers-reduced-motion:reduce){
   .app-workspace details.app-collapsible>summary{transition:none!important}
 }
+
+
+/* Global table fit: keep every data table inside its screen without horizontal scrolling. */
+.app-workspace .app-table-scroll,
+.app-workspace .pest-finance-table-wrap{
+  width:100%!important;max-width:100%!important;min-width:0!important;
+  overflow-x:hidden!important;overflow-y:auto!important;
+}
+.app-workspace table{
+  width:100%;max-width:100%;min-width:0;table-layout:fixed;
+}
+.app-workspace .app-table-scroll table,
+.app-workspace .pest-finance-table-wrap table,
+.app-workspace table.pest-grid-enhanced{
+  width:100%!important;max-width:100%!important;min-width:0!important;
+  table-layout:fixed!important;border-collapse:separate;
+}
+.app-workspace .app-table-scroll th,.app-workspace .app-table-scroll td,
+.app-workspace .pest-finance-table-wrap th,.app-workspace .pest-finance-table-wrap td,
+.app-workspace table.pest-grid-enhanced th,.app-workspace table.pest-grid-enhanced td{
+  white-space:normal!important;overflow-wrap:anywhere;word-break:break-word;
+  vertical-align:middle;min-width:0;
+}
+.app-workspace table.pest-grid-enhanced td button,
+.app-workspace table.pest-grid-enhanced td a{
+  max-width:100%;white-space:normal;overflow-wrap:anywhere;
+}
+.app-workspace .pest-grid-toolbar{
+  flex-wrap:wrap!important;max-width:100%;overflow-x:visible!important;
+  white-space:normal!important;
+}
+@media(max-width:767px){
+  .app-workspace .app-table-scroll,.app-workspace .pest-finance-table-wrap{
+    max-width:100%!important;overflow-x:hidden!important;
+  }
+  .app-workspace table th,.app-workspace table td{padding:4px 5px!important;font-size:11px}
+}
