@@ -23,7 +23,7 @@ test("the invoices tab opens on a register with a summary band and status pills"
 });
 
 test("a credited invoice shows its reduced open amount in the register", () => {
-  assert.match(moduleSource, /const remaining=isReturn\?0:Math\.max\(0,total-paid-n\(doc\.creditedTotal\|\|0\)\);/);
+  assert.match(moduleSource, /const manualAllocated=isReturn\?0:manualAllocatedForInvoice\(doc\.id\),remaining=isReturn\?0:Math\.max\(0,total-paid-n\(doc\.creditedTotal\|\|0\)-manualAllocated\);/);
 });
 
 test("the reports tab carries one reconciliation strip at the top", () => {
