@@ -3705,3 +3705,45 @@ test("party reconciliation allocation requires edit permission and rejects payme
   assert.equal(Object.keys(read("settlementAllocations")||{}).some(key=>read("settlementAllocations/"+key).invoiceId===invoiceId),false);
 });
 
+test("invoice approval accepts a stale zero-VAT primary override and expenses non-deductible VAT when selected", async () => {
+  await invoke("GET","?resource=bootstrap");
+  const vendorId="VENDOR-NONDEDUCTIBLE-VAT-20261208";
+  write("vendors/"+vendorId,{code:vendorId,name:"Non-deductible VAT Supplier",partyType:"vendor"});
+  write("chartOfAccounts/6501",{code:"6501",name:"Company operating expenses",type:"expense",nature:"debit",active:true,isGroup:false});
+
+  const zeroVat=await invoke("POST","",{
+    action:"submitInvoice",type:"purchase",date:"2026-12-08",number:"PUR-ZERO-VAT-OVERRIDE-01",
+    partyId:vendorId,partyName:"Non-deductible VAT Supplier",currency:"EGP",
+    taxCode:"VAT-IN-14",taxRate:14,taxAmount:0,
+    lines:[{description:"Internal company service",kind:"service",accountCode:"6100",quantity:1,unitPrice:100}],
+    journalLineOverrides:{primaryVat:{accountCode:"6501",description:"Stale VAT override from previous edit"}}
+  });
+  assert.equal(zeroVat.status,"pending_review");
+  assert.deepEqual(zeroVat.errors,[],"a stale primaryVat override must not block an invoice with zero VAT");
+  const zeroVatPosted=await invoke("POST","",{action:"review",id:zeroVat.id,decision:"approve",reason:"approve invoice without VAT"});
+  assert.equal(zeroVatPosted.status,"posted");
+  const zeroVatJournal=read("journals/"+zeroVatPosted.journalId);
+  assert.equal(zeroVatJournal.lines.some(line=>line.description==="Stale VAT override from previous edit"),false,"a stale VAT override is not posted when the VAT amount is zero");
+  assert.equal(zeroVatJournal.lines.reduce((sum,line)=>sum+Number(line.debit||0),0),100);
+  assert.equal(zeroVatJournal.lines.reduce((sum,line)=>sum+Number(line.credit||0),0),100);
+
+  const expensedVat=await invoke("POST","",{
+    action:"submitInvoice",type:"purchase",date:"2026-12-08",number:"PUR-EXPENSE-VAT-01",
+    partyId:vendorId,partyName:"Non-deductible VAT Supplier",currency:"EGP",
+    taxCode:"VAT-IN-14",taxRate:14,taxAmount:14,
+    lines:[{description:"Internal company service",kind:"service",accountCode:"6100",quantity:1,unitPrice:100}],
+    journalLineOverrides:{primaryVat:{accountCode:"6501",description:"Non-deductible VAT charged to expenses"}}
+  });
+  assert.equal(expensedVat.status,"pending_review");
+  assert.deepEqual(expensedVat.errors,[],"the primary VAT line may be reclassified to an active expense account");
+  const expensedVatPosted=await invoke("POST","",{action:"review",id:expensedVat.id,decision:"approve",reason:"treat supplier VAT as company expense"});
+  assert.equal(expensedVatPosted.status,"posted");
+  const expensedVatJournal=read("journals/"+expensedVatPosted.journalId);
+  const expenseVatLine=expensedVatJournal.lines.find(line=>line.description==="Non-deductible VAT charged to expenses");
+  assert.ok(expenseVatLine);
+  assert.equal(expenseVatLine.accountCode,"6501");
+  assert.equal(expenseVatLine.debit,14);
+  assert.equal(expensedVatJournal.lines.some(line=>line.accountCode==="1410"&&line.debit===14),false,"non-deductible VAT must not be posted to the input VAT control account");
+  assert.equal(expensedVatJournal.lines.reduce((sum,line)=>sum+Number(line.debit||0),0),114);
+  assert.equal(expensedVatJournal.lines.reduce((sum,line)=>sum+Number(line.credit||0),0),114);
+});
