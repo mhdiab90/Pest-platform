@@ -4052,7 +4052,7 @@ const renderJournal = function() {
     paymentId=String(sourceDoc.id);paymentType="cash";paymentLabel="سند خزينة";
    }else if(sourceDoc&&sourceDoc.type==="bankLine"&&sourceDoc.status==="posted"&&String(sourceDoc.partyType||"")===type&&String(sourceDoc.partyId||"")===partyId&&String(sourceDoc.direction||"")===(type==="customer"?"in":"out")){
     paymentId=String(sourceDoc.id);paymentType="bankLine";paymentLabel="حركة بنك";
-   }else if((!sourceDoc||sourceDoc.type==="journal")&&journal.sourceType==="manual"){
+   }else if((!sourceDoc||sourceDoc.type==="journal")&&["manual","legacyImport",""].includes(String(journal.sourceType||""))){
     if(!(journal.lines||[]).some(line=>cashBankAccount(line.accountCode)))return;
     paymentId="JOURNAL-"+String(journal.id);paymentType="journal";paymentLabel="قيد يومية يدوي";
    }else return;
@@ -4086,7 +4086,7 @@ const renderJournal = function() {
    const sourceDoc=getSourceDocument(journal);
    const isExpectedCash=sourceDoc&&sourceDoc.type==="cash"&&String(sourceDoc.movementType||"")===expectedMovement;
    const isExpectedBank=sourceDoc&&sourceDoc.type==="bankLine"&&String(sourceDoc.direction||"")===(type==="customer"?"in":"out");
-   const isManual=(!sourceDoc||sourceDoc.type==="journal")&&journal.sourceType==="manual"&&(journal.lines||[]).some(line=>cashBankAccount(line.accountCode));
+   const isManual=(!sourceDoc||sourceDoc.type==="journal")&&["manual","legacyImport",""].includes(String(journal.sourceType||""))&&(journal.lines||[]).some(line=>cashBankAccount(line.accountCode));
    if(!isExpectedCash&&!isExpectedBank&&!isManual)return;
    const textBlob=[journal.number,journal.journalNumber,journal.reference,journal.description,journal.invoiceNumber,journal.documentNumber,sourceDoc&&sourceDoc.number,sourceDoc&&sourceDoc.documentNumber,sourceDoc&&sourceDoc.reference,sourceDoc&&sourceDoc.description,sourceDoc&&sourceDoc.partyName,sourceDoc&&sourceDoc.partyId].filter(Boolean).join(" ").toLowerCase();
    const invoiceMatch=invoices.find(invoice=>String(invoice.number||"").length>2&&textBlob.includes(String(invoice.number).toLowerCase()));
