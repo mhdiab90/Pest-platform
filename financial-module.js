@@ -6241,7 +6241,7 @@ const submitStockIssueDraft=async(issueId)=>{
    }
    if(/اضاف|addition/.test(taxLabel))return 'addition';
    // Include configured non-standard tax types in the report and export selector, but only when the tax code is linked to this posting account.
-   if(configured&&taxCodeRecord&&(!taxCodeRecord.accountCode||String(taxCodeRecord.accountCode)===accountCode)&&!['vat_input','vat_output'].includes(configured))return configured;
+   if(configured&&taxCode&&(!taxCode.accountCode||String(taxCode.accountCode)===accountCode)&&!['vat_input','vat_output'].includes(configured))return configured;
    return '';
   };
   const journalDateValid=journal=>journal&&journal.status==='posted'&&/^\d{4}-\d{2}-\d{2}$/.test(String(journal.date||''));
