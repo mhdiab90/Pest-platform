@@ -12,6 +12,8 @@ test("all enhanced tables provide auto-fit and persistent per-column width contr
   assert.match(html, /ملاءمة تلقائية/);
   assert.match(html, /ضبط عرض العمود/);
   assert.match(html, /columnWidths:state\.columnWidths/);
+  const columnsMenu = html.slice(html.indexOf("const renderColumns="), html.indexOf("const renderFilterChips="));
+  assert.ok(columnsMenu.indexOf("normalizedColumnWeights(state)") < columnsMenu.indexOf("range.value=String(state.columnWidths[index]||5)"));
   assert.match(html, /grid-template-columns:minmax\(0,1fr\)/);
 });
 
