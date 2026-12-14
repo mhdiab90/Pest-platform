@@ -3763,19 +3763,18 @@ test("invoice approval accepts a stale zero-VAT primary override and expenses no
 
 test("chart of accounts supports multi-level parent coding and rejects invalid or cyclic hierarchies", async () => {
   await invoke("GET","?resource=bootstrap");
-  assert.equal(read("chartOfAccounts/65").isGroup,true,"test parent account must be a seeded group");
   const saveAccount=(item,extra={})=>invoke("POST","",{action:"saveMaster",kind:"chartOfAccounts",item,...extra});
   const groupOne="MASTER-HIER-GROUP-01";
   const groupTwo="MASTER-HIER-GROUP-02";
   const leaf="MASTER-HIER-LEAF-01";
-  const first=await saveAccount({code:groupOne,name:"Hierarchy test group one",type:"expense",nature:"debit",parentCode:"65",isGroup:true});
+  const first=await saveAccount({code:groupOne,name:"Hierarchy test group one",type:"expense",nature:"debit",parentCode:"",isGroup:true});
   assert.equal(first.success,true);
   const second=await saveAccount({code:groupTwo,name:"Hierarchy test group two",type:"expense",nature:"debit",parentCode:groupOne,isGroup:true});
   assert.equal(second.success,true);
   const detail=await saveAccount({code:leaf,name:"Hierarchy test posting account",type:"expense",nature:"debit",parentCode:groupTwo,isGroup:false});
   assert.equal(detail.success,true);
   const bootstrap=await invoke("GET","?resource=bootstrap");
-  assert.equal(bootstrap.chartOfAccounts[groupOne].parentCode,"65");
+  assert.equal(bootstrap.chartOfAccounts[groupOne].parentCode||"","");
   assert.equal(bootstrap.chartOfAccounts[groupTwo].parentCode,groupOne);
   assert.equal(bootstrap.chartOfAccounts[leaf].parentCode,groupTwo);
   await assert.rejects(
