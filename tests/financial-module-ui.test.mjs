@@ -1964,3 +1964,29 @@ test("prepared invoice settlement can be canceled without creating a cash docume
   assert.match(cashScreen,/settlementCashBackup\?button\("إلغاء تجهيز السداد",cancelPreparedInvoiceCash/);
   assert.match(source,/setSettlementCashBackup\(null\);\s*await refresh\(\)/);
 });
+
+test("chart of accounts directory displays every coded level with parent and hierarchy information", () => {
+  const masterView = source.slice(source.indexOf("const renderMasters="), source.indexOf("const renderTax="));
+  assert.match(source, /const accountHierarchyPathForCode=/);
+  assert.match(source, /const accountParentOptions=/);
+  assert.match(source, /const buildAccountDirectoryRows=/);
+  assert.match(masterView, /activeMasterViewKind==="chartOfAccounts"\?buildAccountDirectoryRows\(\):data/);
+  assert.match(masterView, /x\._treeDepth/);
+  assert.match(masterView, /x\._treePath/);
+  assert.match(masterView, /x\.parentCode/);
+  assert.match(masterView, /إجمالي الحسابات المسجلة/);
+  assert.match(masterView, /عرض كل الحسابات/);
+  assert.match(source, /accountParentOptions\(quickAddOriginalCode\)/);
+  assert.match(source, /accountParentOptions\(masterForm\.originalCode\|\|''\)/);
+});
+
+test("saving or editing master accounts verifies the bootstrap readback before closing the editor", () => {
+  const save = source.slice(source.indexOf("const saveQuickAdd=async()=>"), source.indexOf("const area=(label,value,onChange)=>"));
+  assert.match(save, /const latest=await api\('\?resource=bootstrap'\)/);
+  assert.match(save, /const registryKey=kind/);
+  assert.match(save, /const persisted=registry&&registry\[item\.code\]/);
+  assert.match(save, /لم يظهر في دليل البيانات بعد إعادة القراءة/);
+  assert.match(save, /savedItem=Object\.assign\(\{\},persisted,result\.item\)/);
+  assert.match(save, /setMaster\(old=>Object\.assign\(\{\},old,latest/);
+  assert.doesNotMatch(save, /await refresh\(\);/);
+});
