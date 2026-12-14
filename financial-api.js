@@ -1828,7 +1828,28 @@ export async function handleFinancialRequest(ctx){
   if(kind==="chartOfAccounts"){
    if(!["asset","liability","equity","revenue","expense"].includes(item.type)||!["debit","credit"].includes(item.nature))throw new Error("نوع أو طبيعة الحساب غير صحيحة");
    if(item.isGroup&&item.allowPosting)throw new Error("الحساب التجميعي لا يقبل الترحيل");
-   if(item.parentCode){const parent=await adminRead("chartOfAccounts/"+id(item.parentCode));if(!parent||!parent.isGroup)throw new Error("الحساب الأب يجب أن يكون مجموعة");}
+   const chart=(await adminRead("chartOfAccounts"))||{};
+   const parentCode=String(item.parentCode||"").trim()?id(item.parentCode):"";
+   if(parentCode){
+    if(parentCode===code)throw new Error("لا يجوز أن يكون الحساب أبًا لنفسه.");
+    const parent=chart[parentCode];
+    if(!parent||!parent.isGroup)throw new Error("الحساب الأب يجب أن يكون حسابًا تجميعيًا موجودًا.");
+    const visited=new Set([code]);let cursor=parent,depth=0;
+    while(cursor){
+     const cursorCode=id(cursor.code||"");
+     if(cursorCode&&visited.has(cursorCode))throw new Error("تغيير الحساب الأب ينشئ دورة غير مسموح بها في تسلسل الحسابات.");
+     if(cursorCode)visited.add(cursorCode);
+     const ancestorCode=String(cursor.parentCode||"").trim();
+     if(!ancestorCode||!chart[id(ancestorCode)])break;
+     cursor=chart[id(ancestorCode)];
+     if(++depth>100)throw new Error("تسلسل الحسابات يتجاوز الحد الآمن للمستويات.");
+    }
+    item.parentCode=parentCode;
+   }else item.parentCode="";
+   if(previous&&previous.isGroup===true&&item.isGroup!==true){
+    const child=Object.entries(chart).find(([childCode,account])=>childCode!==code&&account&&String(account.parentCode||"")===code);
+    if(child)throw new Error("لا يمكن تحويل حساب تجميعي إلى حساب تفصيلي لأنه يحتوي على حساب فرعي: "+String(child[0])+". انقل الحسابات الفرعية أولًا.");
+   }
   }
   if(kind==="items"){
    if(!["stock","consumable","spare_part","finished_good","raw_material","office_supply"].includes(item.itemType||"stock"))throw new Error("حدد تصنيف الصنف المخزني.");
