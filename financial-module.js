@@ -4857,6 +4857,27 @@ const renderCostCenterAnalysis = function() {
     h('div',{className:'col-span-full rounded-lg bg-slate-50 border p-3'},h('div',{className:'text-xs text-slate-500 mb-1'},t('وصف الحركة','Movement Description')),h('div',{className:'text-sm font-semibold whitespace-pre-wrap'},source.description||'—'))
    )
   ):null;
+
+  const stockIssueSourceSection=source.kind==='stockIssue'?h('section',{className:'pest-journal-subsection'}, 
+   h('div',{className:'pest-journal-subsection-heading'},h('div',null,h('h4',null,t('مصدر البضاعة المنصرفة من المخزن','Purchase Source of Issued Inventory')),h('p',null,t('تفاصيل فواتير الشراء والموردين والقيود التي كوّنت الكمية المصروفة.','Purchase invoices, suppliers and purchase journals that contributed to the issued stock.')))),
+   h('div',{className:'grid grid-cols-2 md:grid-cols-4 gap-2'},
+    reviewDetailItem(t('رقم أمر الصرف','Stock Issue No.'),source.issueNumber||selected.number||selected.id),
+    reviewDetailItem(t('تاريخ الصرف','Issue Date'),source.issueDate||selected.date),
+    reviewDetailItem(t('جهة الصرف','Issue Scope'),source.scope==='project'?t('مشروع','Project'):t('داخلي','Internal')),
+    reviewDetailItem(t('المشروع','Project'),source.projectName||source.projectCode||'—')
+   ),
+   source.sourceSalesJournalId?h('div',{className:'flex flex-wrap items-center gap-2 text-sm'},h('b',null,t('قيد المبيعات المرتبط:','Linked Sales Journal:')),source.sourceSalesJournalNumber||source.sourceSalesJournalId,button(t('فتح قيد المبيعات','Open Sales Journal'),()=>void openStatementJournal(source.sourceSalesJournalId),'muted')):null,
+   h('div',{className:'overflow-x-auto rounded-lg border bg-white'},h('table',{className:'w-full min-w-[1000px] text-xs'},h('thead',{className:'bg-slate-100'},h('tr',null,...[t('الصنف / المخزن','Item / Warehouse'),t('الكمية المنصرفة','Issued Qty'),t('المورد وبياناته','Supplier Details'),t('فاتورة الشراء','Purchase Invoice'),t('قيد الشراء','Purchase Journal'),t('الكمية من المصدر','Qty from Source'),t('تكلفة الشراء','Purchase Unit Cost')].map(label=>h('th',{className:'p-2 text-start'},label)))),h('tbody',null,...(source.lineAllocations||[]).flatMap((line,lineIndex)=>(line.stockLotAllocations||[]).map((allocation,sourceIndex)=>h('tr',{key:lineIndex+'-'+sourceIndex,className:'border-t align-top'},
+    h('td',{className:'p-2'},h('b',null,line.itemCode||'—'),h('div',null,line.itemName||line.description||'—'),h('div',{className:'text-slate-500'},line.warehouseCode||'—')),
+    h('td',{className:'p-2 text-end font-semibold'},fmt(line.quantity)),
+    h('td',{className:'p-2'},h('b',null,allocation.supplierName||allocation.supplierId||t('مصدر غير محدد','Unidentified source')),h('div',{className:'text-slate-500'},[allocation.supplierId,allocation.supplierTaxRegistrationNumber?'ضريبي: '+allocation.supplierTaxRegistrationNumber:'',allocation.supplierPhone?'هاتف: '+allocation.supplierPhone:'',allocation.supplierEmail].filter(Boolean).join(' · ')),allocation.supplierAddress?h('div',{className:'text-slate-500'},allocation.supplierAddress):null),
+    h('td',{className:'p-2'},h('div',{className:'font-semibold'},allocation.sourcePurchaseInvoiceNumber||allocation.sourcePurchaseInvoiceId||t('غير مرتبط بفاتورة','No linked invoice')),allocation.purchaseDate?h('div',{className:'text-slate-500'},allocation.purchaseDate):null,allocation.sourcePurchaseInvoiceId?button(t('فتح الفاتورة','Open Invoice'),()=>{setTab('review');void openReviewItem({id:allocation.sourcePurchaseInvoiceId});},'muted'):null),
+    h('td',{className:'p-2'},allocation.sourcePurchaseJournalNumber||allocation.sourcePurchaseJournalId||'—',allocation.sourcePurchaseJournalId?button(t('فتح القيد','Open Journal'),()=>void openStatementJournal(allocation.sourcePurchaseJournalId),'muted'):null),
+    h('td',{className:'p-2 text-end'},fmt(allocation.quantity)),
+    h('td',{className:'p-2 text-end'},fmt(allocation.unitCost))
+   )))))),
+   h('p',{className:'text-xs text-slate-500'},source.traceNote||'')
+  ):null;
   const linesSection=h('section',{className:'pest-journal-subsection'},
    h('div',{className:'pest-journal-subsection-heading'},h('div',null,h('h4',null,t('سطور القيد المحاسبي','Accounting Journal Lines')),h('p',null,t('هذا هو القيد الذي سيتم ترحيله إلى دفتر الأستاذ عند الاعتماد. كل سطر يوضح الحساب والبيان والطرف ومركز التكلفة والمدين والدائن.','This is the exact journal that will be posted to the General Ledger upon approval. Each row shows the account, description, party, cost center, debit and credit.')))),
    h('div',{className:'space-y-3'},
@@ -4892,7 +4913,7 @@ const renderCostCenterAnalysis = function() {
     journalAttachmentUploadControl(selected)
    )
   );
-  return panel(t('بيانات القيد ومرفقاته','Journal Entry & Attachments'),t('بيانات الرأس والسطور والمرفقات مجمعة في قسم واحد قبل اتخاذ قرار المراجعة والاعتماد.','Journal header, lines and attachments are grouped together before review and approval.'),h('div',{className:'pest-journal-form space-y-4'},headerSection,sourceSection,h('div',{className:'pest-journal-section-divider'}),linesSection,h('div',{className:'pest-journal-section-divider'}),attachmentsSection));
+  return panel(t('بيانات القيد ومرفقاته','Journal Entry & Attachments'),t('بيانات الرأس والسطور والمرفقات مجمعة في قسم واحد قبل اتخاذ قرار المراجعة والاعتماد.','Journal header, lines and attachments are grouped together before review and approval.'),h('div',{className:'pest-journal-form space-y-4'},headerSection,sourceSection,stockIssueSourceSection,h('div',{className:'pest-journal-section-divider'}),linesSection,h('div',{className:'pest-journal-section-divider'}),attachmentsSection));
  };
 
 const renderIntegrityFindingModal=()=>{
@@ -5707,7 +5728,7 @@ const submitStockIssueDraft=async(issueId)=>{
  const openStockIssueDetails=async issueId=>{
   if(!issueId)return;
   setBusy(true);setError("");
-  try{const result=await api("?resource=document&id="+encodeURIComponent(issueId));if(!result||!result.item)throw new Error("تعذر تحميل بيان الصرف المخزني.");setStockIssueDetail(result.item);void loadStatementAttachments([result.item]);}
+  try{const result=await api("?resource=document&id="+encodeURIComponent(issueId));if(!result||!result.item)throw new Error("تعذر تحميل بيان الصرف المخزني.");const detail=Object.assign({},result.item,result.sourceDetails?{sourceDetails:result.sourceDetails}:{});setStockIssueDetail(detail);void loadStatementAttachments([detail]);}
   catch(error){setError(error.message||String(error));}
   finally{setBusy(false);}
  };
@@ -5842,11 +5863,14 @@ const submitStockIssueDraft=async(issueId)=>{
   const stockIssueDetailLines=stockIssueDetail&&stockIssueDetail.stockIssueChange&&Array.isArray(stockIssueDetail.stockIssueChange.lines)?stockIssueDetail.stockIssueChange.lines:[];
   const stockIssueDetailRows=stockIssueDetailLines.map((line,index)=>{
    const sources=Array.isArray(line.supplierAllocations)?line.supplierAllocations:[];
-   const sourceContent=sources.length?h("div",{className:"space-y-1"},...sources.map((source,sourceIndex)=>h("div",{key:String(source.sourcePurchaseInvoiceId||sourceIndex),className:"flex flex-wrap items-center gap-1"},
-    h("span",null,[source.supplierName||source.supplierId,source.sourcePurchaseInvoiceNumber||source.sourcePurchaseInvoiceId].filter(Boolean).join(" — ")),
-    source.sourcePurchaseJournalId?button("قيد المورد",()=>void openStatementJournal(source.sourcePurchaseJournalId),"muted"):null,
-    source.sourcePurchaseInvoiceId?button("فاتورة المورد",()=>{setStockIssueDetail(null);setTab("review");void openReviewItem({id:source.sourcePurchaseInvoiceId});},"muted"):null
-   ))):"—";
+   const sourceContent=sources.length?h("div",{className:"space-y-2"},...sources.map((source,sourceIndex)=>h("div",{key:String(source.sourcePurchaseInvoiceId||sourceIndex),className:"rounded-lg border p-2 space-y-1"},
+    h("b",null,source.supplierName||source.supplierId||"مصدر غير محدد"),
+    h("div",{className:"text-xs text-slate-500"},[source.supplierId,source.supplierTaxRegistrationNumber?"ضريبي: "+source.supplierTaxRegistrationNumber:"",source.supplierPhone].filter(Boolean).join(" · ")||"—"),
+    h("div",{className:"text-xs"}, "فاتورة: "+(source.sourcePurchaseInvoiceNumber||source.sourcePurchaseInvoiceId||"غير مرتبطة")),
+    h("div",{className:"text-xs"}, "قيد شراء: "+(source.sourcePurchaseJournalNumber||source.sourcePurchaseJournalId||"—")),
+    h("div",{className:"text-xs text-slate-500"}, "الكمية: "+fmt(source.quantity)+" · تكلفة الشراء: "+fmt(source.unitCost)),
+    h("div",{className:"flex flex-wrap gap-1"},source.sourcePurchaseJournalId?button("فتح قيد الشراء",()=>void openStatementJournal(source.sourcePurchaseJournalId),"muted"):null,source.sourcePurchaseInvoiceId?button("فتح فاتورة المورد",()=>{setStockIssueDetail(null);setTab("review");void openReviewItem({id:source.sourcePurchaseInvoiceId});},"muted"):null)
+   ))):"مصدر غير محدد في الحركات السابقة";
    return h("tr",{key:index,className:"border-t"},
     h("td",{className:"p-2"},line.itemCode||"—"),
     h("td",{className:"p-2"},line.itemName||line.description||"—"),
@@ -6901,6 +6925,27 @@ const submitStockIssueDraft=async(issueId)=>{
      h('div',{className:'rounded-lg border p-3'},h('span',{className:'text-xs text-slate-500 block'},'المصدر / المستند'),h('b',null,(statementJournal.sourceType||'manual')+' · '+(statementJournal.sourceId||'—'))),
      h('div',{className:'rounded-lg border p-3'},h('span',{className:'text-xs text-slate-500 block'},'الإنشاء / الاعتماد'),h('b',null,(statementJournal.createdByName||statementJournal.createdBy||'—')+' · '+(statementJournal.approvedBy||'—')))
     ),
+
+    statementJournal.sourceDetails&&statementJournal.sourceDetails.kind==="stockIssue"?h("section",{className:"rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 space-y-2"},
+     h("div",{className:"font-bold text-sm text-indigo-950"},"مصدر البضاعة المنصرفة من المخزن"),
+     h("div",{className:"grid grid-cols-2 md:grid-cols-4 gap-2 text-xs"},
+      metric("أمر الصرف",statementJournal.sourceDetails.issueNumber||statementJournal.number||statementJournal.id),
+      metric("تاريخ الصرف",statementJournal.sourceDetails.issueDate||statementJournal.date||"—"),
+      metric("المشروع",statementJournal.sourceDetails.projectName||statementJournal.sourceDetails.projectCode||"—"),
+      metric("جهة الصرف",statementJournal.sourceDetails.scope==="project"?"مشروع":"داخلي")
+     ),
+     statementJournal.sourceDetails.sourceSalesJournalId?button("فتح قيد المبيعات المرتبط",()=>void openStatementJournal(statementJournal.sourceDetails.sourceSalesJournalId),"muted"):null,
+     h("div",{className:"overflow-x-auto rounded-lg border bg-white"},h("table",{className:"w-full min-w-[1050px] text-xs"},h("thead",{className:"bg-slate-100"},h("tr",null,...["الصنف","كمية الصرف","المورد وبياناته","فاتورة الشراء","قيد الشراء","كمية المصدر","تكلفة الشراء"].map(label=>h("th",{className:"p-2 text-start"},label)))),h("tbody",null,...(statementJournal.sourceDetails.lineAllocations||[]).flatMap((line,index)=>(line.stockLotAllocations||[]).map((source,sourceIndex)=>h("tr",{key:index+"-"+sourceIndex,className:"border-t align-top"},
+      h("td",{className:"p-2"},line.itemCode+" — "+(line.itemName||line.description||"")),
+      h("td",{className:"p-2 text-end"},fmt(line.quantity)),
+      h("td",{className:"p-2"},h("b",null,source.supplierName||source.supplierId||"مصدر غير محدد"),h("div",{className:"text-slate-500"},[source.supplierId,source.supplierTaxRegistrationNumber?"ضريبي: "+source.supplierTaxRegistrationNumber:"",source.supplierPhone,source.supplierEmail].filter(Boolean).join(" · ")),source.supplierAddress?h("div",{className:"text-slate-500"},source.supplierAddress):null),
+      h("td",{className:"p-2"},source.sourcePurchaseInvoiceNumber||source.sourcePurchaseInvoiceId||"غير مرتبط",source.sourcePurchaseInvoiceId?button("فتح الفاتورة",()=>{closeStatementJournal();setTab("review");void openReviewItem({id:source.sourcePurchaseInvoiceId});},"muted"):null),
+      h("td",{className:"p-2"},source.sourcePurchaseJournalNumber||source.sourcePurchaseJournalId||"—",source.sourcePurchaseJournalId?button("فتح قيد الشراء",()=>void openStatementJournal(source.sourcePurchaseJournalId),"muted"):null),
+      h("td",{className:"p-2 text-end"},fmt(source.quantity)),
+      h("td",{className:"p-2 text-end"},fmt(source.unitCost))
+     )))))),
+     h("p",{className:"text-xs text-slate-500"},statementJournal.sourceDetails.traceNote||"")
+    ):null,
     statementJournal.sourceDetails&&statementJournal.sourceDetails.kind==="salesInvoiceCogs"?h("section",{className:"rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 space-y-2"},
      h("div",{className:"font-bold text-sm text-indigo-950"},"مصدر قيد تكلفة المبيعات"),
      h("div",{className:"grid grid-cols-2 md:grid-cols-4 gap-2 text-xs"},
