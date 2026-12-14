@@ -5912,7 +5912,7 @@ const submitStockIssueDraft=async(issueId)=>{
      statementAttachmentAction(stockIssueDetail)
     ),
     panel("قيد اليومية المرتبط بإذن الصرف","راجع سطور القيد والحسابات ومراكز التكلفة من نفس شاشة الإذن. يمكن تعديل القيد أو ترحيله للمراجعة من الأزرار أعلاه.",table(["الحساب","البيان","مركز التكلفة","مدين","دائن"],stockIssueJournalRows)),
-    panel("الأصناف المنصرفة","تفاصيل الكميات والتكاليف ومصدر كل صنف من فواتير شراء الموردين المرتبطين بالمشروع.",table(["كود الصنف","الصنف","المخزن","الكمية","تكلفة الوحدة","القيمة","مصدر التوريد"],stockIssueDetailRows))
+    panel("الأصناف المنصرفة","تفاصيل الكميات والتكاليف ومصدر كل صنف من حركات الشراء الفعلية، مع بيانات المورد وفاتورة الشراء وقيدها.",table(["كود الصنف","الصنف","المخزن","الكمية","تكلفة الوحدة","القيمة","مصدر التوريد"],stockIssueDetailRows))
    )
   ):null;
   const modal=inventoryMovementModal?h("div",{className:"fixed inset-0 z-[180] flex items-center justify-center bg-slate-950/60 p-3",onClick:()=>setInventoryMovementModal(null)},
