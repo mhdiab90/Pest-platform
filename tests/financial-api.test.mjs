@@ -3536,6 +3536,7 @@ test("project stock issues create a review journal, trace linked supplier purcha
   write("inventory/balances/"+warehouseCode+"/"+itemCode,{quantity:10,value:1000,averageCost:100});
   write("documents/PUR-STOCK-ISSUE-SOURCE",{id:"PUR-STOCK-ISSUE-SOURCE",type:"invoice",invoiceType:"purchase",status:"posted",number:"PUR-STOCK-ISSUE-SOURCE",date:"2026-12-01",partyId:supplierId,partyName:"Project linked supplier",journalId:"JRN-STOCK-ISSUE-SOURCE",lines:[{kind:"stock",itemCode,quantity:10,unitPrice:100,warehouseCode}]});
   write("journals/JRN-STOCK-ISSUE-SOURCE",{id:"JRN-STOCK-ISSUE-SOURCE",type:"journal",status:"posted",number:"JRN-STOCK-ISSUE-SOURCE",date:"2026-12-01",lines:[]});
+  write("inventory/movements/MOV-STOCK-ISSUE-SOURCE",{id:"MOV-STOCK-ISSUE-SOURCE",date:"2026-12-01",kind:"purchase",quantity:10,value:1000,unitCost:100,itemCode,warehouseCode,invoiceId:"PUR-STOCK-ISSUE-SOURCE",journalId:"JRN-STOCK-ISSUE-SOURCE",supplierId,supplierName:"Project linked supplier",sourcePurchaseInvoiceId:"PUR-STOCK-ISSUE-SOURCE",sourcePurchaseInvoiceNumber:"PUR-STOCK-ISSUE-SOURCE"});
 
   const request=await invoke("POST","",{action:"submitStockIssue",scope:"project",projectCode,date:"2026-12-06",description:"Issue project material",lines:[{itemCode,warehouseCode,quantity:2,unitCost:100,description:"Project material"}]});
   assert.equal(request.status,"pending_review");

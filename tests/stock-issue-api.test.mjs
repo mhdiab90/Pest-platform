@@ -30,7 +30,8 @@ function harness(){
   request:{method:"POST"},url:new URL("https://example.test/finance"),body,claims,profile,env:{},
   hasPermission:()=>true,requirePermission:()=>true,adminRead,adminPatch,adminReadRoot,adminPatchRoot,adminPatchRootAt,adminPutRoot
  });
- return {database,root,read:path=>readFrom(database,path),readRoot:path=>readFrom(root,path),write:(path,value)=>writeTo(database,path,value),invoke};
+ const invokeGet=id=>handleFinancialRequest({request:{method:"GET"},url:new URL("https://example.test/finance?resource=document&id="+encodeURIComponent(id)),claims,profile,env:{},hasPermission:()=>true,requirePermission:()=>true,adminRead,adminPatch,adminReadRoot,adminPatchRoot,adminPatchRootAt,adminPutRoot});
+ return {database,root,read:path=>readFrom(database,path),readRoot:path=>readFrom(root,path),write:(path,value)=>writeTo(database,path,value),invoke,invokeGet};
 }
 
 test("saved stock issue drafts return the full journal for immediate editor opening",async()=>{
@@ -48,7 +49,9 @@ test("saved stock issue drafts return the full journal for immediate editor open
 
 test("project stock issue creates an editable review journal and posts stock, COGS, cost-center ledger and supplier trace only after approval",async()=>{
  const h=harness();
- h.write("documents/PUR-01",{id:"PUR-01",type:"invoice",invoiceType:"purchase",status:"posted",partyId:"VENDOR-01",partyName:"Project Supplier",number:"P-100",date:"2026-11-01",journalId:"PUR-JRN-01",lines:[{kind:"stock",itemCode:"ITEM-01",quantity:5,unitPrice:90}]});
+ h.write("documents/PUR-01",{id:"PUR-01",type:"invoice",invoiceType:"purchase",status:"posted",partyId:"VENDOR-01",partyName:"Project Supplier",number:"P-100",date:"2026-11-01",journalId:"PUR-JRN-01",lines:[{kind:"stock",itemCode:"ITEM-01",quantity:10,unitPrice:90}]});
+ h.write("journals/PUR-JRN-01",{id:"PUR-JRN-01",number:"PUR-JE-100",status:"posted",type:"journal"});
+ h.write("inventory/movements/MOV-PUR-01",{id:"MOV-PUR-01",date:"2026-11-01",kind:"purchase",quantity:10,value:900,unitCost:90,itemCode:"ITEM-01",warehouseCode:"MAIN",invoiceId:"PUR-01",journalId:"PUR-JRN-01",supplierId:"VENDOR-01",supplierName:"Project Supplier",sourcePurchaseInvoiceId:"PUR-01",sourcePurchaseInvoiceNumber:"P-100"});
  const submitted=await h.invoke({action:"submitStockIssue",scope:"project",projectCode:"PRJ-01",date:"2026-12-06",description:"Issue to project",lines:[{itemCode:"ITEM-01",warehouseCode:"MAIN",quantity:2,unitCost:90}]});
  assert.equal(submitted.status,"pending_review");
  const draft=h.read("documents/"+submitted.id);
@@ -58,6 +61,9 @@ test("project stock issue creates an editable review journal and posts stock, CO
  assert.equal(draft.lines.find(line=>line.accountCode==="5100").debit,180);
  assert.equal(draft.lines.find(line=>line.accountCode==="1300").credit,180);
  assert.equal(draft.stockIssueChange.lines[0].supplierAllocations[0].supplierId,"VENDOR-01");
+ assert.equal(draft.stockIssueChange.lines[0].supplierAllocations[0].sourcePurchaseInvoiceNumber,"P-100");
+ assert.equal(draft.stockIssueChange.lines[0].supplierAllocations[0].sourcePurchaseJournalNumber,"PUR-JE-100");
+ assert.equal(draft.lines.find(line=>line.accountCode==="5100").description.includes("P-100"),true);
  assert.equal(h.read("inventory/balances/MAIN/ITEM-01").quantity,10,"inventory is unchanged before approval");
 
  const approved=await h.invoke({action:"review",id:submitted.id,decision:"approve"});
@@ -278,4 +284,38 @@ test("legacy COGS link stored only on the invoice document also blocks a second 
   ()=>h.invoke({action:"submitStockIssue",scope:"project",projectCode:"PRJ-01",sourceSalesJournalId:"JRN-SALE-02",date:"2026-12-06",lines:[{itemCode:"ITEM-01",warehouseCode:"MAIN",quantity:2,unitCost:100}]}),
   /تكلفة بضاعة مباعة/
  );
+});
+
+test("stock issue purchase trace proportionally allocates weighted-average purchase lots and rebuilds source details for posted journal history",async()=>{
+ const h=harness();
+ h.write("documents/PUR-A",{id:"PUR-A",type:"invoice",invoiceType:"purchase",status:"posted",partyId:"VENDOR-A",partyName:"Supplier A",number:"INV-A-10",date:"2026-11-01",journalId:"PUR-JRN-A",lines:[{kind:"stock",itemCode:"ITEM-01",quantity:3,unitPrice:50}]});
+ h.write("documents/PUR-B",{id:"PUR-B",type:"invoice",invoiceType:"purchase",status:"posted",partyId:"VENDOR-B",partyName:"Supplier B",number:"INV-B-20",date:"2026-11-02",journalId:"PUR-JRN-B",lines:[{kind:"stock",itemCode:"ITEM-01",quantity:7,unitPrice:60}]});
+ h.write("journals/PUR-JRN-A",{id:"PUR-JRN-A",number:"PUR-JE-A",status:"posted",type:"journal"});
+ h.write("journals/PUR-JRN-B",{id:"PUR-JRN-B",number:"PUR-JE-B",status:"posted",type:"journal"});
+ h.write("inventory/movements/MOV-A",{id:"MOV-A",date:"2026-11-01",kind:"purchase",quantity:3,value:150,unitCost:50,itemCode:"ITEM-01",warehouseCode:"MAIN",invoiceId:"PUR-A",journalId:"PUR-JRN-A",supplierId:"VENDOR-A",supplierName:"Supplier A",sourcePurchaseInvoiceId:"PUR-A",sourcePurchaseInvoiceNumber:"INV-A-10"});
+ h.write("inventory/movements/MOV-B",{id:"MOV-B",date:"2026-11-02",kind:"purchase",quantity:7,value:420,unitCost:60,itemCode:"ITEM-01",warehouseCode:"MAIN",invoiceId:"PUR-B",journalId:"PUR-JRN-B",supplierId:"VENDOR-B",supplierName:"Supplier B",sourcePurchaseInvoiceId:"PUR-B",sourcePurchaseInvoiceNumber:"INV-B-20"});
+ h.root.vendors={
+  "VENDOR-A":{code:"VENDOR-A",name:"Supplier A",taxRegistrationNumber:"111222333",phone:"01000000001",email:"a@example.test"},
+  "VENDOR-B":{code:"VENDOR-B",name:"Supplier B",taxRegistrationNumber:"444555666",phone:"01000000002"}
+ };
+ const submitted=await h.invoke({action:"submitStockIssue",scope:"internal",expenseAccountCode:"6100",date:"2026-12-06",description:"FIFO source trace",lines:[{itemCode:"ITEM-01",warehouseCode:"MAIN",quantity:5,unitCost:100}]});
+ const draft=h.read("documents/"+submitted.id);
+ const allocations=draft.stockIssueChange.lines[0].supplierAllocations;
+ assert.equal(allocations.length,2);
+ assert.deepEqual(allocations.map(row=>[row.sourcePurchaseInvoiceNumber,row.quantity]),[["INV-A-10",1.5],["INV-B-20",3.5]]);
+ assert.equal(allocations[0].sourcePurchaseJournalNumber,"PUR-JE-A");
+ assert.equal(allocations[1].sourcePurchaseJournalNumber,"PUR-JE-B");
+ assert.equal(allocations[0].cost,150);
+ assert.equal(allocations[1].cost,350);
+ assert.match(draft.lines.find(line=>line.accountCode==="6100").description,/INV-A-10/);
+ assert.match(draft.lines.find(line=>line.accountCode==="6100").description,/INV-B-20/);
+ await h.invoke({action:"review",id:submitted.id,decision:"approve"});
+ const details=await h.invokeGet(submitted.id);
+ assert.equal(details.sourceDetails.kind,"stockIssue");
+ assert.equal(details.sourceDetails.lineAllocations[0].stockLotAllocations.length,2);
+ assert.equal(details.sourceDetails.lineAllocations[0].stockLotAllocations[0].sourcePurchaseInvoiceNumber,"INV-A-10");
+ assert.equal(details.sourceDetails.lineAllocations[0].stockLotAllocations[0].supplierTaxRegistrationNumber,"111222333");
+ assert.equal(details.sourceDetails.lineAllocations[0].stockLotAllocations[0].sourcePurchaseJournalNumber,"PUR-JE-A");
+ assert.equal(details.item.stockIssueChange.lines[0].supplierAllocations.length,2);
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-01").quantity,5);
 });
