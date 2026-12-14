@@ -1592,6 +1592,58 @@ const ledgerDebit=auditBalanceFlat.reduce((sum,line)=>sum+Number(line.debit||0),
  const accounts=rows(master.chartOfAccounts).map(account=>String(account.code)==="2150"
   ?Object.assign({},account,{subledgerType:"financingParty",isControl:true})
   :account).sort((a,b)=>String(a.code).localeCompare(String(b.code),undefined,{numeric:true}));
+ const accountCodeOrder=(left,right)=>String(left||"").localeCompare(String(right||""),undefined,{numeric:true,sensitivity:"base"});
+ const accountLookup=new Map(accounts.map(account=>[String(account.code||""),account]));
+ const accountHierarchyPathForCode=code=>{
+  const path=[],visited=new Set();let current=accountLookup.get(String(code||""));
+  while(current){
+   const currentCode=String(current.code||"");
+   if(visited.has(currentCode)){path.unshift("دورة غير صحيحة");break;}
+   visited.add(currentCode);
+   path.unshift(currentCode+" — "+String(current.name||""));
+   const parentCode=String(current.parentCode||"");
+   current=parentCode?accountLookup.get(parentCode):null;
+  }
+  return path.join("  ›  ");
+ };
+ const accountDescendantCodes=accountCode=>{
+  const descendants=new Set([String(accountCode||"")]);let changed=true;
+  while(changed){
+   changed=false;
+   accounts.forEach(account=>{
+    const code=String(account.code||""),parentCode=String(account.parentCode||"");
+    if(code&&parentCode&&descendants.has(parentCode)&&!descendants.has(code)){descendants.add(code);changed=true;}
+   });
+  }
+  return descendants;
+ };
+ const accountParentOptions=editingCode=>{
+  const excluded=editingCode?accountDescendantCodes(editingCode):new Set();
+  return accounts.filter(account=>account&&account.code&&account.isGroup&&account.active!==false&&!excluded.has(String(account.code)))
+   .sort((a,b)=>accountCodeOrder(a.code,b.code))
+   .map(account=>({value:String(account.code),label:accountHierarchyPathForCode(account.code)}));
+ };
+ const buildAccountDirectoryRows=()=>{
+  const childrenByParent=new Map(),roots=[],ordered=[],visited=new Set();
+  accounts.forEach(account=>{
+   const code=String(account.code||""),parentCode=String(account.parentCode||""),parent=parentCode?accountLookup.get(parentCode):null;
+   if(parent&&parent.isGroup&&parentCode!==code){
+    if(!childrenByParent.has(parentCode))childrenByParent.set(parentCode,[]);
+    childrenByParent.get(parentCode).push(account);
+   }else roots.push(account);
+  });
+  const append=(account,depth)=>{
+   const code=String(account.code||"");
+   if(!code||visited.has(code))return;
+   visited.add(code);
+   ordered.push(Object.assign({},account,{_treeDepth:depth,_treePath:accountHierarchyPathForCode(code)}));
+   (childrenByParent.get(code)||[]).slice().sort((a,b)=>accountCodeOrder(a.code,b.code)).forEach(child=>append(child,depth+1));
+  };
+  roots.sort((a,b)=>accountCodeOrder(a.code,b.code)).forEach(account=>append(account,0));
+  // Keep legacy/orphaned or previously malformed records visible instead of silently dropping them.
+  accounts.slice().sort((a,b)=>accountCodeOrder(a.code,b.code)).forEach(account=>append(account,0));
+  return ordered;
+ };
  const loadPartnerCurrentAccounts=async(silent=false)=>{
  if(!silent)setBusy(true);setError('');
  try{
@@ -2123,7 +2175,22 @@ const posting=accounts.filter(a=>!a.isGroup&&a.active!==false);
     savedItem=Object.assign({},persisted,result.item);
     setMaster(old=>Object.assign({},old,latest,{securityDepositParties:Object.assign({},old.securityDepositParties||{},latest.securityDepositParties||{})}));
    }else{
-    await refresh();
+    // Read the master registry independently from the broader screen refresh. A failed
+    // documents/review request must not leave the account list stale after a successful save.
+    const latest=await api('?resource=bootstrap');
+    const registryKey=kind;
+    const registry=latest&&latest[registryKey];
+    const persisted=registry&&registry[item.code];
+    if(!persisted||String(persisted.code||item.code)!==String(item.code)||String(persisted.name||'').trim()!==String(item.name||'').trim()){
+     throw new Error('تم إرسال الحفظ لكن الكود '+item.code+' لم يظهر في دليل البيانات بعد إعادة القراءة. لم يتم إغلاق شاشة الإضافة أو التعديل؛ حدّث البيانات ثم أعد المحاولة.');
+    }
+    savedItem=Object.assign({},persisted,result.item);
+    setMaster(old=>Object.assign({},old,latest,{
+     inventory:Object.assign({},old.inventory||{},latest.inventory||{},{
+      balances:latest.inventory&&latest.inventory.balances||old.inventory&&old.inventory.balances||{},
+      movements:old.inventory&&old.inventory.movements||{}
+     })
+    }));
    }
    const parent=quickAddParent,target=quickAddTarget;
    setError('');
@@ -3889,7 +3956,7 @@ const renderJournal = function() {
     field('الاسم',masterForm.name,v=>setMasterForm(o=>Object.assign({},o,{name:v}))),
     masterForm.kind==='chartOfAccounts'?select('نوع الحساب',masterForm.type,v=>setMasterForm(o=>Object.assign({},o,{type:v})),[{value:'asset',label:'أصول'},{value:'liability',label:'التزامات'},{value:'equity',label:'حقوق ملكية'},{value:'revenue',label:'إيرادات'},{value:'expense',label:'مصروفات'}]):null,
     masterForm.kind==='chartOfAccounts'?select('الطبيعة',masterForm.nature,v=>setMasterForm(o=>Object.assign({},o,{nature:v})),[{value:'debit',label:'مدين'},{value:'credit',label:'دائن'}]):null,
-    masterForm.kind==='chartOfAccounts'?selectWithAdd('الحساب الأب',masterForm.parentCode,v=>setMasterForm(o=>Object.assign({},o,{parentCode:v})),[{value:'',label:'بدون'},...accounts.filter(a=>a.isGroup).map(a=>({value:a.code,label:a.code+' — '+a.name}))],'chartOfAccounts',{type:masterForm.type,nature:masterForm.nature,parentCode:masterForm.parentCode||'',isGroup:true},'master-chart-parent'):null,
+    masterForm.kind==='chartOfAccounts'?selectWithAdd('الحساب الأب',masterForm.parentCode,v=>setMasterForm(o=>Object.assign({},o,{parentCode:v})),[{value:'',label:'بدون — حساب رئيسي'},...accountParentOptions(masterForm.originalCode||'')],'chartOfAccounts',{type:masterForm.type,nature:masterForm.nature,parentCode:masterForm.parentCode||'',isGroup:true},'master-chart-parent'):null,
     masterForm.kind==='chartOfAccounts'?select('تحليل الطرف',masterForm.subledgerType,v=>setMasterForm(o=>Object.assign({},o,{subledgerType:v})),[{value:'',label:'بدون'},{value:'customer',label:'عميل'},{value:'vendor',label:'مورد'},{value:'employeeCustody',label:'موظف صاحب عهدة'},{value:'employeeAdvance',label:'موظف صاحب سلفة'},{value:'partnerCurrentAccount',label:'شريك — جاري الشركاء'},{value:'financingParty',label:'جهة تمويل / دائن'}]):null,
     masterForm.kind==='items'?field('الوحدة',masterForm.unit,v=>setMasterForm(o=>Object.assign({},o,{unit:v}))):null,
     masterForm.kind==='items'?selectWithAdd('مجموعة الصنف',masterForm.groupCode,v=>setMasterForm(o=>Object.assign({},o,{groupCode:v})),[{value:'',label:'بدون مجموعة'},...rows(master.itemGroups).map(x=>({value:x.code,label:x.code+' — '+x.name}))],'itemGroups'):null,
@@ -6063,7 +6130,7 @@ const submitStockIssueDraft=async(issueId)=>{
   const partyList=activeMasterViewKind==="suppliers"?allVendors:allClients;
   const taxNo=p=>p.taxNumber||p.taxRegistrationNumber||p.registrationNumber||p.registrationNo||p.vatNumber||p.taxId||"—";
   const searchTerm=normalizeMatch(masterPartySearch);
-  const matches=row=>!searchTerm||normalizeMatch([row.code,row.name,row.companyName,row.legalName,row.phone,row.mobile,taxNo(row),row.type,row.parentCode,row.projectCode,row.taxType,row.itemType,row.groupCode,row.version].join(" ")).includes(searchTerm);
+  const matches=row=>!searchTerm||normalizeMatch([row.code,row.name,row.companyName,row.legalName,row.phone,row.mobile,taxNo(row),row.type,row.parentCode,row._treePath,row.projectCode,row.taxType,row.itemType,row.groupCode,row.version].join(" ")).includes(searchTerm);
   const scroll=child=>h("div",{className:"max-h-[58vh] overflow-y-auto rounded-xl border bg-white"},child);
   let currentMasterItems=[];
   let visibleItems=[];
@@ -6124,14 +6191,33 @@ const submitStockIssueDraft=async(issueId)=>{
    quickKind="itemGroups";quickDefaults={code:nextCode("GRP",rows(master.itemGroups)),groupType:"other"};
   }else{
    const data=activeMasterViewKind==="chartOfAccounts"?accounts:activeMasterViewKind==="costCenters"?centers:rows(master[activeMasterViewKind]);
+   const directoryData=activeMasterViewKind==="chartOfAccounts"?buildAccountDirectoryRows():data;
    currentMasterItems=data;
-   visibleItems=currentMasterItems.filter(matches);
+   visibleItems=directoryData.filter(matches);
    title=({chartOfAccounts:"دليل الحسابات",costCenters:"مراكز التكلفة",employeeAdvances:"دليل أكواد السلف",employeeCustodies:"دليل أكواد العهد",warehouses:"المخازن",bankAccounts:"حسابات البنوك",taxCodes:"الأكواد الضريبية"})[activeMasterViewKind]||"البيانات الأساسية";
-   headers=["تحديد","الكود","الاسم","التفاصيل","الحالة","الإجراءات"];
+   headers=activeMasterViewKind==="chartOfAccounts"
+    ?["تحديد","كود الحساب","اسم الحساب","الحساب الأب","التسلسل الهرمي الكامل","نوع / طبيعة الحساب","الحالة","الإجراءات"]
+    :["تحديد","الكود","الاسم","التفاصيل","الحالة","الإجراءات"];
    if(activeMasterViewKind==="employeeAdvances"||activeMasterViewKind==="employeeCustodies")headers=["تحديد","الكود","اسم الكود","الموظف المرتبط","الحالة","الإجراءات"];
    visibleRows=visibleItems.map(x=>{
+    if(activeMasterViewKind==="chartOfAccounts"){
+     const parent=accountLookup.get(String(x.parentCode||""));
+     const depth=Math.min(8,Math.max(0,Number(x._treeDepth)||0));
+     const accountType=({asset:"أصول",liability:"التزامات",equity:"حقوق ملكية",revenue:"إيرادات",expense:"مصروفات"}[x.type]||x.type||"");
+     const nature=x.nature==="debit"?"مدين":x.nature==="credit"?"دائن":String(x.nature||"");
+     return h("tr",{key:x.code,className:"border-t"},
+      selectionCell(x),
+      h("td",{className:"p-2 font-bold whitespace-nowrap"},x.code),
+      h("td",{className:"p-2 min-w-[180px]"},h("div",{className:"flex items-center gap-2",style:{paddingInlineStart:(depth*16)+"px"}},h("span",{className:"text-slate-400 text-xs"},x.isGroup?"▸":"↳"),h("span",null,x.name||"—"))),
+      h("td",{className:"p-2 whitespace-nowrap"},parent?String(parent.code)+" — "+String(parent.name||""):(x.parentCode||"—")),
+      h("td",{className:"p-2 min-w-[260px] text-xs"},x._treePath||String(x.code)+" — "+String(x.name||"")),
+      h("td",{className:"p-2 whitespace-nowrap"},(x.isGroup?"حساب تجميعي — لا يقبل الترحيل":accountType+" / "+nature)+(x.active===false?" — موقوف":"")),
+      h("td",{className:"p-2"},x.active===false?"موقوف":"نشط"),
+      h("td",{className:"p-2"},masterActions(activeMasterViewKind,x))
+     );
+    }
     const employeeRecord=(activeMasterViewKind==="employeeAdvances"||activeMasterViewKind==="employeeCustodies")?(userDirectory||[]).find(user=>String(user.uid)===String(x.employeeUid||"")):null;
-    const details=activeMasterViewKind==="chartOfAccounts"?(x.isGroup?"حساب تجميعي":x.type+" / "+x.nature):activeMasterViewKind==="costCenters"?(x.projectCode||"—"):activeMasterViewKind==="taxCodes"?(x.taxType||"")+" / "+(x.rate||0)+"%":activeMasterViewKind==="bankAccounts"?(x.accountCode||x.code):activeMasterViewKind==="employeeAdvances"||activeMasterViewKind==="employeeCustodies"?(employeeRecord&&(employeeRecord.fullName||employeeRecord.username||employeeRecord.email)||x.employeeName||(x.employeeUid?"—":"غير مربوط بمستخدم")):"—";
+    const details=activeMasterViewKind==="costCenters"?(x.projectCode||"—"):activeMasterViewKind==="taxCodes"?(x.taxType||"")+" / "+(x.rate||0)+"%":activeMasterViewKind==="bankAccounts"?(x.accountCode||x.code):activeMasterViewKind==="employeeAdvances"||activeMasterViewKind==="employeeCustodies"?(employeeRecord&&(employeeRecord.fullName||employeeRecord.username||employeeRecord.email)||x.employeeName||(x.employeeUid?"—":"غير مربوط بمستخدم")):"—";
     return h("tr",{key:x.code,className:"border-t"},selectionCell(x),h("td",{className:"p-2 font-bold"},x.code),h("td",{className:"p-2"},x.name),h("td",{className:"p-2"},details),h("td",{className:"p-2"},x.active===false?"موقوف":"نشط"),h("td",{className:"p-2"},masterActions(activeMasterViewKind,x)));
    });
    const prefixes={chartOfAccounts:"ACC",costCenters:"CC",employeeAdvances:"ADV",employeeCustodies:"CST",warehouses:"WH",bankAccounts:"BANK",taxCodes:"TAX"};
@@ -6141,16 +6227,21 @@ const submitStockIssueDraft=async(issueId)=>{
   const selectedVisible=visibleItems.map(item=>String(item.code||item.id||"")).filter(code=>selectedMasterCodes.includes(code));
   const allVisibleSelected=visibleItems.length>0&&selectedVisible.length===visibleItems.length;
   const selectedRecords=currentMasterItems.filter(item=>selectedMasterCodes.includes(String(item.code||item.id||"")));
+  const accountDirectorySummary=activeMasterViewKind==="chartOfAccounts"
+   ?h("div",{className:"text-xs font-bold text-slate-600 rounded-lg border bg-slate-50 px-3 py-2"},"إجمالي الحسابات المسجلة: "+currentMasterItems.length+" — نتائج البحث: "+visibleItems.length+" — التجميعية: "+currentMasterItems.filter(item=>item&&item.isGroup).length+" — التفصيلية النشطة: "+currentMasterItems.filter(item=>item&&!item.isGroup&&item.active!==false).length)
+   :null;
   const listToolbar=h("div",{className:"flex flex-wrap items-center gap-2"},
    addButton,
    field("بحث بالكود أو الاسم أو البيانات",masterPartySearch,setMasterPartySearch),
+   accountDirectorySummary,
+   activeMasterViewKind==="chartOfAccounts"?button("عرض كل الحسابات",()=>{setMasterPartySearch("");setScreenTableSearch("");setScreenAccountFilter("");setScreenCostCenterFilter("");},"muted",busy):null,
    h("label",{className:"inline-flex items-center gap-2 text-xs font-semibold rounded-lg border px-3 py-2 bg-white"},h("input",{type:"checkbox",checked:allVisibleSelected,disabled:!visibleItems.length||!canMasterAction(quickKind,"delete")||busy,onChange:event=>{
     const visibleCodes=visibleItems.map(item=>String(item.code||item.id||"")).filter(Boolean);
     setSelectedMasterCodes(old=>event.target.checked?Array.from(new Set(old.concat(visibleCodes))):old.filter(code=>!visibleCodes.includes(code)));
    }}),"تحديد كل الظاهر"),
    canMasterAction(quickKind,"delete")?button("حذف المحدد ("+selectedRecords.length+")",()=>bulkDeleteMasterRecords(quickKind,selectedRecords,partyType),"danger",busy||!selectedRecords.length):null
   );
-  const listPanel=panel(title,"استخدم البحث لتحديد السجلات المطلوبة. الحذف المتعدد يحافظ على السجلات المرتبطة بالمستندات والحركات.",h("div",{className:"space-y-3"},
+  const listPanel=panel(title,activeMasterViewKind==="chartOfAccounts"?"يعرض الدليل جميع الحسابات المسجلة في جميع المستويات، مع الحساب الأب والتسلسل الهرمي. الحساب التجميعي للتجميع فقط ولا يقبل الترحيل؛ الحساب التفصيلي النشط يظهر في اختيارات القيود.":"استخدم البحث لتحديد السجلات المطلوبة. الحذف المتعدد يحافظ على السجلات المرتبطة بالمستندات والحركات.",h("div",{className:"space-y-3"},
    listToolbar,
    scroll(table(headers,visibleRows))
   ));
@@ -8442,7 +8533,8 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   if(quickAddType==='chartOfAccounts'){
    fields.push(select('نوع الحساب',quickAddForm.type,function(v){change('type',v);},[{value:'asset',label:'أصول'},{value:'liability',label:'التزامات'},{value:'equity',label:'حقوق ملكية'},{value:'revenue',label:'إيرادات'},{value:'expense',label:'مصروفات'}]));
    fields.push(select('الطبيعة',quickAddForm.nature,function(v){change('nature',v);},[{value:'debit',label:'مدين'},{value:'credit',label:'دائن'}]));
-   fields.push(selectWithAdd('الحساب الأب',quickAddForm.parentCode,function(v){change('parentCode',v);},[{value:'',label:'بدون'}].concat(accounts.filter(function(x){return x.isGroup;}).map(function(x){return {value:x.code,label:x.code+' — '+x.name};})),'chartOfAccounts',{type:quickAddForm.type,nature:quickAddForm.nature,parentCode:quickAddForm.parentCode||'',isGroup:true},'quick-chart-parent-'+String(quickAddForm.code||'')));
+   fields.push(selectWithAdd('الحساب الأب',quickAddForm.parentCode,function(v){change('parentCode',v);},[{value:'',label:'بدون — حساب رئيسي'}].concat(accountParentOptions(quickAddOriginalCode)),'chartOfAccounts',{type:quickAddForm.type,nature:quickAddForm.nature,parentCode:quickAddForm.parentCode||'',isGroup:true},'quick-chart-parent-'+String(quickAddForm.code||'')));
+   fields.push(h('p',{className:'text-xs text-slate-500'},'اختر الحساب التجميعي الأب لتحديد مستوى الحساب وتسلسله. الحسابات التجميعية فقط تصلح كحسابات أب؛ الحسابات التفصيلية لا تقبل حسابات فرعية.'));
    fields.push(select('تحليل الطرف',quickAddForm.subledgerType||'',function(v){change('subledgerType',v);},[{value:'',label:'بدون'},{value:'customer',label:'عميل'},{value:'vendor',label:'مورد'},{value:'employeeCustody',label:'موظف صاحب عهدة'},{value:'employeeAdvance',label:'موظف صاحب سلفة'},{value:'partnerCurrentAccount',label:'شريك — جاري الشركاء'},{value:'financingParty',label:'جهة تمويل / دائن — شريك أو جهة خارجية'}]));
    fields.push(h('label',{className:'inline-flex items-center gap-2 text-sm'},h('input',{type:'checkbox',checked:quickAddForm.isGroup,onChange:function(e){change('isGroup',e.target.checked);}}),'حساب تجميعي'));
   }
