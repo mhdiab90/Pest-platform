@@ -207,6 +207,66 @@ function journalMaintenanceUpdates(previous,next){
  });
  return updates;
 }
+
+function inventoryPurchaseTrace(movements,documents,journals,balances){
+ const grouped=new Map(),issueAllocations={};
+ Object.entries(movements||{}).forEach(([key,movement])=>{
+  if(!movement||movement.cancelledByJournalDeletion||movement.cancelledByJournalUnpost||movement.reversedByJournalId)return;
+  const itemCode=String(movement.itemCode||""),warehouseCode=String(movement.warehouseCode||"default");if(!itemCode)return;
+  const groupKey=warehouseCode+"|"+itemCode;if(!grouped.has(groupKey))grouped.set(groupKey,[]);grouped.get(groupKey).push({key,movement});
+ });
+ const remainingLots={};
+ for(const [groupKey,records] of grouped){
+  const [warehouseCode,itemCode]=groupKey.split("|");
+  records.sort((a,b)=>String(a.movement.date||"").localeCompare(String(b.movement.date||""))||Number(a.movement.createdAt||0)-Number(b.movement.createdAt||0)||String(a.key).localeCompare(String(b.key)));
+  const stock=balances&&balances[warehouseCode]&&balances[warehouseCode][itemCode]||{};
+  const netQuantity=records.reduce((sum,row)=>sum+Number(row.movement.quantity||0),0),openingQuantity=Math.max(0,Number(stock.quantity||0)-netQuantity),lots=[];
+  if(openingQuantity>0.0005)lots.push({remainingQuantity:openingQuantity,unitCost:Number(stock.averageCost||0),supplierId:"",supplierName:"رصيد افتتاحي / مصدر غير محدد",sourcePurchaseInvoiceId:"",sourcePurchaseInvoiceNumber:"",sourcePurchaseJournalId:"",sourcePurchaseJournalNumber:"",purchaseDate:"",description:"رصيد سابق لا توجد له حركة شراء مرتبطة",traceStatus:"unlinked"});
+  const consume=(requestedQuantity,preferredInvoiceId)=>{
+   let left=Math.max(0,Number(requestedQuantity)||0);const allocations=[];
+   const takeFrom=lot=>{if(left<=0.0005||!lot||Number(lot.remainingQuantity||0)<=0.0005)return;const take=Math.min(left,Number(lot.remainingQuantity||0));lot.remainingQuantity=Math.max(0,Number(lot.remainingQuantity||0)-take);allocations.push({...lot,quantity:take});left=Math.max(0,left-take);};
+   if(preferredInvoiceId)lots.filter(lot=>String(lot.sourcePurchaseInvoiceId||"")===String(preferredInvoiceId)).forEach(takeFrom);
+   lots.forEach(takeFrom);
+   if(left>0.0005)allocations.push({quantity:left,unitCost:0,supplierId:"",supplierName:"مصدر غير محدد",sourcePurchaseInvoiceId:"",sourcePurchaseInvoiceNumber:"",sourcePurchaseJournalId:"",sourcePurchaseJournalNumber:"",purchaseDate:"",description:"لا توجد حركة شراء تاريخية كافية لإثبات المصدر",traceStatus:"unlinked"});
+   return allocations;
+  };
+  for(const {movement} of records){
+   const quantity=Number(movement.quantity||0);
+   if(quantity>0.0005){
+    const sourceInvoiceId=String(movement.sourcePurchaseInvoiceId||movement.invoiceId||""),purchase=sourceInvoiceId?(documents||{})[sourceInvoiceId]||{}:{};
+    const isPurchase=String(movement.kind||"")==="purchase"&&Boolean(sourceInvoiceId),purchaseJournalId=String(purchase.journalId||movement.invoiceJournalId||movement.journalId||""),purchaseJournal=purchaseJournalId?(journals||{})[purchaseJournalId]||{}:{};
+    lots.push({remainingQuantity:quantity,unitCost:Number(movement.unitCost||0),supplierId:String(movement.supplierId||purchase.partyId||""),supplierName:String(movement.supplierName||purchase.partyName||""),sourcePurchaseInvoiceId:isPurchase?sourceInvoiceId:"",sourcePurchaseInvoiceNumber:isPurchase?String(movement.sourcePurchaseInvoiceNumber||purchase.number||""):"",sourcePurchaseJournalId:isPurchase?purchaseJournalId:"",sourcePurchaseJournalNumber:isPurchase?String(purchaseJournal.number||purchaseJournal.journalNumber||purchase.journalNumber||movement.sourcePurchaseJournalNumber||""):"",purchaseDate:String(movement.date||purchase.date||""),description:String(movement.description||""),traceStatus:isPurchase?"linked":"unlinked"});
+   }else if(quantity< -0.0005){
+    const issueId=String(movement.stockIssueId||""),isPurchaseReturn=String(movement.kind||"")==="purchaseReturn";
+    const explicit=!issueId&&!isPurchaseReturn?(Array.isArray(movement.supplierAllocations)?movement.supplierAllocations:Array.isArray(movement.stockLotAllocations)?movement.stockLotAllocations:[]):[];
+    let allocated=[];
+    if(explicit.length){
+     explicit.forEach(source=>{const qty=Number(source&&source.quantity||0);if(qty>0)allocated.push(...consume(qty,String(source.sourcePurchaseInvoiceId||"")));});
+     const explicitQty=explicit.reduce((sum,source)=>sum+Number(source&&source.quantity||0),0);
+     if(Math.abs(quantity)>explicitQty+0.0005)allocated.push(...consume(Math.abs(quantity)-explicitQty,""));
+    }else allocated=consume(Math.abs(quantity),isPurchaseReturn?String(movement.sourceInvoiceId||""):"");
+    if(issueId){const traceKey=issueId+"|"+groupKey;if(!issueAllocations[traceKey])issueAllocations[traceKey]=[];issueAllocations[traceKey].push(...allocated);}
+   }
+  }
+  remainingLots[groupKey]=lots.filter(lot=>Number(lot.remainingQuantity||0)>0.0005);
+ }
+ return {remainingLots,issueAllocations};
+}
+function allocateInventoryPurchaseLots(lots,quantity,value){
+ let remainingQuantity=Math.max(0,Number(quantity)||0),remainingValue=Math.max(0,Number(value)||0);
+ const allocations=[],requestedQuantity=remainingQuantity,requestedValue=remainingValue;
+ (Array.isArray(lots)?lots:[]).forEach(lot=>{
+  if(remainingQuantity<=0.0005)return;
+  const available=Math.max(0,Number(lot&&lot.remainingQuantity||0));if(available<=0.0005)return;
+  const allocatedQuantity=Math.min(remainingQuantity,available),allocatedCost=allocatedQuantity>=remainingQuantity-0.0005?remainingValue:rnd(requestedValue*(allocatedQuantity/Math.max(requestedQuantity,0.0005)));
+  lot.remainingQuantity=Math.max(0,available-allocatedQuantity);
+  allocations.push({supplierId:String(lot.supplierId||""),supplierName:String(lot.supplierName||""),sourcePurchaseInvoiceId:String(lot.sourcePurchaseInvoiceId||""),sourcePurchaseInvoiceNumber:String(lot.sourcePurchaseInvoiceNumber||""),sourcePurchaseJournalId:String(lot.sourcePurchaseJournalId||""),sourcePurchaseJournalNumber:String(lot.sourcePurchaseJournalNumber||""),purchaseDate:String(lot.purchaseDate||""),quantity:allocatedQuantity,unitCost:Number(lot.unitCost||0),cost:allocatedCost,description:String(lot.description||""),traceStatus:String(lot.traceStatus||"unlinked")});
+  remainingQuantity=Math.max(0,remainingQuantity-allocatedQuantity);remainingValue=Math.max(0,rnd(remainingValue-allocatedCost));
+ });
+ if(remainingQuantity>0.0005)allocations.push({supplierId:"",supplierName:"رصيد بدون فاتورة شراء مرتبطة",sourcePurchaseInvoiceId:"",sourcePurchaseInvoiceNumber:"",sourcePurchaseJournalId:"",sourcePurchaseJournalNumber:"",purchaseDate:"",quantity:remainingQuantity,unitCost:requestedQuantity?requestedValue/requestedQuantity:0,cost:remainingValue,description:"لم تتوفر حركة شراء تاريخية كافية لربط هذه الكمية بمورد أو فاتورة",traceStatus:"unlinked"});
+ return allocations;
+}
+
 async function resolveSalesJournalCogsLink(journal,adminRead){
  if(!journal||String(journal.type||"")!=="journal")return "";
  const direct=String(journal.relatedCogsJournalId||journal.cogsJournalId||"").trim();
@@ -1013,6 +1073,27 @@ export async function handleFinancialRequest(ctx){
      };
     }
    }
+
+   if(item.type==="journal"&&item.sourceType==="stockIssue"){
+    const [allDocuments,allMovements,allBalances,allJournals,allParties]=await Promise.all([adminRead("documents"),adminRead("inventory/movements"),adminRead("inventory/balances"),adminRead("journals"),adminRead("parties")]);
+    const vendors=adminReadRoot?(await adminReadRoot("vendors"))||{}:{},docs=allDocuments||{},movementRows=allMovements||{},journals=allJournals||{};
+    const trace=inventoryPurchaseTrace(movementRows,docs,journals,allBalances||{}),rawLines=Array.isArray(item.stockIssueChange&&item.stockIssueChange.lines)?item.stockIssueChange.lines:[];
+    const sourceLines=rawLines.length?rawLines:(item.lines||[]).filter(line=>line&&line.itemCode&&String(line.accountCode)==="5100"&&Number(line.debit||0)>0).map(line=>({itemCode:line.itemCode,itemName:line.itemName||line.description,warehouseCode:line.warehouseCode||"default",quantity:line.quantity,unitCost:line.unitCost,value:line.debit,description:line.description}));
+    const groupedLines=new Map();
+    sourceLines.forEach(line=>{const warehouseCode=String(line.warehouseCode||"default"),itemCode=String(line.itemCode||"");if(!itemCode)return;const key=warehouseCode+"|"+itemCode,entry=groupedLines.get(key)||{itemCode,itemName:String(line.itemName||line.description||itemCode),warehouseCode,quantity:0,value:0,description:String(line.description||""),storedAllocations:[]};entry.quantity+=Number(line.quantity||0);entry.value+=Number(line.value||line.cost||0);if(Array.isArray(line.supplierAllocations))entry.storedAllocations.push(...line.supplierAllocations);groupedLines.set(key,entry);});
+    const lineAllocations=Array.from(groupedLines.entries()).map(([groupKey,line])=>{
+     const traced=trace.issueAllocations[String(item.id)+"|"+groupKey]||[];
+     const hasIssueMovement=Object.values(movementRows).some(movement=>movement&&String(movement.stockIssueId||"")===String(item.id)&&String(movement.itemCode||"")===line.itemCode&&String(movement.warehouseCode||"default")===line.warehouseCode&&!movement.cancelledByJournalDeletion&&!movement.cancelledByJournalUnpost&&!movement.reversedByJournalId);
+     let allocations=traced.length?traced:(!hasIssueMovement&&item.status!=="posted"?line.storedAllocations:[]);
+     allocations=allocations.map(source=>{const purchaseId=String(source.sourcePurchaseInvoiceId||""),purchase=docs[purchaseId]||{},supplierId=String(source.supplierId||purchase.partyId||""),supplier=vendors[supplierId]||(allParties||{})[supplierId]||{},purchaseJournalId=String(source.sourcePurchaseJournalId||purchase.journalId||""),purchaseJournal=journals[purchaseJournalId]||docs[purchaseJournalId]||{};return {...source,supplierId,supplierName:String(source.supplierName||purchase.partyName||supplier.name||supplier.vendorName||supplier.partyName||""),supplierTaxRegistrationNumber:String(supplier.taxRegistrationNumber||supplier.taxNumber||supplier.registrationNumber||purchase.partyTaxRegistrationNumber||""),supplierPhone:String(supplier.phone||supplier.mobile||supplier.telephone||""),supplierEmail:String(supplier.email||""),supplierAddress:String(supplier.address||supplier.fullAddress||supplier.addressText||""),sourcePurchaseInvoiceId:purchaseId,sourcePurchaseInvoiceNumber:String(source.sourcePurchaseInvoiceNumber||purchase.number||""),purchaseDate:String(source.purchaseDate||purchase.date||""),sourcePurchaseJournalId:purchaseJournalId,sourcePurchaseJournalNumber:String(source.sourcePurchaseJournalNumber||purchaseJournal.number||purchaseJournal.journalNumber||""),traceStatus:String(source.traceStatus||(purchaseId?"linked":"unlinked"))};});
+     if(!allocations.length)allocations=[{quantity:line.quantity,unitCost:line.unitCost,cost:line.value,supplierId:"",supplierName:"مصدر غير محدد من حركات المخزون",sourcePurchaseInvoiceId:"",sourcePurchaseInvoiceNumber:"",sourcePurchaseJournalId:"",sourcePurchaseJournalNumber:"",traceStatus:"unlinked",description:"لا توجد حركة شراء تاريخية مرتبطة يمكن الاعتماد عليها"}];
+     return {...line,quantity:Number(line.quantity||0),value:Number(line.value||0),unitCost:Number(line.quantity||0)>0?Number(line.value||0)/Number(line.quantity||0):Number(line.unitCost||0),stockLotAllocations:allocations};
+    });
+    const projectCode=String(item.stockIssueChange&&item.stockIssueChange.projectCode||item.projectCode||""),project=projectCode&&adminReadRoot?await adminReadRoot("projects/"+id(projectCode)):null,sourceSalesJournalId=String(item.stockIssueChange&&item.stockIssueChange.sourceSalesJournalId||""),sourceSalesJournal=sourceSalesJournalId?(journals[sourceSalesJournalId]||docs[sourceSalesJournalId]||{}):{};
+    sourceDetails={kind:"stockIssue",scope:String(item.stockIssueChange&&item.stockIssueChange.scope||""),projectCode,projectName:String(item.stockIssueChange&&item.stockIssueChange.projectName||project&&(project.name||project.projectName)||projectCode||""),issueNumber:String(item.number||item.journalNumber||item.id),issueDate:String(item.date||""),sourceSalesJournalId,sourceSalesJournalNumber:String(sourceSalesJournal.number||""),lineAllocations,traceNote:"تم تحديد مصدر الكميات من حركات الشراء والصرف الفعلية. أي كمية لا تتوفر لها فاتورة شراء موثقة تظهر كمصدر غير محدد ولا تُنسب إلى مورد بالتخمين."};
+    if(item.stockIssueChange){const byItem=new Map(lineAllocations.map(line=>[line.warehouseCode+"|"+line.itemCode,line.stockLotAllocations]));item.stockIssueChange={...item.stockIssueChange,lines:rawLines.map(line=>({...line,supplierAllocations:byItem.get(String(line.warehouseCode||"default")+"|"+String(line.itemCode||""))||line.supplierAllocations||[]}))};}
+   }
+
    if(item.type==="journal"&&["salesInvoiceCogs","salesInvoiceCogsReversal"].includes(String(item.sourceType||""))&&item.sourceId){
     const invoice=await adminRead("documents/"+id(item.sourceId)),projectCode=String(invoice&&invoice.projectCode||item.projectCode||""),project=projectCode&&adminReadRoot?await adminReadRoot("projects/"+id(projectCode)):null;
     sourceDetails={
@@ -3931,8 +4012,8 @@ if(action==="submitStockIssue"){
    const issueDate=date(body.date||new Date(now).toISOString().slice(0,10)),warehouseItems=Array.isArray(body.lines)?body.lines.slice(0,100):[];await assertYearOpen(issueDate);
    if(!warehouseItems.length)throw new Error("أضف صنفًا واحدًا على الأقل في أمر الصرف المخزني.");
    if(warehouseItems.length>100)throw new Error("لا يمكن أن يتجاوز أمر الصرف 100 بند.");
-   const [items,warehouses,balances,chart,centers,allDocuments]=await Promise.all([
-    adminRead("items"),adminRead("warehouses"),adminRead("inventory/balances"),adminRead("chartOfAccounts"),adminRead("costCenters"),adminRead("documents")
+   const [items,warehouses,balances,chart,centers,allDocuments,allMovements,allJournals]=await Promise.all([
+    adminRead("items"),adminRead("warehouses"),adminRead("inventory/balances"),adminRead("chartOfAccounts"),adminRead("costCenters"),adminRead("documents"),adminRead("inventory/movements"),adminRead("journals")
    ]);
    const projectCode=scope==="project"?id(body.projectCode||""):"";
    let project=null;
@@ -3961,7 +4042,7 @@ if(action==="submitStockIssue"){
     if(sourceProjectCodes.length&&scope==="project"&&!sourceProjectCodes.includes(projectCode))throw new Error("المشروع المحدد في أمر الصرف لا يطابق مركز التكلفة الموجود في قيد المبيعات.");
     if(sourceProjectCodes.length&&scope==="internal")throw new Error("قيد المبيعات مرتبط بمشروع؛ يجب أن يكون صرف تكلفة المبيعات على المشروع نفسه.");
    }
-   const supplierCodes=Array.isArray(project&&project.vendorCodes)?project.vendorCodes.map(String):[],normalized=[];
+   const inventoryTrace=inventoryPurchaseTrace(allMovements||{},allDocuments||{},allJournals||{},balances||{}),normalized=[];
    for(let index=0;index<warehouseItems.length;index++){
     const input=warehouseItems[index]||{},itemCode=id(input.itemCode||""),warehouseCode=id(input.warehouseCode||"default"),quantity=num(input.quantity),item=(items||{})[itemCode];
     if(!item||item.active===false)throw new Error("الصنف رقم "+(index+1)+" غير موجود أو غير نشط.");
@@ -3974,26 +4055,17 @@ if(action==="submitStockIssue"){
     if(!Number.isFinite(unitCost)||unitCost<0)throw new Error("تكلفة الوحدة غير صحيحة للصنف "+itemCode+".");
     const value=rnd(quantity*unitCost),previousValue=previous.reduce((sum,row)=>sum+row.value,0);
     if(value+previousValue>Number(stock.value||0)+0.01)throw new Error("تكلفة صرف الصنف "+itemCode+" أعلى من قيمة رصيده المتاح. راجع تكلفة الوحدة أو رصيد المخزن.");
-    const purchaseSources=[];
-    if(scope==="project"&&supplierCodes.length){
-     Object.entries(allDocuments||{}).forEach(([purchaseId,purchase])=>{
-      if(!purchase||purchase.type!=="invoice"||purchase.invoiceType!=="purchase"||purchase.status!=="posted"||!supplierCodes.includes(String(purchase.partyId||"")))return;
-      (purchase.lines||[]).forEach(purchaseLine=>{
-       if(purchaseLine&&purchaseLine.kind==="stock"&&String(purchaseLine.itemCode||"")===itemCode){
-        purchaseSources.push({supplierId:String(purchase.partyId||""),supplierName:txt(purchase.partyName||"",180),sourcePurchaseInvoiceId:String(purchase.id||purchaseId),sourcePurchaseInvoiceNumber:txt(purchase.number||"",120),sourcePurchaseJournalId:String(purchase.journalId||""),purchaseDate:purchase.date||"",quantity:Number(purchaseLine.quantity||0),unitCost:rnd(Number(purchaseLine.unitPrice||purchaseLine.amount||0)),description:txt(purchaseLine.description||"",180)});
-       }
-      });
-     });
-     purchaseSources.sort((a,b)=>String(a.purchaseDate).localeCompare(String(b.purchaseDate)));
-    }
-    normalized.push({itemCode,itemName:txt(item.name||item.description||itemCode,180),warehouseCode,quantity,unitCost,value,description:txt(input.description||item.name||itemCode,250),supplierAllocations:purchaseSources});
+    const supplierAllocations=allocateInventoryPurchaseLots(inventoryTrace.remainingLots[warehouseCode+"|"+itemCode]||[],quantity,value);
+    normalized.push({itemCode,itemName:txt(item.name||item.description||itemCode,180),warehouseCode,quantity,unitCost,value,description:txt(input.description||item.name||itemCode,250),supplierAllocations});
    }
    const sourceCustomerLine=sourceSalesJournal&&(sourceSalesJournal.lines||[]).find(line=>String(line.accountCode)==="1210"&&String(line.partyType||"")==="customer"&&Number(line.debit||0)>0),sourceCustomerId=String(sourceCustomerLine&&sourceCustomerLine.partyId||""),sourceCustomerName=String(sourceCustomerLine&&(sourceCustomerLine.partyName||sourceCustomerLine.analyticPartyName)||"");
    const issueId=id(body.id||uid("STKISSUE")),journalNumber=journalNumberFor(issueDate,issueId),journalLines=[];
    normalized.forEach((row,index)=>{
     const common={itemCode:row.itemCode,warehouseCode:row.warehouseCode,quantity:row.quantity,unitCost:row.unitCost,stockIssueId:issueId,stockIssueLineIndex:index,projectCode,costCenterId:costCenterCode,sourceCustomerId,sourceCustomerName,supplierId:row.supplierAllocations[0]&&row.supplierAllocations[0].supplierId||"",supplierName:row.supplierAllocations[0]&&row.supplierAllocations[0].supplierName||"",sourcePurchaseInvoiceId:row.supplierAllocations[0]&&row.supplierAllocations[0].sourcePurchaseInvoiceId||"",sourcePurchaseInvoiceNumber:row.supplierAllocations[0]&&row.supplierAllocations[0].sourcePurchaseInvoiceNumber||"",stockLotAllocations:row.supplierAllocations};
-    journalLines.push({...common,accountCode:expenseAccountCode,debit:row.value,credit:0,description:row.description||"صرف مخزني"});
-    journalLines.push({...common,accountCode:"1300",debit:0,credit:row.value,description:"صرف مخزون — "+row.itemCode,stockIssueInventory:true});
+    const sourceLabels=row.supplierAllocations.map(source=>source.traceStatus==="linked"?[source.supplierName||source.supplierId,"فاتورة "+(source.sourcePurchaseInvoiceNumber||source.sourcePurchaseInvoiceId),"قيد شراء "+(source.sourcePurchaseJournalNumber||source.sourcePurchaseJournalId)].filter(Boolean).join(" — "):"كمية من رصيد غير مرتبط بفاتورة شراء").join(" ؛ ");
+    const issueDescription=txt([row.description||"صرف مخزني",sourceLabels].filter(Boolean).join(" | "),500);
+    journalLines.push({...common,accountCode:expenseAccountCode,debit:row.value,credit:0,description:issueDescription});
+    journalLines.push({...common,accountCode:"1300",debit:0,credit:row.value,description:txt("صرف مخزون — "+row.itemCode+" | "+sourceLabels,500),stockIssueInventory:true});
    });
    const saveAsDraft=body.saveAsDraft===true&&!sourceSalesJournalId;
    const journal={id:issueId,number:journalNumber,type:"journal",sourceType:"stockIssue",sourceId:sourceSalesJournalId||"",relatedJournalId:sourceSalesJournalId||"",date:issueDate,description:txt(body.description||(scope==="project"?"صرف مخزني للمشروع ":"صرف مخزني داخلي للشركة ")+(projectCode||""),500),reference:txt(body.reference||"",120),currency:"EGP",lines:normalizeJournalAnalyticLines(journalLines,chart),status:saveAsDraft?"draft":"pending_review",stockIssueChange:{scope,projectCode,costCenterCode,projectName:txt(project&&(project.name||project.projectName)||"",180),expenseAccountCode,sourceSalesJournalId:sourceSalesJournalId,lines:normalized,stockSnapshots:Object.fromEntries(Array.from(new Set(normalized.map(row=>row.warehouseCode+"|"+row.itemCode))).map(key=>{const [warehouseCode,itemCode]=key.split("|"),stock=balances&&balances[warehouseCode]&&balances[warehouseCode][itemCode]||{};return [key,{quantity:Number(stock.quantity||0),value:Number(stock.value||0),averageCost:Number(stock.averageCost||0)}];}))},stockIssueTotal:rnd(normalized.reduce((sum,row)=>sum+row.value,0)),createdAt:now,createdBy:claims.sub,createdByName:txt(profile.fullName||profile.username||profile.email,120)};
