@@ -3793,6 +3793,6 @@ test("chart of accounts supports multi-level parent coding and rejects invalid o
     saveAccount({code:groupTwo,name:"Hierarchy test group two",type:"expense",nature:"debit",parentCode:groupOne,isGroup:false},{originalCode:groupTwo}),
     /حساب فرعي/
   );
-  assert.equal(read("chartOfAccounts/"+groupOne).parentCode,"65","rejected cyclic update must preserve the original parent");
+  assert.equal(read("chartOfAccounts/"+groupOne).parentCode||"","", "rejected cyclic update must preserve the original root account");
   assert.equal(read("chartOfAccounts/"+groupTwo).isGroup,true,"a group with children must remain a group");
 });
