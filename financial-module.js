@@ -4867,14 +4867,15 @@ const renderCostCenterAnalysis = function() {
     reviewDetailItem(t('المشروع','Project'),source.projectName||source.projectCode||'—')
    ),
    source.sourceSalesJournalId?h('div',{className:'flex flex-wrap items-center gap-2 text-sm'},h('b',null,t('قيد المبيعات المرتبط:','Linked Sales Journal:')),source.sourceSalesJournalNumber||source.sourceSalesJournalId,button(t('فتح قيد المبيعات','Open Sales Journal'),()=>void openStatementJournal(source.sourceSalesJournalId),'muted')):null,
-   h('div',{className:'overflow-x-auto rounded-lg border bg-white'},h('table',{className:'w-full min-w-[1000px] text-xs'},h('thead',{className:'bg-slate-100'},h('tr',null,...[t('الصنف / المخزن','Item / Warehouse'),t('الكمية المنصرفة','Issued Qty'),t('المورد وبياناته','Supplier Details'),t('فاتورة الشراء','Purchase Invoice'),t('قيد الشراء','Purchase Journal'),t('الكمية من المصدر','Qty from Source'),t('تكلفة الشراء','Purchase Unit Cost')].map(label=>h('th',{className:'p-2 text-start'},label)))),h('tbody',null,...(source.lineAllocations||[]).flatMap((line,lineIndex)=>(line.stockLotAllocations||[]).map((allocation,sourceIndex)=>h('tr',{key:lineIndex+'-'+sourceIndex,className:'border-t align-top'},
+   h('div',{className:'overflow-x-auto rounded-lg border bg-white'},h('table',{className:'w-full min-w-[1000px] text-xs'},h('thead',{className:'bg-slate-100'},h('tr',null,...[t('الصنف / المخزن','Item / Warehouse'),t('الكمية المنصرفة','Issued Qty'),t('المورد وبياناته','Supplier Details'),t('فاتورة الشراء','Purchase Invoice'),t('قيد الشراء','Purchase Journal'),t('الكمية من المصدر','Qty from Source'),t('تكلفة الشراء','Purchase Unit Cost'),t('نصيب المصدر من قيمة الصرف','Allocated Issue Cost')].map(label=>h('th',{className:'p-2 text-start'},label)))),h('tbody',null,...(source.lineAllocations||[]).flatMap((line,lineIndex)=>(line.stockLotAllocations||[]).map((allocation,sourceIndex)=>h('tr',{key:lineIndex+'-'+sourceIndex,className:'border-t align-top'},
     h('td',{className:'p-2'},h('b',null,line.itemCode||'—'),h('div',null,line.itemName||line.description||'—'),h('div',{className:'text-slate-500'},line.warehouseCode||'—')),
     h('td',{className:'p-2 text-end font-semibold'},fmt(line.quantity)),
     h('td',{className:'p-2'},h('b',null,allocation.supplierName||allocation.supplierId||t('مصدر غير محدد','Unidentified source')),h('div',{className:'text-slate-500'},[allocation.supplierId,allocation.supplierTaxRegistrationNumber?'ضريبي: '+allocation.supplierTaxRegistrationNumber:'',allocation.supplierPhone?'هاتف: '+allocation.supplierPhone:'',allocation.supplierEmail].filter(Boolean).join(' · ')),allocation.supplierAddress?h('div',{className:'text-slate-500'},allocation.supplierAddress):null),
     h('td',{className:'p-2'},h('div',{className:'font-semibold'},allocation.sourcePurchaseInvoiceNumber||allocation.sourcePurchaseInvoiceId||t('غير مرتبط بفاتورة','No linked invoice')),allocation.purchaseDate?h('div',{className:'text-slate-500'},allocation.purchaseDate):null,allocation.sourcePurchaseInvoiceId?button(t('فتح الفاتورة','Open Invoice'),()=>{setTab('review');void openReviewItem({id:allocation.sourcePurchaseInvoiceId});},'muted'):null),
     h('td',{className:'p-2'},allocation.sourcePurchaseJournalNumber||allocation.sourcePurchaseJournalId||'—',allocation.sourcePurchaseJournalId?button(t('فتح القيد','Open Journal'),()=>void openStatementJournal(allocation.sourcePurchaseJournalId),'muted'):null),
     h('td',{className:'p-2 text-end'},fmt(allocation.quantity)),
-    h('td',{className:'p-2 text-end'},fmt(allocation.unitCost))
+    h('td',{className:'p-2 text-end'},fmt(allocation.unitCost)),
+    h('td',{className:'p-2 text-end font-semibold'},fmt(allocation.cost))
    )))))),
    h('p',{className:'text-xs text-slate-500'},source.traceNote||'')
   ):null;
@@ -5868,7 +5869,7 @@ const submitStockIssueDraft=async(issueId)=>{
     h("div",{className:"text-xs text-slate-500"},[source.supplierId,source.supplierTaxRegistrationNumber?"ضريبي: "+source.supplierTaxRegistrationNumber:"",source.supplierPhone].filter(Boolean).join(" · ")||"—"),
     h("div",{className:"text-xs"}, "فاتورة: "+(source.sourcePurchaseInvoiceNumber||source.sourcePurchaseInvoiceId||"غير مرتبطة")),
     h("div",{className:"text-xs"}, "قيد شراء: "+(source.sourcePurchaseJournalNumber||source.sourcePurchaseJournalId||"—")),
-    h("div",{className:"text-xs text-slate-500"}, "الكمية: "+fmt(source.quantity)+" · تكلفة الشراء: "+fmt(source.unitCost)),
+    h("div",{className:"text-xs text-slate-500"}, "الكمية: "+fmt(source.quantity)+" · تكلفة الشراء: "+fmt(source.unitCost)+" · نصيبها من قيمة الصرف: "+fmt(source.cost)),
     h("div",{className:"flex flex-wrap gap-1"},source.sourcePurchaseJournalId?button("فتح قيد الشراء",()=>void openStatementJournal(source.sourcePurchaseJournalId),"muted"):null,source.sourcePurchaseInvoiceId?button("فتح فاتورة المورد",()=>{setStockIssueDetail(null);setTab("review");void openReviewItem({id:source.sourcePurchaseInvoiceId});},"muted"):null)
    ))):"مصدر غير محدد في الحركات السابقة";
    return h("tr",{key:index,className:"border-t"},
@@ -6935,14 +6936,15 @@ const submitStockIssueDraft=async(issueId)=>{
       metric("جهة الصرف",statementJournal.sourceDetails.scope==="project"?"مشروع":"داخلي")
      ),
      statementJournal.sourceDetails.sourceSalesJournalId?button("فتح قيد المبيعات المرتبط",()=>void openStatementJournal(statementJournal.sourceDetails.sourceSalesJournalId),"muted"):null,
-     h("div",{className:"overflow-x-auto rounded-lg border bg-white"},h("table",{className:"w-full min-w-[1050px] text-xs"},h("thead",{className:"bg-slate-100"},h("tr",null,...["الصنف","كمية الصرف","المورد وبياناته","فاتورة الشراء","قيد الشراء","كمية المصدر","تكلفة الشراء"].map(label=>h("th",{className:"p-2 text-start"},label)))),h("tbody",null,...(statementJournal.sourceDetails.lineAllocations||[]).flatMap((line,index)=>(line.stockLotAllocations||[]).map((source,sourceIndex)=>h("tr",{key:index+"-"+sourceIndex,className:"border-t align-top"},
+     h("div",{className:"overflow-x-auto rounded-lg border bg-white"},h("table",{className:"w-full min-w-[1050px] text-xs"},h("thead",{className:"bg-slate-100"},h("tr",null,...["الصنف","كمية الصرف","المورد وبياناته","فاتورة الشراء","قيد الشراء","كمية المصدر","تكلفة الشراء","نصيب المصدر من قيمة الصرف"].map(label=>h("th",{className:"p-2 text-start"},label)))),h("tbody",null,...(statementJournal.sourceDetails.lineAllocations||[]).flatMap((line,index)=>(line.stockLotAllocations||[]).map((source,sourceIndex)=>h("tr",{key:index+"-"+sourceIndex,className:"border-t align-top"},
       h("td",{className:"p-2"},line.itemCode+" — "+(line.itemName||line.description||"")),
       h("td",{className:"p-2 text-end"},fmt(line.quantity)),
       h("td",{className:"p-2"},h("b",null,source.supplierName||source.supplierId||"مصدر غير محدد"),h("div",{className:"text-slate-500"},[source.supplierId,source.supplierTaxRegistrationNumber?"ضريبي: "+source.supplierTaxRegistrationNumber:"",source.supplierPhone,source.supplierEmail].filter(Boolean).join(" · ")),source.supplierAddress?h("div",{className:"text-slate-500"},source.supplierAddress):null),
       h("td",{className:"p-2"},source.sourcePurchaseInvoiceNumber||source.sourcePurchaseInvoiceId||"غير مرتبط",source.sourcePurchaseInvoiceId?button("فتح الفاتورة",()=>{closeStatementJournal();setTab("review");void openReviewItem({id:source.sourcePurchaseInvoiceId});},"muted"):null),
       h("td",{className:"p-2"},source.sourcePurchaseJournalNumber||source.sourcePurchaseJournalId||"—",source.sourcePurchaseJournalId?button("فتح قيد الشراء",()=>void openStatementJournal(source.sourcePurchaseJournalId),"muted"):null),
       h("td",{className:"p-2 text-end"},fmt(source.quantity)),
-      h("td",{className:"p-2 text-end"},fmt(source.unitCost))
+      h("td",{className:"p-2 text-end"},fmt(source.unitCost)),
+      h("td",{className:"p-2 text-end font-semibold"},fmt(source.cost))
      )))))),
      h("p",{className:"text-xs text-slate-500"},statementJournal.sourceDetails.traceNote||"")
     ):null,
