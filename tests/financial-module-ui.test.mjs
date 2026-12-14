@@ -1990,3 +1990,14 @@ test("saving or editing master accounts verifies the bootstrap readback before c
   assert.match(save, /setMaster\(old=>Object\.assign\(\{\},old,latest/);
   assert.doesNotMatch(save, /await refresh\(\);/);
 });
+test("stock issue journals display their source purchase invoices, supplier details and purchase journals",()=>{
+  assert.match(apiSource,/function inventoryPurchaseTrace/);
+  assert.match(apiSource,/sourceDetails=\{kind:"stockIssue"/);
+  assert.match(apiSource,/allocateInventoryPurchaseLots\(inventoryTrace\.remainingLots/);
+  assert.match(source,/const stockIssueSourceSection=source\.kind==='stockIssue'/);
+  assert.match(source,/statementJournal\.sourceDetails&&statementJournal\.sourceDetails\.kind==="stockIssue"/);
+  assert.match(source,/sourcePurchaseJournalNumber/);
+  assert.match(source,/supplierTaxRegistrationNumber/);
+  assert.match(source,/فتح قيد الشراء/);
+  assert.match(source,/فتح فاتورة المورد/);
+});
