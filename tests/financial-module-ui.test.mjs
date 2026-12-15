@@ -2031,6 +2031,7 @@ test("journal details and inventory movement rows expose linked navigation in bo
   assert.match(source, /const inventoryMovementJournalIds=/);
   assert.match(source, /const journalInventoryMovementsFor=/);
   assert.match(source, /const openInventoryLinkedJournal=async journalId=>/);
+  assert.match(source, /const canOpenInventoryLinkedJournal=\(\)=>/);
   assert.match(source, /حركات المخزن المرتبطة بالقيد/);
   assert.match(source, /فتح حركة المخزن/);
   assert.match(source, /openInventoryLinkedJournal\(journalId\)/);
