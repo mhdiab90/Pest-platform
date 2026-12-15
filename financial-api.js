@@ -3603,6 +3603,50 @@ export async function handleFinancialRequest(ctx){
     stockEffects
    };
   }
+
+  if(action==="repairReversedInventoryAdjustmentMovement"){
+   requireFinanceArea("inventory","edit");
+   requireFinanceArea("journal","view");
+   const movementId=id(body.movementId||"");
+   if(!movementId)throw new Error("معرّف حركة المخزون غير صالح.");
+   const [allMovements,balances,allJournals,allDocuments]=await Promise.all([
+    adminRead("inventory/movements"),adminRead("inventory/balances"),adminRead("journals"),adminRead("documents")
+   ]);
+   const movement=(allMovements||{})[movementId];
+   if(!movement)throw new Error("حركة التسوية المطلوبة غير موجودة.");
+   const originalJournalId=String(movement.inventoryAdjustmentJournalId||movement.adjustmentJournalId||movement.journalId||"");
+   const original=(allJournals||{})[originalJournalId]||(allDocuments||{})[originalJournalId];
+   if(!original)throw new Error("القيد الأصلي المرتبط بحركة التسوية غير موجود.");
+   const reversalJournalId=String(original.reversalJournalId||original.reversedByJournalId||"");
+   const reversal=reversalJournalId&&((allJournals||{})[reversalJournalId]||(allDocuments||{})[reversalJournalId]);
+   if(!reversal||reversal.status!=="posted")throw new Error("القيد العكسي غير موجود أو لم يتم ترحيله بعد.");
+   const warehouseCode=String(movement.warehouseCode||"default"),itemCode=String(movement.itemCode||"");
+   const currentBalance=(balances&&balances[warehouseCode]&&balances[warehouseCode][itemCode])||{quantity:0,value:0,averageCost:0};
+   if(String(movement.reversedByJournalId||"")===reversalJournalId){
+    const replay=replayInventoryMovements(allMovements,warehouseCode,itemCode);
+    if(Math.abs(Number(currentBalance.quantity||0)-replay.balance.quantity)>0.005||Math.abs(Number(currentBalance.value||0)-replay.balance.value)>0.01)throw new Error("الحركة مسجلة كمعكوسة بالفعل، لكن رصيد الشاشة لا يطابق الحركات النشطة؛ لم يتم إجراء تعديل إضافي.");
+    return {success:true,repaired:false,movementId,reversalJournalId,message:"تم ربط عكس القيد بهذه الحركة بالفعل ورصيد الصنف متزامن."};
+   }
+   const plan=inventoryAdjustmentReversalPlan(original,reversal,allMovements,balances);
+   const now=Date.now(),updates={};
+   updates["inventory/movements/"+movementId]={...movement,reversedByJournalId:reversalJournalId,reversedAt:now,reversalReason:"عكس قيد تسوية المخزون",updatedAt:now,updatedBy:claims.sub};
+   updates["inventory/balances/"+plan.warehouseCode+"/"+plan.itemCode]={...plan.restoredBalance,updatedAt:now,updatedBy:claims.sub,lastInventoryAdjustmentReversalJournalId:reversalJournalId};
+   if((allJournals||{})[originalJournalId]){
+    updates["journals/"+originalJournalId+"/reversedByJournalId"]=reversalJournalId;
+    updates["journals/"+originalJournalId+"/reversedAt"]=now;
+    updates["journals/"+originalJournalId+"/inventoryMovementReversalAppliedAt"]=now;
+   }
+   if((allDocuments||{})[originalJournalId]){
+    updates["documents/"+originalJournalId+"/reversedByJournalId"]=reversalJournalId;
+    updates["documents/"+originalJournalId+"/reversedAt"]=now;
+    updates["documents/"+originalJournalId+"/inventoryMovementReversalAppliedAt"]=now;
+   }
+   if((allJournals||{})[reversalJournalId])updates["journals/"+reversalJournalId+"/inventoryMovementReversalAppliedAt"]=now;
+   if((allDocuments||{})[reversalJournalId])updates["documents/"+reversalJournalId+"/inventoryMovementReversalAppliedAt"]=now;
+   updates["audit/"+uid("AUD")]={action:"repair_reversed_inventory_adjustment_movement",movementId,originalJournalId,reversalJournalId,itemCode:plan.itemCode,warehouseCode:plan.warehouseCode,stockDelta:plan.stockDelta,uid:claims.sub,createdAt:now};
+   await adminPatch(updates);
+   return {success:true,repaired:true,movementId,originalJournalId,reversalJournalId,itemCode:plan.itemCode,warehouseCode:plan.warehouseCode,stockDelta:plan.stockDelta,newBalance:plan.restoredBalance,message:"تم ربط حركة المخزون بالقيد العكسي وتحديث رصيد الصنف فقط؛ لم يتم تعديل القيد أو حساب 1300."};
+  }
   if(action==="unpostJournal"){
    requireFinanceArea("journal","delete");
    requireFinanceArea("review","edit");
