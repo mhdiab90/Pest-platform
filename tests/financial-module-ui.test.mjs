@@ -584,6 +584,20 @@ test("global table filters publish full account and cost center lookup options f
   assert.match(source, /costCenters:centers\.filter\(center=>center&&\(center\.code\|\|center\.id\)\)/);
 });
 
+test("journal comprehensive search is scoped to account, cost center or analytical details without removing date filtering", () => {
+  assert.match(source, /screenTableSearchScope/);
+  assert.match(source, /pest:journal-search-scope/);
+  assert.match(source, /const journalSearchScope=options&&options\.journalLineFilters\?screenTableSearchScope:''/);
+  assert.match(source, /journalRecordFieldSearchText\(x,'accounts'\)/);
+  assert.match(source, /journalRecordFieldSearchText\(x,'costCenters'\)/);
+  assert.match(source, /journalRecordFieldSearchText\(x,'analytics'\)/);
+  assert.match(source, /data-pest-search-accounts/);
+  assert.match(source, /data-pest-search-cost-centers/);
+  assert.match(source, /data-pest-search-analytics/);
+  assert.match(source, /journalLineFilters:true/);
+  assert.match(source, /tableDateForRow\(row,dateColumnIndex\)/);
+});
+
 test("unified master directory retains cost center analysis and the same master records feed inline dropdown creation", () => {
   const masterView = source.slice(source.indexOf("const renderMasters="), source.indexOf("const renderTax="));
   assert.match(masterView, /activeMasterViewKind==="costCenters"\?renderCostCenterAnalysis\(\):null/);
