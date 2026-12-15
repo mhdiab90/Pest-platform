@@ -551,28 +551,64 @@ function inventoryAdjustmentReversalPlan(original,reversal,allMovements,balances
 }
 
 function buildReversedInventoryAdjustmentRepairReport(balances,movements,journals,documents){
- const result=[],seen=new Set();
- Object.entries(movements||{}).forEach(([movementKey,movement])=>{
+ const result=[],seen=new Set(),journalLookup=Object.assign({},documents||{},journals||{});
+ const movementRows=Object.entries(movements||{});
+ const journalRows=Object.entries(journalLookup);
+ movementRows.forEach(([movementKey,movement])=>{
   if(!movement||typeof movement!=="object"||!inventoryMovementIsActive(movement))return;
-  const movementId=String(movement.id||movementKey),originalJournalId=String(movement.inventoryAdjustmentJournalId||movement.adjustmentJournalId||movement.journalId||"");
-  if(!movementId||!originalJournalId||seen.has(movementId))return;
-  const original=(journals&&journals[originalJournalId])||(documents&&documents[originalJournalId]);
-  if(!original||original.status!=="posted"||!original.inventoryMovementChange)return;
-  const reversalJournalId=String(original.reversalJournalId||original.reversedByJournalId||"");
-  if(!reversalJournalId)return;
-  const reversal=(journals&&journals[reversalJournalId])||(documents&&documents[reversalJournalId]);
-  if(!reversal||reversal.status!=="posted"||String(reversal.reversalOf||"")!==originalJournalId)return;
+  const movementId=String(movement.id||movementKey);
+  if(!movementId||seen.has(movementId))return;
+  // Prefer the journal that explicitly owns this exact adjustment movement. Older
+  // records can retain a different journalId on the movement after a correction.
+  const movementOwner=journalRows.find(([key,record])=>
+   record&&record.inventoryMovementChange&&String(record.inventoryMovementChange.movementId||"")===movementId
+  );
+  const linkedJournalId=String(movement.inventoryAdjustmentJournalId||movement.adjustmentJournalId||movement.journalId||"");
+  const originalJournalId=movementOwner?String(movementOwner[0]):linkedJournalId;
+  const original=movementOwner&&movementOwner[1]||journalLookup[originalJournalId]||null;
+  const looksLikeAdjustment=Boolean(movement.manualAdjustment||String(movement.kind||"")==="adjustment"||movement.inventoryAdjustmentJournalId||movement.adjustmentJournalId||movementOwner);
+  if(!looksLikeAdjustment)return;
+  if(!original){
+   // Keep a visible diagnostic row instead of silently hiding an adjustment whose
+   // journal link is missing or cannot be resolved. No repair action is enabled.
+   seen.add(movementId);
+   result.push({movementId,itemCode:String(movement.itemCode||""),warehouseCode:String(movement.warehouseCode||"default"),
+    quantity:rnd(Number(movement.quantity||0)),value:rnd(Number(movement.value||0)),originalJournalId:linkedJournalId,
+    originalJournalNumber:linkedJournalId||"غير مرتبط",reversalJournalId:"",reversalJournalNumber:"",
+    original1300Net:null,reversal1300Net:null,canRepair:false,
+    reason:linkedJournalId?"تعذر العثور على القيد الأصلي المرتبط بحركة التسوية؛ راجع رقم القيد وروابط الحركة.":"حركة التسوية لا تحتوي على رقم القيد الأصلي؛ يلزم استكمال الربط يدويًا قبل أي إصلاح.",
+    stockDelta:null});
+   return;
+  }
+  const actualOriginalId=String(original.id||originalJournalId||"");
+  const reversalLinkId=String(original.reversalJournalId||original.reversedByJournalId||"");
+  let reversalJournalId=reversalLinkId,reversal=reversalJournalId?journalLookup[reversalJournalId]||null:null;
+  // Recover a missing pointer from the reverse journal's own reversalOf field.
+  if(!reversal){
+   const reversalEntry=journalRows.find(([key,record])=>record&&String(record.reversalOf||"")===actualOriginalId);
+   if(reversalEntry){reversalJournalId=String(reversalEntry[0]);reversal=reversalEntry[1];}
+  }
+  if(!reversalJournalId&&!reversal)return;
   seen.add(movementId);
   let plan=null,reason="";
-  try{plan=inventoryAdjustmentReversalPlan(original,reversal,movements,balances);}
-  catch(error){reason=String(error&&error.message||"تعذر التحقق من ارتباط القيد والحركة.");}
+  if(original.status!=="posted")reason="القيد الأصلي ليس مرحّلًا؛ لا يمكن تنفيذ المزامنة.";
+  else if(!original.inventoryMovementChange)reason="القيد الأصلي لا يحتوي على مرجع حركة التسوية المحفوظ؛ يلزم فحص الربط قبل الإصلاح.";
+  else if(!reversal)reason="تم تسجيل طلب عكس للقيد الأصلي، لكن تعذر العثور على القيد العكسي.";
+  else if(reversal.status!=="posted")reason="القيد العكسي لم يتم ترحيله بعد؛ لا تظهر المزامنة قبل اكتمال الاعتماد.";
+  else if(String(reversal.reversalOf||"")!==actualOriginalId)reason="مرجع القيد العكسي لا يطابق القيد الأصلي.";
+  else{
+   try{plan=inventoryAdjustmentReversalPlan(original,reversal,movements,balances);}
+   catch(error){reason=String(error&&error.message||"تعذر التحقق من ارتباط القيد والحركة.");}
+  }
+  const originalLines=Array.isArray(original.lines)?original.lines:[];
+  const reversalLines=Array.isArray(reversal&&reversal.lines)?reversal.lines:[];
   result.push({
    movementId,itemCode:String(movement.itemCode||""),warehouseCode:String(movement.warehouseCode||"default"),
    quantity:rnd(Number(movement.quantity||0)),value:rnd(Number(movement.value||0)),
-   originalJournalId,originalJournalNumber:String(original.number||original.journalNumber||originalJournalId),
-   reversalJournalId,reversalJournalNumber:String(reversal.number||reversal.journalNumber||reversalJournalId),
-   original1300Net:plan?plan.originalNet:rnd((original.lines||[]).filter(line=>String(line.accountCode||"")==="1300").reduce((sum,line)=>sum+Number(line.debit||0)-Number(line.credit||0),0)),
-   reversal1300Net:plan?plan.reversalNet:rnd((reversal.lines||[]).filter(line=>String(line.accountCode||"")==="1300").reduce((sum,line)=>sum+Number(line.debit||0)-Number(line.credit||0),0)),
+   originalJournalId:actualOriginalId,originalJournalNumber:String(original.number||original.journalNumber||actualOriginalId),
+   reversalJournalId,reversalJournalNumber:String(reversal&& (reversal.number||reversal.journalNumber)||reversalJournalId||""),
+   original1300Net:plan?plan.originalNet:rnd(originalLines.filter(line=>String(line.accountCode||"")==="1300").reduce((sum,line)=>sum+Number(line.debit||0)-Number(line.credit||0),0)),
+   reversal1300Net:plan?plan.reversalNet:reversal?rnd(reversalLines.filter(line=>String(line.accountCode||"")==="1300").reduce((sum,line)=>sum+Number(line.debit||0)-Number(line.credit||0),0)):null,
    canRepair:Boolean(plan),reason,stockDelta:plan?plan.stockDelta:null
   });
  });

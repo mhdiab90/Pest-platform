@@ -410,6 +410,29 @@ test("inventory reconciliation repairs an already-posted reversal by linking the
  assert.equal(h.read("inventory/balances/MAIN/"+itemCode).value,10000);
 });
 
+test("inventory reconciliation exposes a diagnostic row when the reversing journal is not posted yet",async()=>{
+ const {h,movementId,reversalId}=inventoryAdjustmentReversalFixture({reversalStatus:"pending_review"});
+ const result=await h.report();
+ const row=result.report.inventoryAdjustmentReversalRepairs.find(item=>item.movementId===movementId);
+ assert.ok(row,"a pending reversal must be visible so the user can see why repair is unavailable");
+ assert.equal(row.canRepair,false);
+ assert.equal(row.reversalJournalId,reversalId);
+ assert.match(row.reason,/لم يتم ترحيله/);
+});
+
+test("inventory reconciliation exposes adjustment movements with a missing journal link instead of hiding them",async()=>{
+ const {h,movementId}=inventoryAdjustmentReversalFixture();
+ const movement=h.database.inventory.movements[movementId];
+ delete movement.journalId;delete movement.inventoryAdjustmentJournalId;delete movement.adjustmentJournalId;
+ delete h.database.documents["JRN-STOCK-ADJ"].inventoryMovementChange;
+ delete h.database.journals["JRN-STOCK-ADJ"].inventoryMovementChange;
+ const result=await h.report();
+ const row=result.report.inventoryAdjustmentReversalRepairs.find(item=>item.movementId===movementId);
+ assert.ok(row,"an unlinked manual adjustment must be visible as a blocked diagnostic");
+ assert.equal(row.canRepair,false);
+ assert.match(row.reason,/لا تحتوي على رقم القيد الأصلي/);
+});
+
 test("approving a new inventory adjustment journal reversal also reverses its linked stock movement",async()=>{
  const {h,itemCode,reversalId,movementId}=inventoryAdjustmentReversalFixture({reversalStatus:"pending_review"});
  const result=await h.invoke({action:"review",id:reversalId,decision:"approve"});
