@@ -429,10 +429,17 @@ async function getFirebaseAuthAccessToken(env) {
   return getServiceAccountAccessToken(env, "https://www.googleapis.com/auth/identitytoolkit", "auth");
 }
 
-async function adminDatabaseRequest(path, accessToken, method, body) {
+async function adminDatabaseRequest(path, accessToken, method, body, query) {
   // An empty RTDB path is the root endpoint and must be requested as "/.json".
   const cleanPath = String(path || "").split("/").filter(Boolean).map(encodeURIComponent).join("/");
-  const url = DATABASE_URL.replace(/\/+$/, "") + (cleanPath ? "/" + cleanPath : "/") + ".json";
+  const baseUrl = DATABASE_URL.replace(/\/+$/, "") + (cleanPath ? "/" + cleanPath : "/") + ".json";
+  const queryParams = new URLSearchParams();
+  if (query && typeof query === "object") {
+    Object.entries(query).forEach(([key, value]) => {
+      if (value !== undefined && value !== null) queryParams.set(key, JSON.stringify(value));
+    });
+  }
+  const url = baseUrl + (queryParams.size ? "?" + queryParams.toString() : "");
   const response = await fetch(url, {
     method: method || "GET",
     headers: {
@@ -3415,6 +3422,7 @@ export default {
         try {
           const accessToken = await getFirebaseDatabaseAccessToken(env);
           const adminRead = path => adminDatabaseRequest("financial/" + String(path || "").split("/").filter(Boolean).map(encodeURIComponent).join("/"), accessToken, "GET");
+          const adminReadQuery = (path, orderBy, equalTo) => adminDatabaseRequest("financial/" + String(path || "").split("/").filter(Boolean).map(encodeURIComponent).join("/"), accessToken, "GET", undefined, { orderBy, equalTo });
           const adminPatch = updates => adminDatabaseRequest("financial", accessToken, "PATCH", updates);
           const adminReadRoot = path => adminDatabaseRequest(path, accessToken, "GET");
           const adminPutRoot = (path, value) => adminDatabaseRequest(path, accessToken, "PUT", value);
@@ -3422,7 +3430,7 @@ export default {
           const adminPatchRootAt = (path, updates) => adminDatabaseRequest(path, accessToken, "PATCH", updates);
           // Retain root multi-location updates for existing cross-module transactions.
           const adminPatchRoot = updates => adminDatabaseRequest("", accessToken, "PATCH", updates);
-          const output = await handleFinancialRequest({request,url,body,claims,profile,env,hasPermission,requirePermission,adminRead,adminPatch,adminReadRoot,adminPutRoot,adminPatchRoot,adminPatchRootAt,accessToken});
+          const output = await handleFinancialRequest({request,url,body,claims,profile,env,hasPermission,requirePermission,adminRead,adminReadQuery,adminPatch,adminReadRoot,adminPutRoot,adminPatchRoot,adminPatchRootAt,accessToken});
           if(output&&Array.isArray(output.pushNotifications)){
             const pushes=output.pushNotifications;
             delete output.pushNotifications;
