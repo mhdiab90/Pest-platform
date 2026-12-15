@@ -410,6 +410,16 @@ test("inventory reconciliation repairs an already-posted reversal by linking the
  assert.equal(h.read("inventory/balances/MAIN/"+itemCode).value,10000);
 });
 
+test("inventory reconciliation exposes a diagnostic row when the reversing journal is not posted yet",async()=>{
+ const {h,movementId,reversalId}=inventoryAdjustmentReversalFixture({reversalStatus:"pending_review"});
+ const result=await h.report();
+ const row=result.report.inventoryAdjustmentReversalRepairs.find(item=>item.movementId===movementId);
+ assert.ok(row,"a pending reversal must be visible so the user can see why repair is unavailable");
+ assert.equal(row.canRepair,false);
+ assert.equal(row.reversalJournalId,reversalId);
+ assert.match(row.reason,/لم يتم ترحيله/);
+});
+
 test("approving a new inventory adjustment journal reversal also reverses its linked stock movement",async()=>{
  const {h,itemCode,reversalId,movementId}=inventoryAdjustmentReversalFixture({reversalStatus:"pending_review"});
  const result=await h.invoke({action:"review",id:reversalId,decision:"approve"});
