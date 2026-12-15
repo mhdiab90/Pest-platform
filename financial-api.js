@@ -3533,6 +3533,7 @@ export async function handleFinancialRequest(ctx){
     });
    }
    if(!stockEffects.length)return {success:true,repaired:false,id:journalId,correctedItems:0,message:"لا توجد حركات مصدر أُلغيت بعد حفظ لقطة الصرف وتحتاج إلى مزامنة."};
+   if(stockEffects.every(row=>row.alreadyCorrected))return {success:true,repaired:false,id:journalId,correctedItems:0,cancelledSourceMovementCount:stockEffects.reduce((sum,row)=>sum+row.cancelledSourceMovementIds.length,0),removedSourceValue:rnd(stockEffects.reduce((sum,row)=>sum+row.removedSourceValue,0)),message:"أرصدة الأصناف متزامنة بالفعل مع حركات المصدر الملغاة."};
    updates["audit/"+uid("AUD")]={action:"repair_stock_issue_snapshot_after_source_unposts",documentId:journalId,uid:claims.sub,createdAt:now,stockEffects};
    await adminPatch(updates);
    return {
