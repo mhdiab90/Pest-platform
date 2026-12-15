@@ -9128,5 +9128,5 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
    if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',schedule); else schedule();
  })();
  window.PEST_FINANCE_MODULE=FinanceModule;
- window.PEST_FINANCE_MODULE_VERSION="20261215-journal-inventory-cross-links-v1";
+ window.PEST_FINANCE_MODULE_VERSION="20261215-inventory-reversal-diagnostics-v1";
 })();
