@@ -3935,9 +3935,36 @@ test("inventory reconciliation exposes unposted movements for mismatched stock w
   assert.equal(row.inactiveUnpostMovementValue,1200);
   assert.equal(row.inactiveMovementDetails[0].direction,"إضافة / وارد");
   assert.equal(row.inactiveMovementDetails[0].linkedJournalId,"JRN-CANCELLED-ADD-RECON");
+  assert.equal(row.inactiveMovementDetails[0].movementJournalId,"JRN-CANCELLED-ADD-RECON");
   assert.equal(row.inactiveMovementDetails[0].linkedJournalStatus,"pending_review");
+  assert.equal(row.inactiveMovementDetails[0].linkedJournalRecordFound,true);
+  assert.equal(row.inactiveMovementDetails[0].linkedInvoiceStatus,"غير مرتبط / غير موجود");
   assert.equal(result.report.totals.activeMovementValue,baseline.report.totals.activeMovementValue,"cancelled movements must not be included in active totals");
   assert.equal(read("inventory/balances/default/"+itemCode+"/value"),1200,"the read-only report must not alter stored stock");
+});
+
+test("inventory reconciliation distinguishes the old unposted journal from a currently posted invoice and its new journal", async () => {
+  await invoke("GET","?resource=bootstrap");
+  const itemCode="ITEM-RECONCILIATION-OLD-INVOICE-JOURNAL";
+  write("inventory/balances/default/"+itemCode,{quantity:5,value:500,averageCost:100});
+  write("documents/PINV-OLD-01",{id:"PINV-OLD-01",type:"invoice",invoiceType:"purchase",number:"INV/M/2026/00140",status:"posted",journalId:"JRN-CURRENT-02",journalNumber:"PUR-NEW-02"});
+  write("journals/JRN-CURRENT-02",{id:"JRN-CURRENT-02",number:"PUR-NEW-02",type:"journal",sourceType:"invoice",sourceId:"PINV-OLD-01",status:"posted",lines:[{accountCode:"1300",debit:500,credit:0}]});
+  write("inventory/movements/MOV-OLD-INVOICE-01",{
+    id:"MOV-OLD-INVOICE-01",date:"2026-11-30",itemCode,warehouseCode:"default",kind:"purchase",
+    quantity:5,value:500,invoiceId:"PINV-OLD-01",journalId:"JRN-OLD-01",
+    unpostJournalId:"JRN-OLD-01",cancelledByJournalUnpost:true
+  });
+  const result=await invoke("GET","?resource=inventoryReconciliation");
+  const row=result.report.items.find(item=>item.itemCode===itemCode);
+  assert.ok(row);
+  const detail=row.inactiveMovementDetails[0];
+  assert.equal(detail.movementJournalId,"JRN-OLD-01");
+  assert.equal(detail.linkedJournalRecordFound,false);
+  assert.equal(detail.linkedJournalStatus,"غير موجود بعد فك الترحيل");
+  assert.equal(detail.linkedInvoiceStatus,"posted");
+  assert.equal(detail.currentInvoiceJournalId,"JRN-CURRENT-02");
+  assert.equal(detail.currentInvoiceJournalNumber,"PUR-NEW-02");
+  assert.equal(detail.sameAsCurrentInvoiceJournal,false);
 });
 
 test("inventory reconciliation reports negative saved stock, movement differences and account 1300 mismatches without changing data", async () => {
