@@ -5152,7 +5152,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
      const lineCredit=(doc.lines||[]).filter(line=>String(line.accountCode)==="1300").reduce((sum,line)=>sum+Number(line.credit||0),0);
      if(Math.abs(lineDebit-Math.max(0,expectedDelta))>0.01||Math.abs(lineCredit-Math.max(0,-expectedDelta))>0.01)throw new Error("قيمة قيد التسوية لا تطابق فرق المخزون الحالي. أعد إنشاء الطلب.");
      if(change.mode==="deleteMovement")updates["inventory/movements/"+movementId]=null;
-     else if(change.afterMovement)updates["inventory/movements/"+movementId]=change.afterMovement;
+     else if(change.afterMovement)updates["inventory/movements/"+movementId]={...change.afterMovement,journalId:docId,inventoryAdjustmentJournalId:docId};
      updates["inventory/balances/"+warehouseCode+"/"+itemCode]={...replay.balance,updatedAt:now,updatedBy:claims.sub,lastInventoryAdjustmentJournalId:docId};
      updates["audit/"+uid("AUD")]={action:"approve_inventory_movement_change",documentId:docId,movementId,mode:change.mode,itemCode,warehouseCode,deltaValue:expectedDelta,uid:claims.sub,createdAt:now,before:change.beforeMovement||null,after:change.afterMovement||null};
     }
