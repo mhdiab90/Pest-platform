@@ -3252,11 +3252,11 @@ export async function handleFinancialRequest(ctx){
     const oneIssueEndingValue=rnd(snapshotValue+group.value);
     const recognizedZeroQuantityRoundingResidual=oneIssueEndingValue>0.01&&oneIssueEndingValue<=0.02+0.000001;
     const expectedDoubleWithRoundingResidual=rnd(expectedDoubleAppliedValue-oneIssueEndingValue);
+    const matchesExpectedDoubleIssueValue=recognizedZeroQuantityRoundingResidual
+     ?Math.abs(currentValue-expectedDoubleWithRoundingResidual)<=0.005
+     :Math.abs(currentValue-expectedDoubleAppliedValue)<=0.01;
     const matchesLegacyDoubleIssueEffect=group.quantity< -0.005&&group.value< -0.01&&
-     Math.abs(currentQuantity-expectedDoubleAppliedQuantity)<=0.005&&(
-      Math.abs(currentValue-expectedDoubleAppliedValue)<=0.01||
-      (recognizedZeroQuantityRoundingResidual&&Math.abs(currentValue-expectedDoubleWithRoundingResidual)<=0.01)
-     );
+     Math.abs(currentQuantity-expectedDoubleAppliedQuantity)<=0.005&&matchesExpectedDoubleIssueValue;
     if(!matchesSnapshot&&!matchesSingleIssueEffect&&!matchesLegacyDoubleIssueEffect){
      const otherActiveMovements=Object.entries(allMovements).filter(([movementKey,movement])=>
       inventoryMovementIsActive(movement)&&
