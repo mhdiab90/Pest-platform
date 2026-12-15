@@ -124,6 +124,8 @@ test("zeroing a stock item can clear an exact two-piastre rounding residual thro
  const adjustment=Object.values(h.read("inventory/movements")).find(row=>row.id===pending.inventoryMovementChange.movementId);
  assert.equal(adjustment.quantity,0);
  assert.equal(adjustment.value,-0.02);
+ assert.equal(adjustment.journalId,result.id,"approved adjustment movements must keep their posting journal link");
+ assert.equal(adjustment.inventoryAdjustmentJournalId,result.id,"approved adjustment movements identify their adjustment journal");
 });
 
 test("zeroing a stock item does not bypass the undistributed-value guard for a residual above two piastres",async()=>{
@@ -133,4 +135,47 @@ test("zeroing a stock item does not bypass the undistributed-value guard for a r
  h.database.inventory.movements[issue.id]=issue;
  await assert.rejects(()=>h.invoke({action:"changeInventoryMovement",mode:"setBalance",itemCode:"ITEM-1",warehouseCode:"MAIN",date:"2025-12-03",quantity:0,value:0}),/كمية الصنف ITEM-1 ستصبح صفرًا مع بقاء قيمة مخزون غير موزعة/);
  assert.equal(h.read("inventory/balances/MAIN/ITEM-1").value,0.03);
+});
+
+
+test("repairing an unposted stock issue restores its original stock snapshot exactly once",async()=>{
+ const issueId="JRN-STALE-ISSUE";
+ const movement={id:"MOV-STALE-ISSUE",date:"2025-12-02",itemCode:"ITEM-1",warehouseCode:"MAIN",kind:"sale",quantity:-3,value:-300,unitCost:100,createdAt:2,stockIssueId:issueId,journalId:issueId};
+ const h=makeHarness({movement,stock:{quantity:7,value:700,averageCost:100}});
+ h.database.documents[issueId]={
+  id:issueId,type:"journal",sourceType:"stockIssue",status:"pending_review",date:"2025-12-02",createdAt:1,unpostedAt:5,
+  stockIssueChange:{
+   lines:[{itemCode:"ITEM-1",warehouseCode:"MAIN",quantity:3,value:300}],
+   stockSnapshots:{"MAIN|ITEM-1":{quantity:10,value:1000,averageCost:100}}
+  },
+  lines:[{accountCode:"5100",debit:300,credit:0,itemCode:"ITEM-1",warehouseCode:"MAIN"},{accountCode:"1300",debit:0,credit:300,itemCode:"ITEM-1",warehouseCode:"MAIN"}]
+ };
+ const result=await h.invoke({action:"repairUnpostedStockIssueMovements",id:issueId});
+ assert.equal(result.repaired,true);
+ assert.equal(result.restoredItems,1);
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-1").quantity,10);
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-1").value,1000);
+ assert.equal(h.read("inventory/movements/MOV-STALE-ISSUE/cancelledByJournalUnpost"),true);
+ assert.equal(h.read("documents/"+issueId+"/status"),"pending_review","the repair must not change the journal workflow status");
+ const repeated=await h.invoke({action:"repairUnpostedStockIssueMovements",id:issueId});
+ assert.equal(repeated.repaired,false,"a second repair must not restore the same movement twice");
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-1").quantity,10);
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-1").value,1000);
+});
+
+test("repairing an unposted stock issue refuses to overwrite later inventory movements",async()=>{
+ const issueId="JRN-STALE-ISSUE-LATER";
+ const movement={id:"MOV-STALE-ISSUE-LATER",date:"2025-12-02",itemCode:"ITEM-1",warehouseCode:"MAIN",kind:"sale",quantity:-3,value:-300,unitCost:100,createdAt:2,stockIssueId:issueId,journalId:issueId};
+ const h=makeHarness({movement,stock:{quantity:8,value:800,averageCost:100}});
+ h.database.inventory.movements["MOV-LATER"]={id:"MOV-LATER",date:"2025-12-03",itemCode:"ITEM-1",warehouseCode:"MAIN",kind:"purchase",quantity:1,value:100,unitCost:100,createdAt:3};
+ h.database.documents[issueId]={
+  id:issueId,type:"journal",sourceType:"stockIssue",status:"pending_review",date:"2025-12-02",createdAt:1,unpostedAt:5,
+  stockIssueChange:{
+   lines:[{itemCode:"ITEM-1",warehouseCode:"MAIN",quantity:3,value:300}],
+   stockSnapshots:{"MAIN|ITEM-1":{quantity:10,value:1000,averageCost:100}}
+  }
+ };
+ await assert.rejects(()=>h.invoke({action:"repairUnpostedStockIssueMovements",id:issueId}),/لديه حركة مخزنية لاحقة/);
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-1").quantity,8);
+ assert.equal(h.read("inventory/movements/MOV-STALE-ISSUE-LATER/cancelledByJournalUnpost"),null);
 });
