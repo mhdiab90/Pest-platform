@@ -275,6 +275,67 @@ test("repairing an unposted stock issue marks a balance already at its snapshot 
  assert.equal(h.read("inventory/movements/MOV-STALE-ISSUE-ALREADY-RESTORED/cancelledByJournalUnpost"),true);
 });
 
+test("synchronizing a stock issue snapshot removes purchase movements unposted after the snapshot exactly once",async()=>{
+ const issueId="JRN-SNAPSHOT-SOURCE-UNPOST";
+ const issueMovement={id:"MOV-SNAPSHOT-ISSUE",date:"2025-12-06",itemCode:"ITEM-1",warehouseCode:"MAIN",kind:"sale",quantity:-3,value:-300,unitCost:100,createdAt:150,stockIssueId:issueId,journalId:issueId,cancelledByJournalUnpost:true,unpostedAt:500};
+ const h=makeHarness({movement:issueMovement,stock:{quantity:15,value:1500,averageCost:100,lastStockIssueUnpostRepairId:issueId}});
+ h.database.inventory.movements["MOV-PURCHASE-OLD-A"]={
+  id:"MOV-PURCHASE-OLD-A",date:"2025-11-30",itemCode:"ITEM-1",warehouseCode:"MAIN",kind:"purchase",
+  quantity:10,value:1000,unitCost:100,createdAt:10,invoiceId:"PINV-A",journalId:"JRN-PUR-A",
+  cancelledByJournalUnpost:true,unpostedAt:600,unpostJournalId:"JRN-PUR-A"
+ };
+ h.database.inventory.movements["MOV-PURCHASE-OLD-B"]={
+  id:"MOV-PURCHASE-OLD-B",date:"2025-12-01",itemCode:"ITEM-1",warehouseCode:"MAIN",kind:"purchase",
+  quantity:5,value:500,unitCost:100,createdAt:20,invoiceId:"PINV-B",journalId:"JRN-PUR-B",
+  cancelledByJournalDeletion:true,reversedAt:700,reversedByJournalId:"DELETED-JRN-PUR-B"
+ };
+ h.database.documents[issueId]={
+  id:issueId,type:"journal",sourceType:"stockIssue",status:"pending_review",date:"2025-12-06",createdAt:100,unpostedAt:500,
+  stockIssueChange:{
+   lines:[{itemCode:"ITEM-1",warehouseCode:"MAIN",quantity:3,value:300}],
+   stockSnapshots:{"MAIN|ITEM-1":{quantity:15,value:1500,averageCost:100}}
+  }
+ };
+ const report=await h.report();
+ assert.equal(report.report.stockSnapshotRepairs.length,1);
+ assert.equal(report.report.stockSnapshotRepairs[0].canRepair,true);
+ assert.equal(report.report.stockSnapshotRepairs[0].cancelledSourceMovementCount,2);
+ const result=await h.invoke({action:"repairUnpostedStockIssueSnapshotAfterSourceUnposts",id:issueId});
+ assert.equal(result.repaired,true);
+ assert.equal(result.correctedItems,1);
+ assert.equal(result.cancelledSourceMovementCount,2);
+ assert.equal(result.removedSourceValue,1500);
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-1").quantity,0);
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-1").value,0);
+ assert.equal(h.read("inventory/movements/MOV-PURCHASE-OLD-A/cancelledByJournalUnpost"),true);
+ assert.equal(h.read("inventory/movements/MOV-PURCHASE-OLD-B/cancelledByJournalDeletion"),true);
+ const repeated=await h.invoke({action:"repairUnpostedStockIssueSnapshotAfterSourceUnposts",id:issueId});
+ assert.equal(repeated.repaired,false);
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-1").quantity,0);
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-1").value,0);
+});
+
+test("snapshot source-unpost synchronization refuses balances with a newer active movement",async()=>{
+ const issueId="JRN-SNAPSHOT-SOURCE-LATER-ACTIVE";
+ const issueMovement={id:"MOV-SNAPSHOT-ISSUE-LATER",date:"2025-12-06",itemCode:"ITEM-1",warehouseCode:"MAIN",kind:"sale",quantity:-3,value:-300,unitCost:100,createdAt:150,stockIssueId:issueId,journalId:issueId,cancelledByJournalUnpost:true,unpostedAt:500};
+ const h=makeHarness({movement:issueMovement,stock:{quantity:15,value:1500,averageCost:100,lastStockIssueUnpostRepairId:issueId}});
+ h.database.inventory.movements["MOV-PURCHASE-CANCELLED"]={
+  id:"MOV-PURCHASE-CANCELLED",date:"2025-11-30",itemCode:"ITEM-1",warehouseCode:"MAIN",kind:"purchase",
+  quantity:10,value:1000,unitCost:100,createdAt:10,cancelledByJournalUnpost:true,unpostedAt:600
+ };
+ h.database.inventory.movements["MOV-NEW-ACTIVE"]={
+  id:"MOV-NEW-ACTIVE",date:"2025-12-06",itemCode:"ITEM-1",warehouseCode:"MAIN",kind:"purchase",
+  quantity:2,value:200,unitCost:100,createdAt:800
+ };
+ h.database.documents[issueId]={
+  id:issueId,type:"journal",sourceType:"stockIssue",status:"pending_review",date:"2025-12-06",createdAt:100,unpostedAt:500,
+  stockIssueChange:{lines:[{itemCode:"ITEM-1",warehouseCode:"MAIN",quantity:3,value:300}],stockSnapshots:{"MAIN|ITEM-1":{quantity:15,value:1500,averageCost:100}}}
+ };
+ await assert.rejects(()=>h.invoke({action:"repairUnpostedStockIssueSnapshotAfterSourceUnposts",id:issueId}),/حركة نشطة أُنشئت بعد لقطة الصرف/);
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-1").quantity,15);
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-1").value,1500);
+});
+
 test("repairing an unposted stock issue reports precise balance diagnostics without changing stock when the snapshot check fails",async()=>{
  const issueId="JRN-STALE-ISSUE-DIAGNOSTIC";
  const movement={id:"MOV-STALE-ISSUE-DIAGNOSTIC",date:"2025-12-02",itemCode:"ITEM-1",warehouseCode:"MAIN",kind:"sale",quantity:-3,value:-300,unitCost:100,createdAt:2,stockIssueId:issueId,journalId:issueId};
