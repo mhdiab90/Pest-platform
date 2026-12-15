@@ -3341,8 +3341,9 @@ export async function handleFinancialRequest(ctx){
       newQuantity:rnd(Math.max(0,nextQuantity)),newValue:rnd(Math.max(0,nextValue))
      });
     }
-    const sourceSalesJournalId=id(savedChange.sourceSalesJournalId||record.sourceSalesJournalId||"");
-    if(sourceSalesJournalId){
+    const sourceSalesJournalIdRaw=String(savedChange.sourceSalesJournalId||record.sourceSalesJournalId||"");
+    if(sourceSalesJournalIdRaw){
+     const sourceSalesJournalId=id(sourceSalesJournalIdRaw);
      updates["documents/"+sourceSalesJournalId+"/relatedCogsJournalId"]=null;
      updates["journals/"+sourceSalesJournalId+"/relatedCogsJournalId"]=null;
     }
