@@ -3914,6 +3914,32 @@ test("unposting a purchase addition is blocked while its later stock issue is st
   assert.equal(read("inventory/movements/MOV-PURCHASE-ADD-UNPOST-01/cancelledByJournalDeletion"),null);
 });
 
+test("inventory reconciliation exposes unposted movements for mismatched stock without counting them as active", async () => {
+  await invoke("GET","?resource=bootstrap");
+  const baseline=await invoke("GET","?resource=inventoryReconciliation");
+  const itemCode="ITEM-RECONCILIATION-CANCELLED-ADD";
+  write("inventory/balances/default/"+itemCode,{quantity:12,value:1200,averageCost:100});
+  write("documents/JRN-CANCELLED-ADD-RECON",{id:"JRN-CANCELLED-ADD-RECON",type:"journal",status:"pending_review",sourceType:"manual",number:"JRN-CANCELLED-ADD-RECON"});
+  write("inventory/movements/MOV-CANCELLED-ADD-RECON",{
+    id:"MOV-CANCELLED-ADD-RECON",date:"2026-11-19",journalId:"JRN-CANCELLED-ADD-RECON",
+    unpostJournalId:"JRN-CANCELLED-ADD-RECON",itemCode,warehouseCode:"default",kind:"purchase",
+    quantity:12,value:1200,unitCost:100,cancelledByJournalUnpost:true
+  });
+  const result=await invoke("GET","?resource=inventoryReconciliation");
+  const row=result.report.items.find(item=>item.itemCode===itemCode);
+  assert.ok(row,"the stored item must remain visible in the reconciliation report");
+  assert.equal(row.inactiveMovementCount,1);
+  assert.equal(row.inactiveMovementQuantity,12);
+  assert.equal(row.inactiveMovementValue,1200);
+  assert.equal(row.inactiveUnpostMovementCount,1);
+  assert.equal(row.inactiveUnpostMovementValue,1200);
+  assert.equal(row.inactiveMovementDetails[0].direction,"إضافة / وارد");
+  assert.equal(row.inactiveMovementDetails[0].linkedJournalId,"JRN-CANCELLED-ADD-RECON");
+  assert.equal(row.inactiveMovementDetails[0].linkedJournalStatus,"pending_review");
+  assert.equal(result.report.totals.activeMovementValue,baseline.report.totals.activeMovementValue,"cancelled movements must not be included in active totals");
+  assert.equal(read("inventory/balances/default/"+itemCode+"/value"),1200,"the read-only report must not alter stored stock");
+});
+
 test("inventory reconciliation reports negative saved stock, movement differences and account 1300 mismatches without changing data", async () => {
   await invoke("GET","?resource=bootstrap");
   const currentBalances=read("inventory/balances")||{},currentMovements=read("inventory/movements")||{},currentJournals=read("journals")||{};
