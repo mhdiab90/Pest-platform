@@ -495,7 +495,7 @@ function buildInventoryReconciliationReport(balances,movements,journals,document
  const ensureGroup=(warehouseCode,itemCode)=>{
   const warehouse=String(warehouseCode||"default"),item=String(itemCode||"");
   const key=warehouse+"|"+item;
-  if(!groups.has(key))groups.set(key,{warehouseCode:warehouse,itemCode:item,stored:null,movements:[]});
+  if(!groups.has(key))groups.set(key,{warehouseCode:warehouse,itemCode:item,stored:null,movements:[],inactiveMovements:[]});
   return groups.get(key);
  };
  Object.entries(balances||{}).forEach(([warehouseCode,warehouseRows])=>{
@@ -515,9 +515,13 @@ function buildInventoryReconciliationReport(balances,movements,journals,document
  collectAdjustmentJournals(journals);collectAdjustmentJournals(documents);
  const movementJournalTotals=new Map();
  Object.entries(movements||{}).forEach(([movementKey,movement])=>{
-  if(!inventoryMovementIsActive(movement)||!String(movement.itemCode||""))return;
+  if(!movement||typeof movement!=="object"||!String(movement.itemCode||""))return;
   const row={key:String(movementKey),...movement};
   const group=ensureGroup(row.warehouseCode,row.itemCode);
+  if(!inventoryMovementIsActive(movement)){
+   group.inactiveMovements.push(row);
+   return;
+  }
   group.movements.push(row);activeMovementRows.push(row);
   const invoice=row.invoiceId?documents&&documents[String(row.invoiceId)]:null;
   const linkedJournalId=String(row.inventoryAdjustmentJournalId||row.adjustmentJournalId||row.costOfGoodsSoldJournalId||row.journalId||invoice&&(invoice.journalId||invoice.cogsJournalId)||row.stockIssueId||adjustmentJournalByMovement.get(String(row.id||movementKey))||"");
@@ -542,6 +546,23 @@ function buildInventoryReconciliationReport(balances,movements,journals,document
   });
   movementQuantity=rnd(movementQuantity+qty);movementValue=rnd(movementValue+value);
   const stored=group.stored||{},storedQuantity=Number(stored.quantity||0),storedValue=Number(stored.value||0);
+  const inactiveRows=group.inactiveMovements.slice().sort((a,b)=>String(a.date||"").localeCompare(String(b.date||""))||Number(a.createdAt||0)-Number(b.createdAt||0)||String(a.key).localeCompare(String(b.key)));
+  const inactiveMovementQuantity=rnd(inactiveRows.reduce((sum,row)=>sum+Number(row.quantity||0),0));
+  const inactiveMovementValue=rnd(inactiveRows.reduce((sum,row)=>sum+Number(row.value||0),0));
+  const inactiveMovementDetails=inactiveRows.slice(0,20).map(row=>{
+   const invoice=row.invoiceId?documents&&documents[String(row.invoiceId)]:null;
+   const linkedJournalId=String(row.unpostJournalId||row.inventoryAdjustmentJournalId||row.adjustmentJournalId||row.costOfGoodsSoldJournalId||row.journalId||row.stockIssueId||invoice&&(invoice.journalId||invoice.cogsJournalId)||"");
+   const linkedRecord=linkedJournalId&&((documents&&documents[linkedJournalId])||(journals&&journals[linkedJournalId]))||invoice||null;
+   const cancellationReason=row.cancelledByJournalUnpost?"فك ترحيل قيد":row.cancelledByJournalDeletion?"حذف قيد":row.reversedByJournalId?"عكس بقيد":row.cancelledAt?"إلغاء مسجل":row.deletedAt?"حذف مسجل":"غير نشط";
+   return {
+    movementId:String(row.id||row.key),date:String(row.date||""),kind:String(row.kind||""),
+    direction:Number(row.quantity||0)>0?"إضافة / وارد":Number(row.quantity||0)<0?"صرف / صادر":"تسوية كمية صفرية",
+    quantity:rnd(Number(row.quantity||0)),value:rnd(Number(row.value||0)),cancellationReason,
+    linkedJournalId,linkedJournalNumber:String(linkedRecord&&(linkedRecord.number||linkedRecord.journalNumber)||linkedJournalId||""),
+    linkedJournalStatus:String(linkedRecord&&linkedRecord.status||"غير معروف"),
+    linkedJournalSourceType:String(linkedRecord&&linkedRecord.sourceType||"")
+   };
+  });
   const quantityDifference=rnd(storedQuantity-qty),valueDifference=rnd(storedValue-value),issues=[];
   if(storedQuantity< -0.005||storedValue< -0.01){issues.push("negative_stored_balance");negativeItemCount+=1;}
   if(firstNegative)issues.push("chronological_movement_became_negative");
@@ -554,7 +575,11 @@ function buildInventoryReconciliationReport(balances,movements,journals,document
    warehouseCode:group.warehouseCode,itemCode:group.itemCode,
    storedQuantity:rnd(storedQuantity),storedValue:rnd(storedValue),averageCost:Number(stored.averageCost||0),
    movementQuantity:rnd(qty),movementValue:rnd(value),quantityDifference,valueDifference,
-   activeMovementCount:rows.length,firstNegative,issues
+   activeMovementCount:rows.length,firstNegative,issues,
+   inactiveMovementCount:inactiveRows.length,inactiveMovementQuantity,inactiveMovementValue,
+   inactiveUnpostMovementCount:inactiveRows.filter(row=>Boolean(row.cancelledByJournalUnpost)).length,
+   inactiveUnpostMovementValue:rnd(inactiveRows.filter(row=>Boolean(row.cancelledByJournalUnpost)).reduce((sum,row)=>sum+Number(row.value||0),0)),
+   inactiveMovementDetails
   });
  }
  const journalChecks=[];
