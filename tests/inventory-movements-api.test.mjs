@@ -198,6 +198,26 @@ test("repairing an unposted stock issue accepts its explicit stock issue metadat
  assert.equal(h.read("inventory/movements/MOV-STALE-ISSUE-NO-TYPE/cancelledByJournalUnpost"),true);
 });
 
+test("repairing an unposted stock issue reports precise balance diagnostics without changing stock when the snapshot check fails",async()=>{
+ const issueId="JRN-STALE-ISSUE-DIAGNOSTIC";
+ const movement={id:"MOV-STALE-ISSUE-DIAGNOSTIC",date:"2025-12-02",itemCode:"ITEM-1",warehouseCode:"MAIN",kind:"sale",quantity:-3,value:-300,unitCost:100,createdAt:2,stockIssueId:issueId,journalId:issueId};
+ const h=makeHarness({movement,stock:{quantity:6,value:650,averageCost:108.33}});
+ h.database.documents[issueId]={
+  id:issueId,type:"journal",sourceType:"stockIssue",status:"pending_review",date:"2025-12-02",createdAt:1,unpostedAt:5,
+  stockIssueChange:{
+   lines:[{itemCode:"ITEM-1",warehouseCode:"MAIN",quantity:3,value:300}],
+   stockSnapshots:{"MAIN|ITEM-1":{quantity:10,value:1000,averageCost:100}}
+  }
+ };
+ await assert.rejects(
+  ()=>h.invoke({action:"repairUnpostedStockIssueMovements",id:issueId}),
+  error=>/لقطة ما قبل الصرف/.test(error.message)&&/الرصيد الحالي/.test(error.message)&&/الفرق الحالي عن المتوقع/.test(error.message)
+ );
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-1").quantity,6);
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-1").value,650);
+ assert.equal(h.read("inventory/movements/MOV-STALE-ISSUE-DIAGNOSTIC/cancelledByJournalUnpost"),null);
+});
+
 test("repairing an unposted stock issue refuses to overwrite later inventory movements",async()=>{
  const issueId="JRN-STALE-ISSUE-LATER";
  const movement={id:"MOV-STALE-ISSUE-LATER",date:"2025-12-02",itemCode:"ITEM-1",warehouseCode:"MAIN",kind:"sale",quantity:-3,value:-300,unitCost:100,createdAt:2,stockIssueId:issueId,journalId:issueId};
