@@ -3849,3 +3849,87 @@ test("chart of accounts supports multi-level parent coding and rejects invalid o
   assert.equal(read("chartOfAccounts/"+groupOne).parentCode||"","", "rejected cyclic update must preserve the original root account");
   assert.equal(read("chartOfAccounts/"+groupTwo).isGroup,true,"a group with children must remain a group");
 });
+
+
+test("unposting a purchase addition is blocked while its later stock issue is still posted, then both can be unposted without a negative stock balance", async () => {
+  await invoke("GET","?resource=bootstrap");
+  const invoiceId="INV-ADD-BEFORE-ISSUE-UNPOST-01",purchaseJournalId="JRN-PURCHASE-ADD-UNPOST-01";
+  const issueId="JRN-STOCK-ISSUE-UNPOST-01",itemCode="ITEM-ADD-ISSUE-UNPOST-01";
+  const purchaseLines=[
+    {accountCode:"1300",debit:405824,credit:0,itemCode,warehouseCode:"default"},
+    {accountCode:"281",debit:0,credit:405824,partyType:"vendor",partyId:"VENDOR-ADD-ISSUE-01"}
+  ];
+  const issueLines=[
+    {accountCode:"5100",debit:405824,credit:0,itemCode,warehouseCode:"default"},
+    {accountCode:"1300",debit:0,credit:405824,itemCode,warehouseCode:"default"}
+  ];
+  write("documents/"+invoiceId,{
+    id:invoiceId,type:"invoice",invoiceType:"purchase",status:"posted",date:"2026-11-01",
+    number:"PUR-ADD-ISSUE-UNPOST-01",journalId:purchaseJournalId,
+    lines:[{kind:"stock",itemCode,quantity:10,unitPrice:40582.4}]
+  });
+  write("journals/"+purchaseJournalId,{
+    id:purchaseJournalId,type:"journal",status:"posted",date:"2026-11-01",sourceType:"invoice",sourceId:invoiceId,lines:purchaseLines
+  });
+  const stockIssue={
+    id:issueId,type:"journal",status:"posted",date:"2026-11-20",sourceType:"stockIssue",
+    stockIssueChange:{scope:"internal",lines:[{itemCode,warehouseCode:"default",quantity:10,value:405824}]},
+    lines:issueLines
+  };
+  write("documents/"+issueId,stockIssue);
+  write("journals/"+issueId,stockIssue);
+  write("inventory/balances/default/"+itemCode,{quantity:0,value:0,averageCost:0});
+  write("inventory/movements/MOV-PURCHASE-ADD-UNPOST-01",{
+    id:"MOV-PURCHASE-ADD-UNPOST-01",date:"2026-11-01",invoiceId,journalId:purchaseJournalId,
+    itemCode,warehouseCode:"default",kind:"purchase",quantity:10,value:405824,unitCost:40582.4,createdAt:10
+  });
+  write("inventory/movements/MOV-STOCK-ISSUE-UNPOST-01",{
+    id:"MOV-STOCK-ISSUE-UNPOST-01",date:"2026-11-20",stockIssueId:issueId,journalId:issueId,
+    itemCode,warehouseCode:"default",kind:"sale",quantity:-10,value:-405824,unitCost:40582.4,createdAt:20
+  });
+
+  await assert.rejects(
+    () => invoke("POST","",{action:"unpostJournal",id:purchaseJournalId,reason:"Unpost purchase addition before the later issue"}),
+    /فك ترحيل قيود الصرف والاستهلاك المرتبطة أولًا/
+  );
+  assert.equal(read("journals/"+purchaseJournalId+"/status"),"posted");
+  assert.equal(read("journals/"+issueId+"/status"),"posted");
+  assert.equal(read("inventory/balances/default/"+itemCode+"/quantity"),0);
+  assert.equal(read("inventory/movements/MOV-PURCHASE-ADD-UNPOST-01/cancelledByJournalUnpost"),null);
+
+  const issueResult=await invoke("POST","",{action:"unpostJournal",id:issueId,reason:"Unpost stock issue first"});
+  assert.equal(issueResult.unposted,true);
+  assert.equal(read("inventory/balances/default/"+itemCode+"/quantity"),10);
+  assert.equal(read("inventory/balances/default/"+itemCode+"/value"),405824);
+  assert.equal(read("inventory/movements/MOV-STOCK-ISSUE-UNPOST-01/cancelledByJournalUnpost"),true);
+  assert.equal(read("inventory/movements/MOV-STOCK-ISSUE-UNPOST-01/cancelledByJournalDeletion"),null);
+
+  const purchaseResult=await invoke("POST","",{action:"unpostJournal",id:purchaseJournalId,reason:"Unpost purchase addition after the issue"});
+  assert.equal(purchaseResult.unposted,true);
+  assert.equal(read("inventory/balances/default/"+itemCode+"/quantity"),0);
+  assert.equal(read("inventory/balances/default/"+itemCode+"/value"),0);
+  assert.equal(read("inventory/movements/MOV-PURCHASE-ADD-UNPOST-01/cancelledByJournalUnpost"),true);
+  assert.equal(read("inventory/movements/MOV-PURCHASE-ADD-UNPOST-01/cancelledByJournalDeletion"),null);
+});
+
+test("inventory reconciliation reports negative saved stock, movement differences and account 1300 mismatches without changing data", async () => {
+  await invoke("GET","?resource=bootstrap");
+  const itemCode="ITEM-RECONCILIATION-NEGATIVE-405824";
+  write("inventory/balances/default/"+itemCode,{quantity:-10,value:-405824,averageCost:40582.4});
+  write("journals/RECONCILIATION-POSTED-JOURNAL",{
+    id:"RECONCILIATION-POSTED-JOURNAL",type:"journal",status:"posted",date:"2026-11-20",
+    lines:[{accountCode:"6100",debit:100,credit:0},{accountCode:"281",debit:0,credit:100}]
+  });
+  write("inventory/movements/MOV-RECONCILIATION-UNLINKED",{
+    id:"MOV-RECONCILIATION-UNLINKED",date:"2026-11-20",journalId:"RECONCILIATION-POSTED-JOURNAL",
+    itemCode,warehouseCode:"default",kind:"purchase",quantity:1,value:100
+  });
+  const result=await invoke("GET","?resource=inventoryReconciliation");
+  assert.equal(result.report.totals.storedValue,-405824);
+  assert.equal(result.report.totals.account1300Net,0);
+  assert.equal(result.report.totals.storedMinusMovements,-405924);
+  assert.ok(result.report.issues.some(row=>row.code==="negative_item_balances"));
+  assert.ok(result.report.issues.some(row=>row.code==="inventory_control_mismatch"));
+  assert.ok(result.report.journalChecks.some(row=>row.journalId==="RECONCILIATION-POSTED-JOURNAL"&&row.issues.includes("movement_value_differs_from_account_1300")));
+  assert.equal(read("inventory/balances/default/"+itemCode+"/value"),-405824,"the audit endpoint must not alter saved stock");
+});
