@@ -486,6 +486,107 @@ function inventoryLedgerControlValue(journals){
  return rnd(value);
 }
 
+function buildInventoryReconciliationReport(balances,movements,journals,documents){
+ const groups=new Map(),activeMovementRows=[];
+ const ensureGroup=(warehouseCode,itemCode)=>{
+  const warehouse=String(warehouseCode||"default"),item=String(itemCode||"");
+  const key=warehouse+"|"+item;
+  if(!groups.has(key))groups.set(key,{warehouseCode:warehouse,itemCode:item,stored:null,movements:[]});
+  return groups.get(key);
+ };
+ Object.entries(balances||{}).forEach(([warehouseCode,warehouseRows])=>{
+  Object.entries(warehouseRows||{}).forEach(([itemCode,stock])=>{
+   if(!stock||typeof stock!=="object")return;
+   ensureGroup(warehouseCode,itemCode).stored=stock;
+  });
+ });
+ const movementJournalTotals=new Map();
+ Object.entries(movements||{}).forEach(([movementKey,movement])=>{
+  if(!inventoryMovementIsActive(movement)||!String(movement.itemCode||""))return;
+  const row={key:String(movementKey),...movement};
+  const group=ensureGroup(row.warehouseCode,row.itemCode);
+  group.movements.push(row);activeMovementRows.push(row);
+  const invoice=row.invoiceId?documents&&documents[String(row.invoiceId)]:null;
+  const linkedJournalId=String(row.costOfGoodsSoldJournalId||row.journalId||invoice&&(invoice.journalId||invoice.cogsJournalId)||row.stockIssueId||"");
+  if(linkedJournalId){
+   const linked=movementJournalTotals.get(linkedJournalId)||{journalId:linkedJournalId,value:0,quantity:0,movementCount:0,movementIds:[],itemCodes:new Set()};
+   linked.value=rnd(linked.value+Number(row.value||0));
+   linked.quantity=rnd(linked.quantity+Number(row.quantity||0));
+   linked.movementCount+=1;
+   if(linked.movementIds.length<20)linked.movementIds.push(String(movementKey));
+   linked.itemCodes.add(String(row.itemCode||""));
+   movementJournalTotals.set(linkedJournalId,linked);
+  }
+ });
+ let movementQuantity=0,movementValue=0,negativeItemCount=0,storedMovementMismatchCount=0;
+ const itemRows=[];
+ for(const group of groups.values()){
+  const rows=group.movements.slice().sort((a,b)=>String(a.date||"").localeCompare(String(b.date||""))||Number(a.createdAt||0)-Number(b.createdAt||0)||String(a.key).localeCompare(String(b.key)));
+  let qty=0,value=0,firstNegative=null;
+  rows.forEach(row=>{
+   qty=rnd(qty+Number(row.quantity||0));value=rnd(value+Number(row.value||0));
+   if(!firstNegative&&(qty< -0.005||value< -0.01))firstNegative={date:String(row.date||""),movementId:String(row.id||row.key),quantity:qty,value};
+  });
+  movementQuantity=rnd(movementQuantity+qty);movementValue=rnd(movementValue+value);
+  const stored=group.stored||{},storedQuantity=Number(stored.quantity||0),storedValue=Number(stored.value||0);
+  const quantityDifference=rnd(storedQuantity-qty),valueDifference=rnd(storedValue-value),issues=[];
+  if(storedQuantity< -0.005||storedValue< -0.01){issues.push("negative_stored_balance");negativeItemCount+=1;}
+  if(firstNegative)issues.push("chronological_movement_became_negative");
+  if(Math.abs(quantityDifference)>0.005||Math.abs(valueDifference)>0.01){
+   issues.push(rows.length?"stored_balance_differs_from_active_movements":"stored_balance_has_no_active_movement");
+   storedMovementMismatchCount+=1;
+  }
+  if(!rows.length&&!group.stored)continue;
+  itemRows.push({
+   warehouseCode:group.warehouseCode,itemCode:group.itemCode,
+   storedQuantity:rnd(storedQuantity),storedValue:rnd(storedValue),averageCost:Number(stored.averageCost||0),
+   movementQuantity:rnd(qty),movementValue:rnd(value),quantityDifference,valueDifference,
+   activeMovementCount:rows.length,firstNegative,issues
+  });
+ }
+ const journalChecks=[];
+ let journalMismatchCount=0;
+ for(const row of movementJournalTotals.values()){
+  const journalId=row.journalId,record=(journals&&journals[journalId])||(documents&&documents[journalId])||null;
+  const journalNet=record&&Array.isArray(record.lines)?rnd(record.lines.filter(line=>String(line.accountCode||"")==="1300").reduce((sum,line)=>sum+Number(line.debit||0)-Number(line.credit||0),0)):0;
+  const issues=[];
+  if(!record)issues.push("linked_journal_missing");
+  else if(record.status!=="posted")issues.push("movement_linked_to_unposted_journal");
+  if(record&&record.status==="posted"&&Math.abs(journalNet-row.value)>0.01)issues.push("movement_value_differs_from_account_1300");
+  if(issues.length)journalMismatchCount+=1;
+  journalChecks.push({
+   journalId,journalNumber:String(record&&(record.number||record.journalNumber)||journalId),
+   sourceType:String(record&&record.sourceType||""),status:String(record&&record.status||"missing"),
+   movementValue:rnd(row.value),journal1300Net:rnd(journalNet),difference:rnd(row.value-journalNet),
+   movementCount:row.movementCount,itemCodes:Array.from(row.itemCodes),issues
+  });
+ }
+ const manualUnlinkedMovements=activeMovementRows.filter(row=>!row.costOfGoodsSoldJournalId&&!row.journalId&&!row.stockIssueId&&!(row.invoiceId&&documents&&documents[String(row.invoiceId)]&&documents[String(row.invoiceId)].journalId));
+ const storedTotal=inventorySubledgerTotal(balances||{}),ledgerTotal=inventoryLedgerControlValue(journals||{});
+ const issues=[];
+ if(negativeItemCount)issues.push({code:"negative_item_balances",count:negativeItemCount,label:"توجد أرصدة مخزنية سالبة."});
+ if(storedMovementMismatchCount)issues.push({code:"stored_movement_mismatch",count:storedMovementMismatchCount,label:"أرصدة الشاشة لا تطابق صافي الحركات النشطة."});
+ if(journalMismatchCount)issues.push({code:"movement_journal_mismatch",count:journalMismatchCount,label:"حركات مخزون لا تطابق القيود المرحّلة على حساب 1300."});
+ if(Math.abs(storedTotal.value-ledgerTotal)>0.01)issues.push({code:"inventory_control_mismatch",count:1,label:"إجمالي قيمة المخزون لا يطابق رصيد حساب 1300."});
+ itemRows.sort((a,b)=>Math.abs(b.valueDifference)-Math.abs(a.valueDifference)||Math.abs(b.quantityDifference)-Math.abs(a.quantityDifference));
+ journalChecks.sort((a,b)=>Math.abs(b.difference)-Math.abs(a.difference));
+ return {
+  generatedAt:Date.now(),controlAccountCode:"1300",
+  totals:{
+   storedQuantity:storedTotal.quantity,storedValue:storedTotal.value,
+   activeMovementQuantity:rnd(movementQuantity),activeMovementValue:rnd(movementValue),
+   account1300Net:ledgerTotal,
+   storedMinusMovements:rnd(storedTotal.value-movementValue),
+   storedMinusAccount1300:rnd(storedTotal.value-ledgerTotal),
+   movementsMinusAccount1300:rnd(movementValue-ledgerTotal)
+  },
+  counts:{itemRows:itemRows.length,negativeItemCount,storedMovementMismatchCount,journalMismatchCount,unlinkedMovementCount:manualUnlinkedMovements.length,activeMovementCount:activeMovementRows.length},
+  items:itemRows.slice(0,500),journalChecks:journalChecks.slice(0,300),
+  unlinkedMovements:manualUnlinkedMovements.slice(0,100).map(row=>({id:String(row.id||row.key),itemCode:String(row.itemCode||""),warehouseCode:String(row.warehouseCode||"default"),date:String(row.date||""),quantity:Number(row.quantity||0),value:Number(row.value||0)})),
+  issues
+ };
+}
+
 function normalizeJournalAnalyticLines(lines,chart){
  return (Array.isArray(lines)?lines:[]).map(line=>{
   const account=chart[txt(line&&line.accountCode||"",32)];
@@ -1289,6 +1390,13 @@ export async function handleFinancialRequest(ctx){
    return {items};
   }
   if(res==="inventory"){if(!hasFinanceArea("inventory","view")&&!hasFinanceArea("review","view")&&!hasFinanceArea("journal","view"))throw new Error("ليس لديك صلاحية عرض أرصدة المخزون.");return {items:(await adminRead("inventory"))||{}};}
+  if(res==="inventoryReconciliation"){
+   if(!hasFinanceArea("inventory","view")&&!hasFinanceArea("reports","view")&&!hasFinanceArea("journal","view"))throw new Error("ليس لديك صلاحية مطابقة أرصدة المخزون.");
+   const [balances,movements,journals,documents]=await Promise.all([
+    adminRead("inventory/balances"),adminRead("inventory/movements"),adminRead("journals"),adminRead("documents")
+   ]);
+   return {report:buildInventoryReconciliationReport(balances||{},movements||{},journals||{},documents||{})};
+  }
   if(res==="projects"){requireFinanceArea("inventory","view");return {items:adminReadRoot?(await adminReadRoot("projects"))||{}:{}};}
   if(res==="tax"){requireFinanceArea("tax","view");return {items:(await adminRead("tax"))||{}};}
   if(res==="audit"){requireFinanceArea("reports","view");return {items:(await adminRead("audit"))||{}};}
@@ -3138,13 +3246,12 @@ export async function handleFinancialRequest(ctx){
      for(const group of groups.values()){
       const stock=(await adminRead("inventory/balances/"+group.warehouse+"/"+group.item))||{quantity:0,value:0,averageCost:0};
       const nextQuantity=rnd(Number(stock.quantity||0)-group.quantity),nextValue=rnd(Number(stock.value||0)-group.value);
-      const nextAverageCost=Math.abs(nextQuantity)>0.005?rnd(nextValue/nextQuantity):0;
+      if(nextQuantity< -0.005||nextValue< -0.01)throw new Error("لا يمكن فك ترحيل فاتورة الإضافة للصنف "+group.item+" في المخزن "+group.warehouse+" لأن ذلك سيجعل رصيد المخزون سالبًا. فك ترحيل قيود الصرف والاستهلاك المرتبطة أولًا، ثم أعد المحاولة. لم يتم تعديل الأرصدة.");
+      const nextAverageCost=nextQuantity>0.005?rnd(nextValue/nextQuantity):0;
       updates["inventory/balances/"+group.warehouse+"/"+group.item]={
-       quantity:nextQuantity,value:nextValue,averageCost:nextAverageCost,updatedAt:now,lastJournalUnpostId:invoiceEntry.id,
-       ...(nextQuantity< -0.005||nextValue< -0.01?{unpostInventoryWarning:true}:{})
+       quantity:rnd(Math.max(0,nextQuantity)),value:rnd(Math.max(0,nextValue)),averageCost:nextAverageCost,updatedAt:now,lastJournalUnpostId:invoiceEntry.id
       };
-      stockEffects.push({invoiceId,warehouseCode:group.warehouse,itemCode:group.item,removedQuantity:rnd(group.quantity),removedValue:rnd(group.value),newQuantity:nextQuantity,newValue:nextValue});
-      if(nextQuantity< -0.005||nextValue< -0.01)warnings.push("الصنف "+group.item+" في المخزن "+group.warehouse+" أصبح رصيده سالبًا بعد فك الترحيل؛ راجع الحركات اللاحقة وتسوية المخزون.");
+      stockEffects.push({invoiceId,warehouseCode:group.warehouse,itemCode:group.item,removedQuantity:rnd(group.quantity),removedValue:rnd(group.value),newQuantity:rnd(Math.max(0,nextQuantity)),newValue:rnd(Math.max(0,nextValue))});
      }
     }else warnings.push("الفاتورة "+(invoice.number||invoiceId)+" لها قيد عكسي مرحّل ضمن المجموعة؛ لم يتم تعديل المخزون مرة ثانية.");
     relatedMovements.forEach(([movementKey,movement])=>{
@@ -3372,10 +3479,16 @@ export async function handleFinancialRequest(ctx){
     const issueRecords=family.filter(item=>item.record&&item.record.stockIssueChange&&item.posted);
     for(const issueRecord of issueRecords){
      const issueId=id(issueRecord.id),change=issueRecord.record.stockIssueChange,allMovements=(await adminRead("inventory/movements"))||{};
-     const linked=Object.entries(allMovements).filter(([key,movement])=>movement&&String(movement.stockIssueId||"")===issueId&&String(movement.journalId||"")===issueId&&!movement.cancelledByJournalDeletion);
+     const linked=Object.entries(allMovements).filter(([key,movement])=>movement&&String(movement.stockIssueId||"")===issueId&&String(movement.journalId||"")===issueId&&inventoryMovementIsActive(movement));
      const alreadyReversed=Boolean(issueRecord.record.reversedByJournalId&&deleteRecords.has(String(issueRecord.record.reversedByJournalId))||family.some(candidate=>String(candidate.record.reversalOf||"")===issueId&&candidate.posted));
      if(alreadyReversed){
-      linked.forEach(([movementKey])=>{updates["inventory/movements/"+id(movementKey)+"/cancelledByJournalDeletion"]=true;updates["inventory/movements/"+id(movementKey)+"/cancellationReason"]=reason;});
+      linked.forEach(([movementKey])=>{
+       updates["inventory/movements/"+id(movementKey)+"/cancelledByJournalUnpost"]=true;
+       updates["inventory/movements/"+id(movementKey)+"/unpostedAt"]=now;
+       updates["inventory/movements/"+id(movementKey)+"/unpostedBy"]=claims.sub;
+       updates["inventory/movements/"+id(movementKey)+"/unpostJournalId"]=issueId;
+       updates["inventory/movements/"+id(movementKey)+"/cancellationReason"]=reason;
+      });
       continue;
      }
      const groups=new Map();
@@ -3386,12 +3499,18 @@ export async function handleFinancialRequest(ctx){
       group.quantity+=Number(movement.quantity||0);group.value+=Number(movement.value||0);group.movements.push({key:movementKey,movement});groups.set(groupKey,group);
      });
      for(const group of groups.values()){
-      const laterMovement=Object.entries(allMovements).some(([key,movement])=>movement&&String(movement.warehouseCode||"default")===group.warehouse&&String(movement.itemCode||"")===group.item&&!group.movements.some(row=>String(row.key)===String(key))&&!movement.reversedByJournalId&&!movement.cancelledByJournalDeletion&&(String(movement.date||"")>String(issueRecord.record.date||"")||(String(movement.date||"")===String(issueRecord.record.date||"")&&Number(movement.createdAt||0)>Number(issueRecord.record.createdAt||0))));
+      const laterMovement=Object.entries(allMovements).some(([key,movement])=>inventoryMovementIsActive(movement)&&String(movement.warehouseCode||"default")===group.warehouse&&String(movement.itemCode||"")===group.item&&!group.movements.some(row=>String(row.key)===String(key))&&(String(movement.date||"")>String(issueRecord.record.date||"")||(String(movement.date||"")===String(issueRecord.record.date||"")&&Number(movement.createdAt||0)>Number(issueRecord.record.createdAt||0))));
       if(laterMovement)throw new Error("لا يمكن حذف قيد صرف الصنف "+group.item+" لأن له حركات مخزنية لاحقة. احذف أو اعكس الحركات اللاحقة أولًا.");
       const stock=(await adminRead("inventory/balances/"+group.warehouse+"/"+group.item))||{quantity:0,value:0,averageCost:0},nextQuantity=Number(stock.quantity||0)-group.quantity,nextValue=Number(stock.value||0)-group.value;
       if(nextQuantity< -0.005||nextValue< -0.01)throw new Error("حذف قيد الصرف سيؤدي إلى رصيد مخزني غير صالح للصنف "+group.item+".");
       updates["inventory/balances/"+group.warehouse+"/"+group.item]={quantity:rnd(Math.max(0,nextQuantity)),value:rnd(Math.max(0,nextValue)),averageCost:nextQuantity>0.005?rnd(nextValue/nextQuantity):0,updatedAt:now,updatedBy:claims.sub};
-      group.movements.forEach(row=>{updates["inventory/movements/"+id(row.key)+"/cancelledByJournalDeletion"]=true;updates["inventory/movements/"+id(row.key)+"/cancellationReason"]=reason;});
+      group.movements.forEach(row=>{
+       updates["inventory/movements/"+id(row.key)+"/cancelledByJournalUnpost"]=true;
+       updates["inventory/movements/"+id(row.key)+"/unpostedAt"]=now;
+       updates["inventory/movements/"+id(row.key)+"/unpostedBy"]=claims.sub;
+       updates["inventory/movements/"+id(row.key)+"/unpostJournalId"]=issueId;
+       updates["inventory/movements/"+id(row.key)+"/cancellationReason"]=reason;
+      });
       stockEffects.push({itemCode:group.item,warehouseCode:group.warehouse,quantityRestored:-group.quantity,valueRestored:-group.value});
      }
      if(change.sourceSalesJournalId){
