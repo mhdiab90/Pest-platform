@@ -435,3 +435,17 @@ test("a manual journal affecting account 1300 cannot be reversed without a stock
  const h=makeHarness({journals:{[original.id]:original}});
  await assert.rejects(()=>h.invoke({action:"reverseJournal",id:original.id}),/دون حركة مخزنية مرتبطة/);
 });
+
+
+test("a posted inventory adjustment reversal cannot be unposted or deleted independently of its stock movement",async()=>{
+ const {h,reversalId}=inventoryAdjustmentReversalFixture({reversalStatus:"posted"});
+ await assert.rejects(()=>h.invoke({action:"unpostJournal",id:reversalId}),/لا تفك ترحيله منفردًا/);
+ await assert.rejects(()=>h.invoke({action:"deleteJournal",id:reversalId}),/لا تحذف القيد منفردًا/);
+});
+
+test("opening inventory value cannot be entered as a standalone 1300 journal balance",async()=>{
+ const h=makeHarness();
+ await assert.rejects(()=>h.invoke({action:"submitOpeningBalances",date:"2025-12-01",lines:[
+  {accountCode:"1300",debit:100,credit:0}
+ ]}),/رصيد المخزون الافتتاحي يجب إدخاله من شاشة المخازن/);
+});
