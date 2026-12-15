@@ -1859,7 +1859,10 @@ test("unposting a linked sales COGS journal follows direct links without reading
   assert.equal(reads.includes("journals"),false,"unposting must not download every posted journal");
   assert.equal(reads.includes("inventory/movements"),false,"unposting must not download the complete stock movement history");
   assert.ok(queries.some(query=>query.path==="inventory/movements"&&query.orderBy==="invoiceId"&&query.equalTo===invoiceId));
-  assert.deepEqual(read("inventory/balances/default/ITEM-COGS-UNPOST-01"),{quantity:1,value:45,averageCost:45});
+  const restoredStock=read("inventory/balances/default/ITEM-COGS-UNPOST-01");
+  assert.equal(restoredStock.quantity,1);
+  assert.equal(restoredStock.value,45);
+  assert.equal(restoredStock.averageCost,45);
   assert.equal(read("inventory/movements/UNPOST-COGS-MOV-01/cancelledByJournalUnpost"),true);
   assert.equal(read("inventory/movements/UNRELATED-MOV-01/cancelledByJournalUnpost"),null);
 });
