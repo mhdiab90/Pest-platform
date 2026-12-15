@@ -6,6 +6,7 @@ import { isAllowedOrigin } from "../cloudflare/origin.js";
 const database = {};
 const adminPatchCalls = [];
 const adminReadCalls = [];
+const adminReadQueryCalls = [];
 const segments = path => String(path || "").split("/").filter(Boolean);
 function read(path) {
   return segments(path).reduce((value, key) => value && value[key] !== undefined ? value[key] : null, database);
@@ -22,6 +23,11 @@ function write(path, value) {
   else parent[key] = value;
 }
 async function adminRead(path) { adminReadCalls.push(String(path||"")); return read(path); }
+async function adminReadQuery(path, orderBy, equalTo) {
+  adminReadQueryCalls.push({path:String(path||""),orderBy:String(orderBy||""),equalTo:String(equalTo||"")});
+  const rows=read(path)||{};
+  return Object.fromEntries(Object.entries(rows).filter(([,value])=>value&&String(value[orderBy]||"")===String(equalTo||"")));
+}
 async function adminPatch(updates) {
   adminPatchCalls.push(updates);
   for (const [path, value] of Object.entries(updates)) write(path, value);
@@ -64,7 +70,7 @@ async function invoke(method, path, body, options = {}) {
     body:body || {},
     claims:requestClaims,profile:requestProfile,env,
     hasPermission:requestHasPermission,requirePermission:requestRequirePermission,
-    adminRead,adminPatch,adminReadRoot,adminPutRoot,adminPatchRoot,adminPatchRootAt
+    adminRead,adminReadQuery,adminPatch,adminReadRoot,adminPutRoot,adminPatchRoot,adminPatchRootAt
   });
 }
 
@@ -1826,6 +1832,9 @@ test("unposting a linked sales COGS journal follows direct links without reading
   const cogs={id:cogsId,type:"journal",status:"posted",date:"2026-11-18",sourceType:"salesInvoiceCogs",sourceId:invoiceId,relatedJournalId:saleId,lines:cogsLines};
   write("journals/"+saleId,sale);write("documents/"+saleId,sale);
   write("journals/"+cogsId,cogs);write("documents/"+cogsId,cogs);
+  write("inventory/movements/UNPOST-COGS-MOV-01",{id:"UNPOST-COGS-MOV-01",invoiceId,journalId:saleId,itemCode:"ITEM-COGS-UNPOST-01",warehouseCode:"default",quantity:-1,value:-45});
+  write("inventory/movements/UNRELATED-MOV-01",{id:"UNRELATED-MOV-01",invoiceId:"ANOTHER-INVOICE",journalId:"ANOTHER-JOURNAL",itemCode:"OTHER-ITEM",warehouseCode:"default",quantity:-2,value:-90});
+  write("inventory/balances/default/ITEM-COGS-UNPOST-01",{quantity:0,value:0,averageCost:0});
   for(const [id,lines] of [[saleId,saleLines],[cogsId,cogsLines]]){
     write("periods/2026-11/entries/"+id,{id,status:"posted",date:"2026-11-18"});
     lines.forEach((line,index)=>{
@@ -1834,9 +1843,9 @@ test("unposting a linked sales COGS journal follows direct links without reading
     });
   }
 
-  const readStart=adminReadCalls.length;
+  const readStart=adminReadCalls.length,queryStart=adminReadQueryCalls.length;
   const result=await invoke("POST","",{action:"unpostJournal",id:cogsId,reason:"Return linked sale and COGS journals to review"});
-  const reads=adminReadCalls.slice(readStart);
+  const reads=adminReadCalls.slice(readStart),queries=adminReadQueryCalls.slice(queryStart);
   assert.equal(result.unposted,true);
   assert.deepEqual(new Set(result.unpostedIds),new Set([saleId,cogsId]));
   assert.deepEqual(result.returnedInvoiceIds,[invoiceId]);
@@ -1848,6 +1857,11 @@ test("unposting a linked sales COGS journal follows direct links without reading
   assert.ok(reads.includes("documents/"+invoiceId));
   assert.equal(reads.includes("documents"),false,"unposting must not download every document record");
   assert.equal(reads.includes("journals"),false,"unposting must not download every posted journal");
+  assert.equal(reads.includes("inventory/movements"),false,"unposting must not download the complete stock movement history");
+  assert.ok(queries.some(query=>query.path==="inventory/movements"&&query.orderBy==="invoiceId"&&query.equalTo===invoiceId));
+  assert.deepEqual(read("inventory/balances/default/ITEM-COGS-UNPOST-01"),{quantity:1,value:45,averageCost:45});
+  assert.equal(read("inventory/movements/UNPOST-COGS-MOV-01/cancelledByJournalUnpost"),true);
+  assert.equal(read("inventory/movements/UNRELATED-MOV-01/cancelledByJournalUnpost"),null);
 });
 
 test("unposting an invoice journal returns its invoice to review and removes stock, supplier and GL posting effects", async () => {
