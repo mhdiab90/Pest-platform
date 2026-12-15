@@ -3070,16 +3070,16 @@ export async function handleFinancialRequest(ctx){
    requireFinanceArea("journal","delete");
    requireFinanceArea("review","edit");
    const journalId=id(body.id),reason=txt(body.reason||"فك الترحيل وإعادة المستند للمراجعة من سجل القيود اليومية",500);
-   const [firstDocument,firstPosted,allDocuments,allPosted]=await Promise.all([
-    adminRead("documents/"+journalId),adminRead("journals/"+journalId),adminRead("documents"),adminRead("journals")
+   // Load only the requested journal and follow its explicit relationship links.
+   // Reading the entire documents/ and journals/ trees here grows with the company
+   // history and can exhaust Worker memory/time during repeated unpost requests.
+   const [firstDocument,firstPosted]=await Promise.all([
+    adminRead("documents/"+journalId),adminRead("journals/"+journalId)
    ]);
    const firstTarget=firstPosted&&typeof firstPosted==="object"?{...firstPosted,type:"journal"}:firstDocument;
    if(!firstTarget||firstTarget.type!=="journal")throw new Error("القيد المطلوب فك ترحيله غير موجود.");
     await assertFinancialRecordYearOpen(firstTarget);
    if(firstTarget.inventoryMovementChange)throw new Error("هذا القيد مرتبط بتعديل حركة مخزون. عدّل أو صفّر الحركة من شاشة حركة المخزن بدل فك ترحيل القيد مباشرة.");
-   const allJournalRecords=new Map();
-   Object.entries(allDocuments||{}).forEach(([key,value])=>{if(value&&value.type==="journal")allJournalRecords.set(String(value.id||key),{record:value,posted:false});});
-   Object.entries(allPosted||{}).forEach(([key,value])=>{if(value&&typeof value==="object")allJournalRecords.set(String(value.id||key),{record:{...value,type:"journal"},posted:value.status==="posted"});});
    const familyMap=new Map(),pendingIds=[journalId];
    while(pendingIds.length){
     const currentId=id(pendingIds.shift());
@@ -3088,25 +3088,24 @@ export async function handleFinancialRequest(ctx){
     const current=currentPosted&&typeof currentPosted==="object"?{...currentPosted,type:"journal"}:currentDocument;
     if(!current||current.type!=="journal")continue;
     await assertFinancialRecordYearOpen(current);
-    const indexed=allJournalRecords.get(currentId);
-    familyMap.set(currentId,{id:currentId,record:current,posted:Boolean(currentPosted&&currentPosted.status==="posted"||indexed&&indexed.posted)});
+    const isPosted=Boolean(currentPosted&&currentPosted.status==="posted"||currentDocument&&currentDocument.status==="posted"||current.status==="posted");
+    familyMap.set(currentId,{id:currentId,record:current,posted:isPosted});
     [
      current.reversalJournalId,current.reversedByJournalId,current.revisedByJournalId,current.pendingRevisionId,
-     current.reversalOf,current.revisionOf
-    ].forEach(linkedId=>{if(linkedId&&!familyMap.has(String(linkedId))&&!pendingIds.includes(String(linkedId)))pendingIds.push(String(linkedId));});
-    allJournalRecords.forEach((candidate,candidateId)=>{
-     const linked=candidate&&candidate.record;
-     if(!linked||candidateId===currentId||familyMap.has(candidateId)||pendingIds.includes(candidateId))return;
-     const pointsToCurrent=[linked.reversalOf,linked.revisionOf,linked.reversedByJournalId,linked.revisedByJournalId,linked.relatedJournalId].some(value=>String(value||"")===currentId);
-     if(pointsToCurrent)pendingIds.push(candidateId);
+     current.reversalOf,current.revisionOf,current.relatedJournalId,current.relatedCogsJournalId,current.cogsJournalId,
+     current.sourceSalesJournalId,current.stockIssueChange&&current.stockIssueChange.sourceSalesJournalId
+    ].forEach(linkedId=>{
+     const linkedKey=String(linkedId||"");
+     if(linkedKey&&!familyMap.has(linkedKey)&&!pendingIds.includes(linkedKey))pendingIds.push(linkedKey);
     });
     if(familyMap.size>500)throw new Error("ارتباطات القيود تجاوزت 500 قيد. أوقف فك الترحيل وراجع تسلسل القيود.");
    }
    if(!familyMap.has(journalId))throw new Error("تعذر العثور على بيانات القيد المطلوب.");
    const family=[...familyMap.values()];
-   const sourceEntry=family.find(item=>!item.record.reversalOf&&!item.record.revisionOf&&
-    !["journalReversal","journalRevision"].includes(String(item.record.sourceType||"")))||
-    family.find(item=>!["journalReversal","journalRevision"].includes(String(item.record.sourceType||"")))||family[0];
+   const sourceEntry=family.find(item=>String(item.record.sourceType||"")==="invoice")||
+    family.find(item=>!item.record.reversalOf&&!item.record.revisionOf&&
+     !["journalReversal","journalRevision","salesInvoiceCogs","salesInvoiceCogsReversal","stockIssueReversal"].includes(String(item.record.sourceType||"")))||
+    family.find(item=>!["journalReversal","journalRevision","salesInvoiceCogs","salesInvoiceCogsReversal","stockIssueReversal"].includes(String(item.record.sourceType||"")))||family[0];
    const root=sourceEntry.record,rootId=sourceEntry.id,sourceType=String(root.sourceType||"manual"),sourceId=root.sourceId?id(root.sourceId):"";
    if(!family.some(item=>item.posted||item.record.status==="posted"))throw new Error("لا توجد قيود مرحّلة في هذه المجموعة لفك ترحيلها.");
    const updates={},stockEffects=[],warnings=[],returnedReviewIds=[],returnedInvoiceIds=[],rootPatches=[];
