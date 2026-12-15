@@ -3243,9 +3243,15 @@ export async function handleFinancialRequest(ctx){
     );
     if(laterMovement)throw new Error("الصنف "+group.item+" لديه حركة مخزنية لاحقة بعد قيد الصرف. عالج الحركة اللاحقة أولًا ثم أعد الإصلاح.");
     const current=(await adminRead("inventory/balances/"+group.warehouse+"/"+group.item))||{quantity:0,value:0,averageCost:0};
-    const expectedAfterQuantity=rnd(Number(snapshot.quantity)+group.quantity),expectedAfterValue=rnd(Number(snapshot.value)+group.value);
-    const quantityDifference=rnd(Number(current.quantity||0)-expectedAfterQuantity),valueDifference=rnd(Number(current.value||0)-expectedAfterValue);
-    if(Math.abs(quantityDifference)>0.005||Math.abs(valueDifference)>0.01){
+    const currentQuantity=Number(current.quantity||0),currentValue=Number(current.value||0);
+    const snapshotQuantity=rnd(Number(snapshot.quantity)),snapshotValue=rnd(Number(snapshot.value));
+    const expectedAfterQuantity=rnd(snapshotQuantity+group.quantity),expectedAfterValue=rnd(snapshotValue+group.value);
+    const expectedDoubleAppliedQuantity=rnd(snapshotQuantity+(2*group.quantity)),expectedDoubleAppliedValue=rnd(snapshotValue+(2*group.value));
+    const matchesSnapshot=Math.abs(currentQuantity-snapshotQuantity)<=0.005&&Math.abs(currentValue-snapshotValue)<=0.01;
+    const matchesSingleIssueEffect=Math.abs(currentQuantity-expectedAfterQuantity)<=0.005&&Math.abs(currentValue-expectedAfterValue)<=0.01;
+    const matchesLegacyDoubleIssueEffect=group.quantity< -0.005&&group.value< -0.01&&
+     Math.abs(currentQuantity-expectedDoubleAppliedQuantity)<=0.005&&Math.abs(currentValue-expectedDoubleAppliedValue)<=0.01;
+    if(!matchesSnapshot&&!matchesSingleIssueEffect&&!matchesLegacyDoubleIssueEffect){
      const otherActiveMovements=Object.entries(allMovements).filter(([movementKey,movement])=>
       inventoryMovementIsActive(movement)&&
       String(movement.warehouseCode||"default")===group.warehouse&&
@@ -3255,20 +3261,21 @@ export async function handleFinancialRequest(ctx){
      const movementSamples=otherActiveMovements.slice(0,3).map(([movementKey,movement])=>
       String(movement.id||movementKey)+" ["+String(movement.date||"—")+"] كمية "+Number(movement.quantity||0).toFixed(3)+" / قيمة "+Number(movement.value||0).toFixed(2)
      );
-     const alreadyAtSnapshot=Math.abs(Number(current.quantity||0)-Number(snapshot.quantity||0))<=0.005&&Math.abs(Number(current.value||0)-Number(snapshot.value||0))<=0.01;
+     const quantityDifference=rnd(currentQuantity-expectedAfterQuantity),valueDifference=rnd(currentValue-expectedAfterValue);
      const diagnostic=[
-      "لقطة ما قبل الصرف: كمية "+Number(snapshot.quantity||0).toFixed(3)+"، قيمة "+Number(snapshot.value||0).toFixed(2),
+      "لقطة ما قبل الصرف: كمية "+snapshotQuantity.toFixed(3)+"، قيمة "+snapshotValue.toFixed(2),
       "حركات القيد النشطة: كمية "+Number(group.quantity||0).toFixed(3)+"، قيمة "+Number(group.value||0).toFixed(2),
-      "الرصيد الحالي: كمية "+Number(current.quantity||0).toFixed(3)+"، قيمة "+Number(current.value||0).toFixed(2),
-      "المتوقع مع بقاء أثر الصرف: كمية "+expectedAfterQuantity.toFixed(3)+"، قيمة "+expectedAfterValue.toFixed(2),
-      "الفرق الحالي عن المتوقع: كمية "+quantityDifference.toFixed(3)+"، قيمة "+valueDifference.toFixed(2),
-      "حركات نشطة أخرى للصنف: "+otherActiveMovements.length+(movementSamples.length?" ("+movementSamples.join("؛ ")+")":""),
-      alreadyAtSnapshot?"تنبيه: الرصيد الحالي يطابق لقطة ما قبل الصرف؛ قد يكون قد أُعيد سابقًا بينما حركات القيد لا تزال نشطة.":""
-     ].filter(Boolean).join(" | ");
+      "الرصيد الحالي: كمية "+currentQuantity.toFixed(3)+"، قيمة "+currentValue.toFixed(2),
+      "المتوقع مع بقاء أثر الصرف مرة واحدة: كمية "+expectedAfterQuantity.toFixed(3)+"، قيمة "+expectedAfterValue.toFixed(2),
+      "المتوقع إذا طُبق أثر الصرف مرتين: كمية "+expectedDoubleAppliedQuantity.toFixed(3)+"، قيمة "+expectedDoubleAppliedValue.toFixed(2),
+      "الفرق الحالي عن المتوقع مرة واحدة: كمية "+quantityDifference.toFixed(3)+"، قيمة "+valueDifference.toFixed(2),
+      "حركات نشطة أخرى للصنف: "+otherActiveMovements.length+(movementSamples.length?" ("+movementSamples.join("؛ ")+")":"")
+     ].join(" | ");
      throw new Error("توقف الإصلاح الآمن للصنف "+group.item+". لم يتم تعديل أي رصيد. "+diagnostic);
     }
-    if(Number(snapshot.quantity)<-0.005||Number(snapshot.value)<-0.01)throw new Error("الرصيد المحفوظ قبل الصرف للصنف "+group.item+" كان سالبًا بالفعل؛ يحتاج إلى مراجعة مستقلة.");
-    updates["inventory/balances/"+group.warehouse+"/"+group.item]={...snapshot,quantity:rnd(Number(snapshot.quantity)),value:rnd(Number(snapshot.value)),averageCost:rnd(Number(snapshot.averageCost)),updatedAt:now,updatedBy:claims.sub,lastStockIssueUnpostRepairId:journalId};
+    if(snapshotQuantity< -0.005||snapshotValue< -0.01)throw new Error("الرصيد المحفوظ قبل الصرف للصنف "+group.item+" كان سالبًا بالفعل؛ يحتاج إلى مراجعة مستقلة.");
+    const repairMode=matchesLegacyDoubleIssueEffect?"legacy_double_issue_effect":matchesSnapshot?"balance_already_at_snapshot":"single_issue_effect";
+    updates["inventory/balances/"+group.warehouse+"/"+group.item]={...snapshot,quantity:snapshotQuantity,value:snapshotValue,averageCost:rnd(Number(snapshot.averageCost)),updatedAt:now,updatedBy:claims.sub,lastStockIssueUnpostRepairId:journalId};
     group.movements.forEach(row=>{
      updates["inventory/movements/"+id(row.key)+"/cancelledByJournalUnpost"]=true;
      updates["inventory/movements/"+id(row.key)+"/unpostedAt"]=now;
@@ -3276,11 +3283,16 @@ export async function handleFinancialRequest(ctx){
      updates["inventory/movements/"+id(row.key)+"/unpostJournalId"]=journalId;
      updates["inventory/movements/"+id(row.key)+"/cancellationReason"]="استعادة آمنة لأثر قيد صرف أُعيد للمراجعة.";
     });
-    stockEffects.push({warehouseCode:group.warehouse,itemCode:group.item,restoredQuantity:rnd(-group.quantity),restoredValue:rnd(-group.value),newQuantity:rnd(Number(snapshot.quantity)),newValue:rnd(Number(snapshot.value)),movementIds:group.movements.map(row=>row.key)});
+    stockEffects.push({warehouseCode:group.warehouse,itemCode:group.item,repairMode,currentQuantity,currentValue,expectedAfterQuantity,expectedAfterValue,expectedDoubleAppliedQuantity,expectedDoubleAppliedValue,restoredQuantity:rnd(-group.quantity),restoredValue:rnd(-group.value),newQuantity:snapshotQuantity,newValue:snapshotValue,movementIds:group.movements.map(row=>row.key)});
    }
    updates["audit/"+uid("AUD")]={action:"repair_unposted_stock_issue_movement_effects",documentId:journalId,uid:claims.sub,createdAt:now,stockEffects};
    await adminPatch(updates);
-   return {success:true,repaired:true,id:journalId,restoredItems:stockEffects.length,stockEffects};
+   return {
+    success:true,repaired:true,id:journalId,restoredItems:stockEffects.length,
+    legacyDoubleAppliedItems:stockEffects.filter(row=>row.repairMode==="legacy_double_issue_effect").length,
+    alreadyAtSnapshotItems:stockEffects.filter(row=>row.repairMode==="balance_already_at_snapshot").length,
+    stockEffects
+   };
   }
    if(action==="unpostJournal"){
    requireFinanceArea("journal","delete");
