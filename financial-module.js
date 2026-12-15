@@ -5842,6 +5842,13 @@ const submitStockIssueDraft=async(issueId)=>{
    h("td",{className:"p-2"},row.id),h("td",{className:"p-2"},row.itemCode),h("td",{className:"p-2"},row.warehouseCode),
    h("td",{className:"p-2"},row.date||"—"),h("td",{className:"p-2 text-end"},fmt(row.quantity)),h("td",{className:"p-2 text-end"},fmt(row.value))
   ));
+  const reconciliationInactiveRows=(inventoryReconciliation&&inventoryReconciliation.items||[]).flatMap((item,itemIndex)=>(item.inactiveMovementDetails||[]).map((movement,index)=>h("tr",{key:"inventory-recon-inactive-"+itemIndex+"-"+index,className:"border-t"},
+   h("td",{className:"p-2 whitespace-nowrap"},item.itemCode),h("td",{className:"p-2"},movement.movementId),
+   h("td",{className:"p-2"},movement.date||"—"),h("td",{className:"p-2"},movement.direction+" · "+movement.cancellationReason),
+   h("td",{className:"p-2 text-end"},fmt(movement.quantity)),h("td",{className:"p-2 text-end"},fmt(movement.value)),
+   h("td",{className:"p-2"},movement.linkedJournalNumber||movement.linkedJournalId||"—"),
+   h("td",{className:"p-2"},movement.linkedJournalStatus||"—")
+  )));
   const reconciliationReport=inventoryReconciliation?h("div",{className:"space-y-3"},
    h("div",{className:"grid grid-cols-2 md:grid-cols-5 gap-2"},
     metric("قيمة الأرصدة المحفوظة",fmt(inventoryReconciliation.totals&&inventoryReconciliation.totals.storedValue)),
@@ -5863,7 +5870,8 @@ const submitStockIssueDraft=async(issueId)=>{
     :h("div",{className:"rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-xs font-semibold text-emerald-900"},"لا توجد فروق جوهرية في إجمالي قيمة المخزون أو الحركات التي تم فحصها."),
    panel("فروق الأرصدة حسب الصنف والمخزن","القيمة المحفوظة في شاشة المخزن مقارنة بصافي الحركات النشطة، مع إظهار أول نقطة ظهر عندها رصيد سالب.",table(["الصنف","المخزن","كمية الشاشة","كمية الحركات","فرق الكمية","قيمة الشاشة","قيمة الحركات","فرق القيمة","الملاحظة","بداية المشكلة"],reconciliationItems.length?reconciliationItems:[h("tr",{key:"inventory-recon-items-empty"},h("td",{colSpan:10,className:"p-3 text-center text-slate-400"},"لا توجد فروق بين الأرصدة والحركات النشطة."))])),
    panel("مطابقة الحركات مع قيود الأستاذ","يقارن قيمة الحركات المرتبطة بصافي السطور على حساب 1300 في القيد المرتبط.",table(["رقم القيد","المصدر","الحالة","قيمة الحركة","صافي 1300","الفرق","الملاحظة","الأصناف","إجراء"],reconciliationJournalRows.length?reconciliationJournalRows:[h("tr",{key:"inventory-recon-journal-empty"},h("td",{colSpan:9,className:"p-3 text-center text-slate-400"},"لا توجد فروق في القيود المرتبطة بالحركات."))])),
-   reconciliationUnlinkedRows.length?panel("حركات تحتاج إلى مراجعة الربط","حركات نشطة لم يظهر لها رقم قيد أو فاتورة مصدر واضحة.",table(["معرّف الحركة","الصنف","المخزن","التاريخ","الكمية","القيمة"],reconciliationUnlinkedRows)):null
+   reconciliationUnlinkedRows.length?panel("حركات تحتاج إلى مراجعة الربط","حركات نشطة لم يظهر لها رقم قيد أو فاتورة مصدر واضحة.",table(["معرّف الحركة","الصنف","المخزن","التاريخ","الكمية","القيمة"],reconciliationUnlinkedRows)):null,
+   reconciliationInactiveRows.length?panel("الحركات الملغاة أو المفكوكة الترحيل","تفاصيل الحركات غير النشطة للأصناف محل الفروق، بما فيها نوع الحركة والقيد المرتبط وحالته. هذه البيانات للعرض والتحليل فقط ولا تعيد تفعيل أي حركة.",table(["الصنف","معرّف الحركة","التاريخ","نوع الحركة / سبب الإلغاء","الكمية","القيمة","القيد المرتبط","حالة القيد"],reconciliationInactiveRows)):null
   ):h("div",{className:"rounded-lg border border-dashed p-3 text-xs text-slate-600"},"لم يتم تشغيل فحص المطابقة بعد. اضغط «تشغيل فحص المطابقة» لقراءة الأرصدة والحركات والقيود دون تعديلها.");
   const reconciliationPanel=panel("مطابقة المخزون مع الأستاذ","فحص قراءة فقط: يقارن رصيد كل صنف ومخزن بحركاته النشطة، ثم يقارن قيمة الحركات بالقيود المرحّلة على حساب المخزون 1300. لا يقوم الفحص بتعديل أي رصيد أو قيد.",h("div",{className:"space-y-3"},
    h("div",{className:"flex flex-wrap items-center gap-2"},button(inventoryReconciliationLoading?"جارٍ الفحص...":"تشغيل فحص المطابقة",()=>void loadInventoryReconciliation(),"primary",busy||inventoryReconciliationLoading),inventoryReconciliation?h("span",{className:"text-xs text-slate-500"},"آخر فحص: "+new Date(inventoryReconciliation.generatedAt||Date.now()).toLocaleString("ar-EG")):null),
