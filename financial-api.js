@@ -550,17 +550,47 @@ function buildInventoryReconciliationReport(balances,movements,journals,document
   const inactiveMovementQuantity=rnd(inactiveRows.reduce((sum,row)=>sum+Number(row.quantity||0),0));
   const inactiveMovementValue=rnd(inactiveRows.reduce((sum,row)=>sum+Number(row.value||0),0));
   const inactiveMovementDetails=inactiveRows.slice(0,20).map(row=>{
-   const invoice=row.invoiceId?documents&&documents[String(row.invoiceId)]:null;
-   const linkedJournalId=String(row.unpostJournalId||row.inventoryAdjustmentJournalId||row.adjustmentJournalId||row.costOfGoodsSoldJournalId||row.journalId||row.stockIssueId||invoice&&(invoice.journalId||invoice.cogsJournalId)||"");
-   const linkedRecord=linkedJournalId&&((documents&&documents[linkedJournalId])||(journals&&journals[linkedJournalId]))||invoice||null;
+   const invoiceId=String(row.invoiceId||"");
+   const invoice=invoiceId&&documents&&documents[invoiceId]&&documents[invoiceId].type==="invoice"?documents[invoiceId]:null;
+   const movementJournalId=String(row.journalId||row.invoiceJournalId||row.inventoryAdjustmentJournalId||row.adjustmentJournalId||row.costOfGoodsSoldJournalId||row.stockIssueId||"");
+   const unpostJournalId=String(row.unpostJournalId||"");
+   const journalIds=[movementJournalId,unpostJournalId].filter((value,index,array)=>value&&array.indexOf(value)===index);
+   const journalRecords=journalIds.map(journalId=>({
+    id:journalId,
+    record:(journals&&journals[journalId]&&typeof journals[journalId]==="object"?journals[journalId]:null)||
+     (documents&&documents[journalId]&&typeof documents[journalId]==="object"&&
+      (documents[journalId].type==="journal"||Array.isArray(documents[journalId].lines))?documents[journalId]:null)
+   }));
+   const movementJournal=journalRecords.find(entry=>entry.id===movementJournalId&&entry.record)||null;
+   const unpostJournal=journalRecords.find(entry=>entry.id===unpostJournalId&&entry.record)||null;
+   const currentInvoiceJournalId=String(invoice&&(invoice.journalId||invoice.accountingJournalId)||"");
+   const currentInvoiceJournalRecord=currentInvoiceJournalId&&(
+    (journals&&journals[currentInvoiceJournalId])||
+    (documents&&documents[currentInvoiceJournalId]&&(documents[currentInvoiceJournalId].type==="journal"||Array.isArray(documents[currentInvoiceJournalId].lines))?documents[currentInvoiceJournalId]:null)
+   )||null;
    const cancellationReason=row.cancelledByJournalUnpost?"فك ترحيل قيد":row.cancelledByJournalDeletion?"حذف قيد":row.reversedByJournalId?"عكس بقيد":row.cancelledAt?"إلغاء مسجل":row.deletedAt?"حذف مسجل":"غير نشط";
    return {
     movementId:String(row.id||row.key),date:String(row.date||""),kind:String(row.kind||""),
     direction:Number(row.quantity||0)>0?"إضافة / وارد":Number(row.quantity||0)<0?"صرف / صادر":"تسوية كمية صفرية",
     quantity:rnd(Number(row.quantity||0)),value:rnd(Number(row.value||0)),cancellationReason,
-    linkedJournalId,linkedJournalNumber:String(linkedRecord&&(linkedRecord.number||linkedRecord.journalNumber)||linkedJournalId||""),
-    linkedJournalStatus:String(linkedRecord&&linkedRecord.status||"غير معروف"),
-    linkedJournalSourceType:String(linkedRecord&&linkedRecord.sourceType||"")
+    movementJournalId,unpostJournalId,
+    linkedJournalId:movementJournalId||unpostJournalId,
+    linkedJournalNumber:String(movementJournal&&
+     (movementJournal.record.number||movementJournal.record.journalNumber)||movementJournalId||""),
+    linkedJournalStatus:String(movementJournal&&movementJournal.record.status||
+     (row.cancelledByJournalUnpost?"غير موجود بعد فك الترحيل":row.cancelledByJournalDeletion?"غير موجود بعد حذف القيد":"غير معروف")),
+    linkedJournalSourceType:String(movementJournal&&movementJournal.record.sourceType||""),
+    linkedJournalRecordFound:Boolean(movementJournal&&movementJournal.record),
+    unpostJournalStatus:String(unpostJournal&&unpostJournal.record.status||
+     (unpostJournalId?"غير موجود":"—")),
+    linkedInvoiceId:invoiceId,
+    linkedInvoiceNumber:String(invoice&&(invoice.number||invoice.invoiceNumber)||invoiceId||""),
+    linkedInvoiceStatus:String(invoice&&invoice.status||"غير مرتبط / غير موجود"),
+    currentInvoiceJournalId,
+    currentInvoiceJournalNumber:String(currentInvoiceJournalRecord&&
+     (currentInvoiceJournalRecord.number||currentInvoiceJournalRecord.journalNumber)||
+     invoice&&(invoice.journalNumber||invoice.journalNo)||currentInvoiceJournalId||""),
+    sameAsCurrentInvoiceJournal:Boolean(movementJournalId&&currentInvoiceJournalId&&movementJournalId===currentInvoiceJournalId)
    };
   });
   const quantityDifference=rnd(storedQuantity-qty),valueDifference=rnd(storedValue-value),issues=[];
