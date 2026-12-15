@@ -3355,8 +3355,17 @@ export async function handleFinancialRequest(ctx){
     if(original.pendingRevisionId)throw new Error("يوجد إصدار تعديل لهذا القيد بانتظار المراجعة.");
    const reversalId=uid("REV-JRN"),reversalDate=date(body.date||new Date().toISOString().slice(0,10));
     await assertYearOpen(reversalDate);
+   const touchesInventoryControl=(original.lines||[]).some(line=>String(line.accountCode||"")==="1300"&&(Math.abs(Number(line.debit||0))>0.005||Math.abs(Number(line.credit||0))>0.005));
+   const inventoryChange=original.inventoryMovementChange||null;
+   if(touchesInventoryControl&&!inventoryChange)throw new Error("لا يمكن عكس قيد يؤثر على حساب المخزون 1300 دون حركة مخزنية مرتبطة. عالج القيد من شاشة المخزون أو اربطه بحركته أولًا.");
+   if(inventoryChange&&(inventoryChange.mode!=="setBalance"||!inventoryChange.afterMovement))throw new Error("عكس نوع حركة المخزون المرتبط بهذا القيد غير مدعوم آليًا. استخدم إجراء العكس من شاشة المخزون.");
    const lines=(original.lines||[]).map(line=>({...line,debit:Number(line.credit||0),credit:Number(line.debit||0),description:txt(line.description||original.description||"",250)+" — عكس"}));
-   const journal={id:reversalId,type:"journal",date:reversalDate,description:txt(body.description||("قيد عكسي للقيد "+originalId+" — "+(original.description||"")),500),reference:txt(body.reference||original.reference||originalId,120),currency:original.currency||"EGP",lines,sourceType:"manual",reversalOf:originalId,createdAt:now,createdBy:claims.sub,createdByName:txt(profile.fullName||profile.username||profile.email,120)};
+   const inventoryMovementReversal=inventoryChange?{
+    originalJournalId:originalId,movementId:String(inventoryChange.movementId||""),
+    itemCode:String(inventoryChange.itemCode||""),warehouseCode:String(inventoryChange.warehouseCode||"default"),
+    mode:String(inventoryChange.mode||"")
+   }:null;
+   const journal={id:reversalId,type:"journal",date:reversalDate,description:txt(body.description||("قيد عكسي للقيد "+originalId+" — "+(original.description||"")),500),reference:txt(body.reference||original.reference||originalId,120),currency:original.currency||"EGP",lines,sourceType:"journalReversal",reversalOf:originalId,inventoryMovementReversal,createdAt:now,createdBy:claims.sub,createdByName:txt(profile.fullName||profile.username||profile.email,120)};
    if(journal.currency!=="EGP")throw new Error("القيود متعددة العملات وأسعار الصرف غير مفعّلة بعد.");
    const chart=(await adminRead("chartOfAccounts"))||{},centers=(await adminRead("costCenters"))||{};
    journal.lines=normalizeJournalAnalyticLines(journal.lines,chart);
@@ -3366,6 +3375,12 @@ export async function handleFinancialRequest(ctx){
    const updates={};updates["documents/"+reversalId]=journal;updates["reviewQueue/"+reversalId]=reviewRecord(journal);
    updates["journals/"+originalId+"/reversalJournalId"]=reversalId;
    updates["journals/"+originalId+"/reversalRequestedAt"]=now;
+   updates["journals/"+originalId+"/reversalRequestStatus"]="pending_review";
+   if(await adminRead("documents/"+originalId)){
+    updates["documents/"+originalId+"/reversalJournalId"]=reversalId;
+    updates["documents/"+originalId+"/reversalRequestedAt"]=now;
+    updates["documents/"+originalId+"/reversalRequestStatus"]="pending_review";
+   }
    updates["audit/"+uid("AUD")]={action:"create_reversing_journal",documentId:reversalId,reversalOf:originalId,uid:claims.sub,createdAt:now};
    await adminPatch(updates);
    return {success:true,id:reversalId,status:"pending_review",reversalOf:originalId,errors:[]};
@@ -5528,6 +5543,30 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
       j.stockIssueId=docId;j.stockIssueChange=change;j.stockIssueTotal=rnd(Array.from(lineCreditByKey.values()).reduce((sum,value)=>sum+value,0));
       updates["audit/"+uid("AUD")]={action:"approve_stock_issue",documentId:docId,journalId:docId,scope:change.scope,projectCode:change.projectCode||"",totalValue:j.stockIssueTotal,lineCount:change.lines.length,uid:claims.sub,createdAt:now};
 
+     }
+
+     if(doc.inventoryMovementReversal){
+      const relation=doc.inventoryMovementReversal,originalId=id(doc.reversalOf||relation.originalJournalId||"");
+      if(!originalId||String(relation.originalJournalId||"")!==originalId)throw new Error("بيانات ربط عكس حركة المخزون غير مكتملة.");
+      const [originalJournal,originalDocument,allMovements,balances]=await Promise.all([
+       adminRead("journals/"+originalId),adminRead("documents/"+originalId),adminRead("inventory/movements"),adminRead("inventory/balances")
+      ]);
+      const original=originalJournal||originalDocument;
+      const plan=inventoryAdjustmentReversalPlan(original,{...doc,id:docId},allMovements||{},balances||{});
+      if(String(relation.movementId||"")!==plan.movementId||String(relation.itemCode||"")!==plan.itemCode||String(relation.warehouseCode||"default")!==plan.warehouseCode)throw new Error("رابط حركة المخزون في القيد العكسي لا يطابق القيد الأصلي.");
+      updates["inventory/movements/"+plan.movementId]={...plan.movement,reversedByJournalId:docId,reversedAt:now,reversalReason:"عكس قيد تسوية المخزون",updatedAt:now,updatedBy:claims.sub};
+      updates["inventory/balances/"+plan.warehouseCode+"/"+plan.itemCode]={...plan.restoredBalance,updatedAt:now,updatedBy:claims.sub,lastInventoryAdjustmentReversalJournalId:docId};
+      if(originalJournal){
+       updates["journals/"+originalId+"/reversedByJournalId"]=docId;
+       updates["journals/"+originalId+"/reversedAt"]=now;
+       updates["journals/"+originalId+"/inventoryMovementReversalAppliedAt"]=now;
+      }
+      if(originalDocument){
+       updates["documents/"+originalId+"/reversedByJournalId"]=docId;
+       updates["documents/"+originalId+"/reversedAt"]=now;
+       updates["documents/"+originalId+"/inventoryMovementReversalAppliedAt"]=now;
+      }
+      updates["audit/"+uid("AUD")]={action:"approve_inventory_adjustment_journal_reversal",documentId:docId,originalJournalId:originalId,movementId:plan.movementId,itemCode:plan.itemCode,warehouseCode:plan.warehouseCode,stockDelta:plan.stockDelta,uid:claims.sub,createdAt:now};
      }
      if(doc.inventoryMovementChange){
      const change=doc.inventoryMovementChange,warehouseCode=id(change.warehouseCode),itemCode=id(change.itemCode),movementId=id(change.movementId);
