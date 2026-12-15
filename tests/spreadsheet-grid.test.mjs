@@ -20,7 +20,8 @@ test("spreadsheet grid supports full-text search and multiple independent column
     assert.ok(app.includes('["' + operator + '"'), "missing filter operator: " + operator);
   }
   assert.match(app, /state\.filters\.push\(state\.draftFilter\?Object\.assign\(\{\},state\.draftFilter\)/);
-  assert.match(app, /activeFilters\.every\(filter=>matches/);
+  assert.match(app, /activeFilters\.every\(filter=>\{/);
+  assert.match(app, /return matches\(values\[Number\(filter\.column\)\]\|\|"",filter\)/);
   assert.match(app, /searchPlaceholder:"ابحث في كل بيانات الجدول/);
 });
 
@@ -32,7 +33,8 @@ test("adding a value filter immediately applies it to the table and Enter submit
   const handler = app.slice(start, end);
   assert.match(handler, /renderFilterChips\(state,key\);\s*apply\(state,key\);\s*savePrefs\(state,key\);/);
   assert.match(handler, /value\.addEventListener\("keydown"[\s\S]*?add\.click\(\)/);
-  assert.match(app, /activeFilters\.every\(filter=>matches/);
+  assert.match(app, /activeFilters\.every\(filter=>\{/);
+  assert.match(app, /return matches\(values\[Number\(filter\.column\)\]\|\|"",filter\)/);
 });
 
 test("column value filter applies live while typing and retains its selected column", () => {
@@ -108,6 +110,19 @@ test("global table filters provide live account and cost center autocomplete wit
   assert.equal(matches("4010",selected),true);
   assert.equal(matches("4020 — إيرادات أخرى",selected),false);
   assert.equal(matches("مركز 07", {operator:"contains",value:"07 — مركز الإنتاج",matchAny:["07","مركز الإنتاج"]}),true);
+});
+
+test("journal register exposes account, cost-center and analytical scopes for the comprehensive search and column filters", () => {
+  assert.match(app, /const isJournalLineFilterTable=state=>/);
+  assert.ok(app.includes('["@accounts",arabic()?"الحسابات":"Accounts"]'));
+  assert.ok(app.includes('["@costCenters",arabic()?"مراكز التكلفة":"Cost centers"]'));
+  assert.ok(app.includes('["@analytics",arabic()?"التحليلي":"Analytical"]'));
+  assert.match(app, /pest:journal-search-scope/);
+  assert.match(app, /filterColumnSelectionKind\(state,column\.value\)/);
+  assert.match(app, /validSpecial=special&&isJournalLineFilterTable\(state\)/);
+  assert.match(app, /data-pest-search-cost-centers/);
+  assert.match(app, /data-pest-search-analytics/);
+  assert.match(app, /return matches\(row\.getAttribute\(attribute\)\|\|"",filter\)/);
 });
 
 test("spreadsheet grid supports ascending/descending sorting, pagination, and saved column visibility", () => {

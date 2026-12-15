@@ -72,7 +72,7 @@ test("financial tables align RTL amounts below matching headers", () => {
   assert.match(source, /\.pest-finance-workspace\[dir="rtl"\] table\{direction:rtl!important;text-align:right!important;\}/);
   assert.match(source, /table td\[class~="text-end"\]\{direction:ltr!important;text-align:right!important;white-space:nowrap;font-variant-numeric:tabular-nums;\}/);
   assert.match(source, /className:'sticky top-0 z-10 bg-slate-50 '\+\(options&&options\.compact\?'px-2 py-2 text-xs':'p-3'\)\+' whitespace-nowrap text-right align-middle font-extrabold text-slate-600 border-b border-slate-200'/);
-  assert.match(source, /dir:rtl\?'rtl':'ltr',className:'w-full '\+\(options&&options\.compact\?'text-xs':'text-sm'\)\+' text-right pest-finance-table'\+\(options&&options\.compact\?' pest-finance-table-compact':''\)/);
+  assert.ok(source.includes("dir:rtl?'rtl':'ltr','data-pest-grid-journal-filters':options&&options.journalLineFilters?'true':undefined,className:'w-full '"));
 });
 
 test("all shared financial sections have individual collapse and expand buttons", () => {
@@ -582,6 +582,21 @@ test("global table filters publish full account and cost center lookup options f
   assert.doesNotMatch(source, /if\(window\.PEST_FINANCE_FILTER_LOOKUPS===lookups\)delete/);
   assert.match(source, /accounts:accounts\.filter\(account=>account&&account\.code\)/);
   assert.match(source, /costCenters:centers\.filter\(center=>center&&\(center\.code\|\|center\.id\)\)/);
+});
+
+test("journal comprehensive search is scoped to account, cost center or analytical details without removing date filtering", () => {
+  assert.match(source, /screenTableSearchScope/);
+  assert.match(source, /pest:journal-search-scope/);
+  assert.match(source, /const journalSearchScope=options&&options\.journalLineFilters\?screenTableSearchScope:''/);
+  assert.match(source, /journalRecordFieldSearchText\(x,'accounts'\)/);
+  assert.match(source, /journalRecordFieldSearchText\(x,'costCenters'\)/);
+  assert.match(source, /journalRecordFieldSearchText\(x,'analytics'\)/);
+  assert.match(source, /data-pest-search-accounts/);
+  assert.match(source, /data-pest-search-cost-centers/);
+  assert.match(source, /data-pest-search-analytics/);
+  assert.match(source, /journalLineFilters:true/);
+  assert.match(source, /data-pest-grid-journal-filters/);
+  assert.match(source, /tableDateForRow\(row,dateColumnIndex\)/);
 });
 
 test("unified master directory retains cost center analysis and the same master records feed inline dropdown creation", () => {

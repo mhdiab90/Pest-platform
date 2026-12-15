@@ -506,7 +506,16 @@ function FinanceModule(props){
  const [bankImports,setBankImports]=React.useState({}),[bankImportLines,setBankImportLines]=React.useState([]);
  const [search,setSearch]=React.useState(''),[masterPartySearch,setMasterPartySearch]=React.useState(''),[journalAccountSearch,setJournalAccountSearch]=React.useState(''),[screenTableSearch,setScreenTableSearch]=React.useState('');
  const [screenAccountFilter,setScreenAccountFilter]=React.useState(''),[screenCostCenterFilter,setScreenCostCenterFilter]=React.useState('');
- const [screenDateFilters,setScreenDateFilters]=React.useState({});
+ const [screenDateFilters,setScreenDateFilters]=React.useState({}),[screenTableSearchScope,setScreenTableSearchScope]=React.useState('');
+ React.useEffect(()=>{
+  const handleJournalSearchScope=event=>{
+   const scope=String(event&&event.detail&&event.detail.scope||'');
+   setScreenTableSearchScope(['accounts','costCenters','analytics'].includes(scope)?scope:'');
+  };
+  window.addEventListener('pest:journal-search-scope',handleJournalSearchScope);
+  return()=>window.removeEventListener('pest:journal-search-scope',handleJournalSearchScope);
+ },[]);
+ React.useEffect(()=>{if(tab!=='journal')setScreenTableSearchScope('');},[tab]);
  const screenDateFilter=screenDateFilters[tab]||{from:'',to:''};
  const [masterImportKind,setMasterImportKind]=React.useState('customers'),[masterImportRows,setMasterImportRows]=React.useState([]),[masterImportName,setMasterImportName]=React.useState('');
  const [legacyImportPackage,setLegacyImportPackage]=React.useState(null),[legacyImportFileName,setLegacyImportFileName]=React.useState(""),[legacyImportProgress,setLegacyImportProgress]=React.useState(null);
@@ -1707,14 +1716,25 @@ const posting=accounts.filter(a=>!a.isGroup&&a.active!==false);
  const screenAccountFilterOptions=[{value:'',label:t('كل الحسابات','All accounts')}].concat(accounts.filter(account=>account&&account.code).map(account=>({value:String(account.code),label:String(account.code)+' — '+String(account.name||'')})));
  const screenCostCenterFilterOptions=[{value:'',label:t('كل مراكز التكلفة','All cost centers')}].concat(centers.filter(center=>center&&(center.code||center.id)).map(center=>({value:String(center.code||center.id),label:String(center.code||center.id)+' — '+String(center.name||'')})));
  React.useEffect(()=>{
+  const analyticDirectory=[...allClients,...allVendors,...registeredFinancingParties,...registeredSecurityDepositParties,...rows(master.employeeCustodies),...rows(master.employeeAdvances),...(partnerCurrentAccounts||[]),...(userDirectory||[])];
+  const analyticalLookupMap=new Map();
+  analyticDirectory.forEach(item=>{
+   if(!item)return;
+   const code=String(item.code||item.id||item.uid||item.employeeUid||"");
+   const name=String(item.name||item.companyName||item.employeeName||item.partnerName||item.fullName||item.username||item.email||"");
+   if(!code&&!name)return;
+   const key=(code+"|"+name).toLocaleLowerCase();
+   if(!analyticalLookupMap.has(key))analyticalLookupMap.set(key,{code,name});
+  });
   const lookups={
    accounts:accounts.filter(account=>account&&account.code).map(account=>({code:String(account.code),name:String(account.name||"")})),
-   costCenters:centers.filter(center=>center&&(center.code||center.id)).map(center=>({code:String(center.code||center.id),name:String(center.name||"")}))
+   costCenters:centers.filter(center=>center&&(center.code||center.id)).map(center=>({code:String(center.code||center.id),name:String(center.name||"")})),
+   analytics:Array.from(analyticalLookupMap.values())
   };
   // Keep the latest lightweight master lookups available to the shared table filters
   // when this screen is hidden or unmounted while the user works in another module.
   window.PEST_FINANCE_FILTER_LOOKUPS=lookups;
- },[master.chartOfAccounts,master.costCenters]);
+ },[master.chartOfAccounts,master.costCenters,master.parties,master.financingParties,master.securityDepositParties,master.employeeCustodies,master.employeeAdvances,partnerCurrentAccounts,userDirectory]);
  const items=rows(master.items),activeItems=items.filter(x=>x.active!==false);
  const financialParties=rows(master.parties),registeredFinancingParties=rows(master.financingParties),registeredSecurityDepositParties=rows(master.securityDepositParties);
  const mergePartyRows=(base,type)=>{const map=new Map((base||[]).map(p=>[String(p.code||p.id),p]));financialParties.filter(p=>p.partyType===type).forEach(p=>map.set(String(p.code||p.id),p));return Array.from(map.values()).filter(p=>p&&(p.code||p.id));};
@@ -2410,13 +2430,15 @@ const panel=(title,sub,child)=>{
  };
  const table=(headers,data,scrollStyle,options)=>{
   const showSearch=!(options&&options.hideSearch),query=showSearch?normalizeMatch(screenTableSearch||''):'';
+  const journalSearchScope=options&&options.journalLineFilters?screenTableSearchScope:'';
   const accountOption=screenAccountFilterOptions.find(item=>String(item.value)===String(screenAccountFilter||''))||null;
   const centerOption=screenCostCenterFilterOptions.find(item=>String(item.value)===String(screenCostCenterFilter||''))||null;
   const dateColumnIndex=(headers||[]).findIndex(value=>/(تاريخ|التاريخ|date)/i.test(screenSearchText(value)||''));
   const dateFilterVisible=dateColumnIndex>=0&&!(options&&options.hideDateFilter);
   const source=Array.isArray(data)?data:[];
   const filtered=source.filter(row=>{
-   const rowText=normalizeMatch(screenSearchText(row));
+   const scopedSearchValue=journalSearchScope?(row&&row.props&&row.props['data-pest-search-'+(journalSearchScope==='costCenters'?'cost-centers':journalSearchScope)]||''):screenSearchText(row);
+   const rowText=normalizeMatch(scopedSearchValue);
    if(query&&!rowText.includes(query))return false;
    if(dateFilterVisible&&(screenDateFilter.from||screenDateFilter.to)){
     const rowDate=tableDateForRow(row,dateColumnIndex);
@@ -2459,7 +2481,7 @@ const panel=(title,sub,child)=>{
     canExportFinancialReport()?h('div',{className:'flex justify-end'},exportToolbar(null,exportTitle)):null
    ),
    h('div',{role:'region','aria-label':'جدول '+exportTitle+' — مساحة تمرير مستقلة',tabIndex:0,className:'overflow-auto border border-slate-200 rounded-xl max-w-full bg-white shadow-sm pest-finance-table-wrap',style:tableScrollStyle},
-    h('table',{dir:rtl?'rtl':'ltr',className:'w-full '+(options&&options.compact?'text-xs':'text-sm')+' text-right pest-finance-table'+(options&&options.compact?' pest-finance-table-compact':'')},
+    h('table',{dir:rtl?'rtl':'ltr','data-pest-grid-journal-filters':options&&options.journalLineFilters?'true':undefined,className:'w-full '+(options&&options.compact?'text-xs':'text-sm')+' text-right pest-finance-table'+(options&&options.compact?' pest-finance-table-compact':'')},
      h('thead',{className:'bg-slate-50'},h('tr',null,headers.map(x=>h('th',{key:x,className:'sticky top-0 z-10 bg-slate-50 '+(options&&options.compact?'px-2 py-2 text-xs':'p-3')+' whitespace-nowrap text-right align-middle font-extrabold text-slate-600 border-b border-slate-200'},x)))),
      h('tbody',{className:'pest-finance-table-body'},filtered.length?filtered:h('tr',null,h('td',{colSpan:headers.length,className:'p-4 text-center text-slate-400'},query?'لا توجد نتائج مطابقة للبحث':'لا توجد بيانات')))
     )
@@ -3655,7 +3677,7 @@ const renderJournal = function() {
    const allJournalRows=Array.from(journalMap.values()).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||n(b.postedAt||b.createdAt)-n(a.postedAt||a.createdAt));
    const normalizeJournalAccountFilter=value=>normalizeMatch(String(value||'').replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))));
    const journalAccountNames=new Map(accounts.filter(function(item){return item&&item.code;}).map(function(item){return [String(item.code),String(item.name||'')];}));
-   const journalPartyDirectory=[...allClients,...allVendors,...registeredFinancingParties,...registeredSecurityDepositParties, ...rows(master.employeeCustodies),...rows(master.employeeAdvances)];
+   const journalPartyDirectory=[...allClients,...allVendors,...registeredFinancingParties,...registeredSecurityDepositParties,...rows(master.employeeCustodies),...rows(master.employeeAdvances),...(partnerCurrentAccounts||[]),...(userDirectory||[])];
    const journalPartyByCode=new Map();
    journalPartyDirectory.forEach(function(item){
     [item.code,item.id,item.uid,item.employeeUid].filter(Boolean).forEach(function(code){journalPartyByCode.set(String(code),item);});
@@ -3668,6 +3690,18 @@ const renderJournal = function() {
      const party=journalPartyByCode.get(partyId)||{};
      const center=journalCenterByCode.get(centerCode)||{};
      values.push(line.lineNo,line.description,line.accountCode,line.account_code,line.accountName,line.account_name,journalAccountNames.get(accountCode),line.debit,line.credit,line.amount,fmt(line.debit),fmt(line.credit),line.costCenterId,line.cost_center_id,line.projectCode,center.code,center.name,line.partyType,line.partyId,line.partyCode,line.partyName,line.analyticPartyName,partyName(party),party.name,party.companyName,party.taxNumber,party.taxRegistrationNumber,line.reference,line.invoiceNumber,line.documentNumber,line.checkNumber);
+    });
+    return values.filter(function(value){return value!==null&&value!==undefined&&String(value)!=='';}).map(String).join(' ');
+   };
+   const journalRecordFieldSearchText=function(record,kind){
+    const values=[];
+    (Array.isArray(record&&record.lines)?record.lines:[]).forEach(function(line){
+     const accountCode=String(line.accountCode||line.account_code||''),centerCode=String(line.costCenterId||line.cost_center_id||line.projectCode||''),partyId=String(line.partyId||line.partyCode||line.analyticPartyCode||'');
+     const party=journalPartyByCode.get(partyId)||{};
+     const center=journalCenterByCode.get(centerCode)||{};
+     if(kind==='accounts')values.push(accountCode,line.accountCode,line.account_code,line.accountName,line.account_name,journalAccountNames.get(accountCode));
+     else if(kind==='costCenters')values.push(centerCode,line.costCenterId,line.cost_center_id,line.projectCode,line.costCenterName,line.cost_center_name,line.projectName,center.code,center.name);
+     else if(kind==='analytics')values.push(partyId,line.partyId,line.partyCode,line.analyticPartyCode,line.partyName,line.analyticPartyName,partyName(party),party.name,party.companyName,party.employeeName,party.fullName,party.username,party.email);
     });
     return values.filter(function(value){return value!==null&&value!==undefined&&String(value)!=='';}).map(String).join(' ');
    };
@@ -3688,7 +3722,7 @@ const renderJournal = function() {
    const draftRows=accountFilteredJournalRows.map(function(x){
     const manual=!(x.sourceType&&x.sourceType!=='manual'),posted=x.status==='posted'||journalRecords.some(j=>j.id===x.id&&j.status==='posted');
     const debit=(x.lines||[]).reduce((sum,line)=>sum+n(line.debit),0),credit=(x.lines||[]).reduce((sum,line)=>sum+n(line.credit),0);
-    return h('tr',{key:x.id,'data-search':journalRecordSearchText(x),className:'border-t hover:bg-slate-50 cursor-pointer',onClick:()=>openJournalModal(x)},
+    return h('tr',{key:x.id,'data-search':journalRecordSearchText(x),'data-pest-search-accounts':journalRecordFieldSearchText(x,'accounts'),'data-pest-search-cost-centers':journalRecordFieldSearchText(x,'costCenters'),'data-pest-search-analytics':journalRecordFieldSearchText(x,'analytics'),className:'border-t hover:bg-slate-50 cursor-pointer',onClick:()=>openJournalModal(x)},
      h('td',{className:'p-2 font-bold'},x.number||x.journalNumber||x.id),
      h('td',{className:'p-2'},x.date||'—'),
      h('td',{className:'p-2 min-w-[220px]'},h('div',{className:'flex flex-wrap items-center gap-2'},h('span',null,x.description||'—'),statementAttachmentAction(x))),
@@ -3699,7 +3733,7 @@ const renderJournal = function() {
      h('td',{className:'p-2'},h('div',{className:'flex flex-wrap gap-1'},button('فتح القيد',()=>openJournalModal(x),'muted'),posted&&canFinance('journal','delete')&&canFinance('review','edit')?h('button',{type:'button',disabled:busy,onClick:event=>{event.stopPropagation();void unpostJournalDocument(x);},className:'rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-800 disabled:opacity-50'},'فك الترحيل'):null))
     );
    });
-   const draftsPanel=panel('سجل القيود اليومية الموحد','يعرض القيود اليدوية والقيود المرحّلة الناتجة عن فواتير العملاء والموردين والخزينة والبنوك، إضافة إلى قيود أحداث المشروعات والعهد. اضغط أي صف لفتح تفاصيله. التعديل المباشر متاح للقيود اليدوية ومسودات أحداث المشروع والعهد داخل المراجعة، والقيود المرحّلة من المصادر الأخرى تُعالج من المستند الأصلي أو بقيد عكسي.',table(['رقم القيد','التاريخ','البيان','المصدر','الحالة','مدين','دائن','إجراء'],draftRows,{maxHeight:'min(58dvh, 560px)',minHeight:'180px',overflowY:'auto',overscrollBehavior:'auto',overscrollBehaviorY:'auto',scrollbarGutter:'stable'}));
+   const draftsPanel=panel('سجل القيود اليومية الموحد','يعرض القيود اليدوية والقيود المرحّلة الناتجة عن فواتير العملاء والموردين والخزينة والبنوك، إضافة إلى قيود أحداث المشروعات والعهد. اضغط أي صف لفتح تفاصيله. التعديل المباشر متاح للقيود اليدوية ومسودات أحداث المشروع والعهد داخل المراجعة، والقيود المرحّلة من المصادر الأخرى تُعالج من المستند الأصلي أو بقيد عكسي.',table(['رقم القيد','التاريخ','البيان','المصدر','الحالة','مدين','دائن','إجراء'],draftRows,{maxHeight:'min(58dvh, 560px)',minHeight:'180px',overflowY:'auto',overscrollBehavior:'auto',overscrollBehaviorY:'auto',scrollbarGutter:'stable'},{journalLineFilters:true}));
    const modal=journalModal&&journalModalDraft&&!(journalModalDraft.type==="journal"&&journalModalDraft.sourceType==="stockIssue"&&journalModalDraft.status==="draft")?(()=>{
     const draft=journalModalDraft,manual=!draft.sourceType||draft.sourceType==='manual',posted=draft.status==='posted'||journalRecords.some(x=>x.id===draft.id&&x.status==='posted'),stockIssueDraftEditable=draft.type==='journal'&&draft.sourceType==='stockIssue'&&draft.status==='draft',reviewEditable=draft.type==='journal'&&(['pending_review','needs_correction'].includes(draft.status)||stockIssueDraftEditable)&&!draft.inventoryMovementChange;
     const editable=reviewEditable,modalDebit=(draft.lines||[]).reduce((sum,line)=>sum+n(line.debit),0),modalCredit=(draft.lines||[]).reduce((sum,line)=>sum+n(line.credit),0);
