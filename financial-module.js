@@ -3677,7 +3677,7 @@ const renderJournal = function() {
    const allJournalRows=Array.from(journalMap.values()).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||n(b.postedAt||b.createdAt)-n(a.postedAt||a.createdAt));
    const normalizeJournalAccountFilter=value=>normalizeMatch(String(value||'').replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[۰-۹]/g,d=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))));
    const journalAccountNames=new Map(accounts.filter(function(item){return item&&item.code;}).map(function(item){return [String(item.code),String(item.name||'')];}));
-   const journalPartyDirectory=[...allClients,...allVendors,...registeredFinancingParties,...registeredSecurityDepositParties, ...rows(master.employeeCustodies),...rows(master.employeeAdvances)];
+   const journalPartyDirectory=[...allClients,...allVendors,...registeredFinancingParties,...registeredSecurityDepositParties,...rows(master.employeeCustodies),...rows(master.employeeAdvances),...(partnerCurrentAccounts||[]),...(userDirectory||[])];
    const journalPartyByCode=new Map();
    journalPartyDirectory.forEach(function(item){
     [item.code,item.id,item.uid,item.employeeUid].filter(Boolean).forEach(function(code){journalPartyByCode.set(String(code),item);});
