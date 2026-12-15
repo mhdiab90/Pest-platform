@@ -3475,11 +3475,21 @@ export async function handleFinancialRequest(ctx){
       if(fingerprintRecord&&String(fingerprintRecord.documentId||"")===sourceId)updates["documentFingerprints/"+id(sourceInvoice.fingerprint)]=null;
      }
     }else inventoryWarnings.push("مستند الفاتورة المصدر غير موجود؛ تم حذف القيد وتسجيل التنبيه للمراجعة.");
-   }else if(isPosted&&family.some(item=>item.record&&item.record.stockIssueChange)){
-    const issueRecords=family.filter(item=>item.record&&item.record.stockIssueChange&&item.posted);
+   }else if(isPosted&&(sourceType==="stockIssue"||family.some(item=>item.record&&(item.record.stockIssueChange||String(item.record.sourceType||"")==="stockIssue")))){
+    const issueRecords=family.filter(item=>item.record&&item.posted&&(item.record.stockIssueChange||String(item.record.sourceType||"")==="stockIssue"));
     for(const issueRecord of issueRecords){
-     const issueId=id(issueRecord.id),change=issueRecord.record.stockIssueChange,allMovements=(await adminRead("inventory/movements"))||{};
-     const linked=Object.entries(allMovements).filter(([key,movement])=>movement&&String(movement.stockIssueId||"")===issueId&&String(movement.journalId||"")===issueId&&inventoryMovementIsActive(movement));
+     const issueId=id(issueRecord.id),storedChange=issueRecord.record.stockIssueChange||{};
+     const fallbackLines=(issueRecord.record.lines||[]).filter(line=>line&&String(line.accountCode||"")==="5100"&&Number(line.debit||0)>0&&line.itemCode).map(line=>({itemCode:line.itemCode,itemName:line.itemName||line.description,warehouseCode:line.warehouseCode||"default",quantity:line.quantity,value:Number(line.value||line.debit||0)}));
+     const change=Object.assign({},storedChange,{lines:Array.isArray(storedChange.lines)&&storedChange.lines.length?storedChange.lines:fallbackLines});
+     const allMovements=(await adminRead("inventory/movements"))||{};
+     const issueLineKeys=new Set((change.lines||[]).map(line=>String(line.warehouseCode||"default")+"|"+String(line.itemCode||"")));
+     const linked=Object.entries(allMovements).filter(([key,movement])=>{
+      if(!movement||!inventoryMovementIsActive(movement))return false;
+      const sameIssue=String(movement.stockIssueId||"")===issueId;
+      const sameJournal=String(movement.journalId||"")===issueId;
+      const sameLine=issueLineKeys.has(String(movement.warehouseCode||"default")+"|"+String(movement.itemCode||""));
+      return sameIssue||(sameJournal&&sameLine);
+     });
      const alreadyReversed=Boolean(issueRecord.record.reversedByJournalId&&deleteRecords.has(String(issueRecord.record.reversedByJournalId))||family.some(candidate=>String(candidate.record.reversalOf||"")===issueId&&candidate.posted));
      if(alreadyReversed){
       linked.forEach(([movementKey])=>{
@@ -3494,10 +3504,21 @@ export async function handleFinancialRequest(ctx){
      const groups=new Map();
      linked.filter(([key,movement])=>!movement.reversedByJournalId&&!movement.cancelledByJournalUnpost).forEach(([movementKey,movement])=>{
       const warehouse=id(movement.warehouseCode||"default"),item=id(movement.itemCode||"");
-      if(!item){inventoryWarnings.push("أمر الصرف "+issueId+" يحتوي على حركة بلا كود صنف؛ لم يتم تعديل رصيدها آليًا.");return;}
+      if(!item){warnings.push("أمر الصرف "+issueId+" يحتوي على حركة بلا كود صنف؛ لم يتم تعديل رصيدها آليًا.");return;}
       const groupKey=warehouse+"|"+item,group=groups.get(groupKey)||{warehouse,item,quantity:0,value:0,movements:[]};
       group.quantity+=Number(movement.quantity||0);group.value+=Number(movement.value||0);group.movements.push({key:movementKey,movement});groups.set(groupKey,group);
      });
+     if(!groups.size&&Array.isArray(change.lines)&&change.lines.length){
+      change.lines.forEach(line=>{
+       const warehouse=id(line.warehouseCode||"default"),item=id(line.itemCode||"");
+       if(!item)return;
+       const groupKey=warehouse+"|"+item,group=groups.get(groupKey)||{warehouse,item,quantity:0,value:0,movements:[]};
+       group.quantity-=Math.abs(Number(line.quantity||0));
+       group.value-=Math.abs(Number(line.value||line.cost||0));
+       groups.set(groupKey,group);
+      });
+      warnings.push("لم توجد حركات مخزون نشطة مرتبطة بأمر الصرف "+issueId+"؛ تم استخدام لقطة أمر الصرف المحفوظة لاستعادة الرصيد. طابق سجل الحركة بعد فك الترحيل.");
+     }
      for(const group of groups.values()){
       const laterMovement=Object.entries(allMovements).some(([key,movement])=>inventoryMovementIsActive(movement)&&String(movement.warehouseCode||"default")===group.warehouse&&String(movement.itemCode||"")===group.item&&!group.movements.some(row=>String(row.key)===String(key))&&(String(movement.date||"")>String(issueRecord.record.date||"")||(String(movement.date||"")===String(issueRecord.record.date||"")&&Number(movement.createdAt||0)>Number(issueRecord.record.createdAt||0))));
       if(laterMovement)throw new Error("لا يمكن حذف قيد صرف الصنف "+group.item+" لأن له حركات مخزنية لاحقة. احذف أو اعكس الحركات اللاحقة أولًا.");
