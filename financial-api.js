@@ -439,6 +439,22 @@ function validateJournal(j,chart,centers){
  const b=balance(lines);if(Math.abs(b.difference)>0.01)errors.push("القيد غير متوازن. الفرق: "+b.difference);return {errors,balance:b};
 }
 
+function mergeJournalDocumentRecord(documentRecord,postedRecord){
+ const document=documentRecord&&typeof documentRecord==="object"?documentRecord:null;
+ const posted=postedRecord&&typeof postedRecord==="object"?postedRecord:null;
+ if(!posted)return document;
+ if(!document)return {...posted,type:"journal"};
+ const merged={...document,...posted,type:"journal"};
+ // Posted journal rows are a compact ledger projection in some legacy records.
+ // Preserve stock workflow metadata from the source document when the projection omits it.
+ ["inventoryMovementChange","inventoryMovementReversal","stockIssueChange","sourceType","sourceId","reversalOf","reversalJournalId","reversedByJournalId","revisionOf","pendingRevisionId","relatedJournalId","relatedCogsJournalId","cogsJournalId"].forEach(key=>{
+  if((merged[key]===undefined||merged[key]===null||merged[key]==="")&&document[key]!==undefined&&document[key]!==null&&document[key]!==""){
+   merged[key]=document[key];
+  }
+ });
+ return merged;
+}
+
 function inventoryMovementIsActive(movement){
  return Boolean(movement&&typeof movement==="object"&&!movement.cancelledByJournalDeletion&&!movement.cancelledByJournalUnpost&&!movement.reversedByJournalId&&!movement.cancelledAt&&!movement.deletedAt);
 }
@@ -570,7 +586,8 @@ function relinkInventoryAdjustmentMovement(movement,originalJournalId){
 }
 
 function buildReversedInventoryAdjustmentRepairReport(balances,movements,journals,documents){
- const result=[],seen=new Set(),journalLookup=Object.assign({},documents||{},journals||{});
+ const result=[],seen=new Set(),journalIds=new Set([...Object.keys(documents||{}),...Object.keys(journals||{})]);
+ const journalLookup=Object.fromEntries(Array.from(journalIds).map(key=>[key,mergeJournalDocumentRecord((documents||{})[key],(journals||{})[key])]));
  const movementRows=Object.entries(movements||{});
  const journalRows=Object.entries(journalLookup);
  movementRows.forEach(([movementKey,movement])=>{
@@ -3687,7 +3704,9 @@ export async function handleFinancialRequest(ctx){
    ]);
    const movement=(allMovements||{})[movementId];
    if(!movement)throw new Error("حركة التسوية المطلوبة غير موجودة.");
-   const journalLookup=Object.assign({},allDocuments||{},allJournals||{}),journalRows=Object.entries(journalLookup);
+   const journalIds=new Set([...Object.keys(allDocuments||{}),...Object.keys(allJournals||{})]);
+   const journalLookup=Object.fromEntries(Array.from(journalIds).map(key=>[key,mergeJournalDocumentRecord((allDocuments||{})[key],(allJournals||{})[key])]));
+   const journalRows=Object.entries(journalLookup);
    const owners=new Map();
    journalRows.forEach(([key,record])=>{
     const change=record&&record.inventoryMovementChange;
@@ -3755,7 +3774,7 @@ export async function handleFinancialRequest(ctx){
    const [firstDocument,firstPosted]=await Promise.all([
     adminRead("documents/"+journalId),adminRead("journals/"+journalId)
    ]);
-   const firstTarget=firstPosted&&typeof firstPosted==="object"?{...firstPosted,type:"journal"}:firstDocument;
+   const firstTarget=mergeJournalDocumentRecord(firstDocument,firstPosted);
    if(!firstTarget||firstTarget.type!=="journal")throw new Error("القيد المطلوب فك ترحيله غير موجود.");
     await assertFinancialRecordYearOpen(firstTarget);
    if(firstTarget.inventoryMovementChange)throw new Error("هذا القيد مرتبط بتعديل حركة مخزون. عدّل أو صفّر الحركة من شاشة حركة المخزن بدل فك ترحيل القيد مباشرة.");
@@ -3765,7 +3784,7 @@ export async function handleFinancialRequest(ctx){
     const currentId=id(pendingIds.shift());
     if(!currentId||familyMap.has(currentId))continue;
     const [currentDocument,currentPosted]=await Promise.all([adminRead("documents/"+currentId),adminRead("journals/"+currentId)]);
-    const current=currentPosted&&typeof currentPosted==="object"?{...currentPosted,type:"journal"}:currentDocument;
+    const current=mergeJournalDocumentRecord(currentDocument,currentPosted);
     if(!current||current.type!=="journal")continue;
     await assertFinancialRecordYearOpen(current);
     const isPosted=Boolean(currentPosted&&currentPosted.status==="posted"||currentDocument&&currentDocument.status==="posted"||current.status==="posted");
