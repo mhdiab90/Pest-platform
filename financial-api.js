@@ -554,7 +554,7 @@ function buildInventoryReconciliationReport(balances,movements,journals,document
   });
  }
  const journalChecks=[];
- let journalMismatchCount=0;
+ let journalMismatchCount=0,unpostedJournalCount=0;
  for(const row of movementJournalTotals.values()){
   const journalId=row.journalId,record=(journals&&journals[journalId])||(documents&&documents[journalId])||null;
   const journalNet=record&&Array.isArray(record.lines)?rnd(record.lines.filter(line=>String(line.accountCode||"")==="1300").reduce((sum,line)=>sum+Number(line.debit||0)-Number(line.credit||0),0)):0;
@@ -562,7 +562,8 @@ function buildInventoryReconciliationReport(balances,movements,journals,document
   if(!record)issues.push("linked_journal_missing");
   else if(record.status!=="posted")issues.push("movement_linked_to_unposted_journal");
   if(record&&record.status==="posted"&&Math.abs(journalNet-row.value)>0.01)issues.push("movement_value_differs_from_account_1300");
-  if(issues.length)journalMismatchCount+=1;
+  if(issues.includes("movement_linked_to_unposted_journal"))unpostedJournalCount+=1;
+  if(issues.some(issue=>issue!=="movement_linked_to_unposted_journal"))journalMismatchCount+=1;
   journalChecks.push({
    journalId,journalNumber:String(record&&(record.number||record.journalNumber)||journalId),
    sourceType:String(record&&record.sourceType||""),status:String(record&&record.status||"missing"),
@@ -576,7 +577,8 @@ function buildInventoryReconciliationReport(balances,movements,journals,document
  const issues=[];
  if(negativeItemCount)issues.push({code:"negative_item_balances",count:negativeItemCount,label:"توجد أرصدة مخزنية سالبة."});
  if(storedMovementMismatchCount)issues.push({code:"stored_movement_mismatch",count:storedMovementMismatchCount,label:"أرصدة الشاشة لا تطابق صافي الحركات النشطة."});
- if(journalMismatchCount)issues.push({code:"movement_journal_mismatch",count:journalMismatchCount,label:"حركات مخزون لا تطابق القيود المرحّلة على حساب 1300."});
+ if(journalMismatchCount)issues.push({code:"movement_journal_mismatch",count:journalMismatchCount,label:"توجد حركات مخزون لا تطابق صافي حساب 1300 أو لا ترتبط بقيد صحيح."});
+ if(unpostedJournalCount)issues.push({code:"unposted_movement_journal",count:unpostedJournalCount,label:"توجد حركات مخزون مرتبطة بقيود غير مرحّلة."});
  if(Math.abs(storedTotal.value-ledgerTotal)>0.01)issues.push({code:"inventory_control_mismatch",count:1,label:"إجمالي قيمة المخزون لا يطابق رصيد حساب 1300."});
  itemRows.sort((a,b)=>Math.abs(b.valueDifference)-Math.abs(a.valueDifference)||Math.abs(b.quantityDifference)-Math.abs(a.quantityDifference));
  journalChecks.sort((a,b)=>Math.abs(b.difference)-Math.abs(a.difference));
@@ -590,7 +592,7 @@ function buildInventoryReconciliationReport(balances,movements,journals,document
    storedMinusAccount1300:rnd(storedTotal.value-ledgerTotal),
    movementsMinusAccount1300:rnd(movementValue-ledgerTotal)
   },
-  counts:{itemRows:itemRows.length,negativeItemCount,storedMovementMismatchCount,journalMismatchCount,unlinkedMovementCount:manualUnlinkedMovements.length,activeMovementCount:activeMovementRows.length},
+  counts:{itemRows:itemRows.length,negativeItemCount,storedMovementMismatchCount,journalMismatchCount,unpostedJournalCount,unlinkedMovementCount:manualUnlinkedMovements.length,activeMovementCount:activeMovementRows.length},
   items:itemRows.slice(0,500),journalChecks:journalChecks.slice(0,300),
   unlinkedMovements:manualUnlinkedMovements.slice(0,100).map(row=>({id:String(row.id||row.key),itemCode:String(row.itemCode||""),warehouseCode:String(row.warehouseCode||"default"),date:String(row.date||""),quantity:Number(row.quantity||0),value:Number(row.value||0)})),
   issues
