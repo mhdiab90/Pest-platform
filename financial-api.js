@@ -2818,6 +2818,7 @@ export async function handleFinancialRequest(ctx){
   const openingLines=body.lines.map((line,index)=>{
    if(!line||typeof line!=="object"||Array.isArray(line))throw new Error("بيانات السطر "+(index+1)+" غير صحيحة.");
    const accountCode=txt(line.accountCode||"",32);
+   if(accountCode==="1300")throw new Error("رصيد المخزون الافتتاحي يجب إدخاله من شاشة المخازن على مستوى الصنف والمخزن، وليس بقيد إجمالي منفصل على حساب 1300.");
    if(accountCode==="3100")throw new Error("الحساب 3100 يُضاف تلقائيًا لموازنة الأرصدة الافتتاحية ولا يُدخل يدويًا.");
    const row={
     accountCode,description:txt(line.description||"رصيد افتتاحي",250),
@@ -3241,6 +3242,7 @@ export async function handleFinancialRequest(ctx){
    await assertYearOpen(journalDate);
    const chart=(await adminRead("chartOfAccounts"))||{},centers=(await adminRead("costCenters"))||{};
    j.lines=normalizeJournalAnalyticLines(j.lines,chart).map(line=>{const center=centers[String(line.costCenterId||"")],projectCode=String(line.projectCode||center&&(center.projectCode||(center.isProjectCenter?center.code:""))||"");return projectCode?Object.assign({},line,{projectCode}):line;});
+   if(j.lines.some(line=>String(line.accountCode||"")==="1300"&&(Math.abs(Number(line.debit||0))>0.005||Math.abs(Number(line.credit||0))>0.005)))throw new Error("لا يجوز تسجيل حركة على حساب المخزون 1300 من شاشة قيود اليومية بشكل مستقل. أنشئ الإضافة أو الصرف أو التسوية من شاشة المخازن، وسيُنشئ النظام قيد اليومية ويربطه بحركة الصنف تلقائيًا.");
    const v=validateJournal(j,chart,centers);
    v.errors.push(...await financingPartyRegistryErrors(j.lines,adminRead));
    v.errors.push(...await securityDepositPartyRegistryErrors(j.lines,chart,adminRead));
@@ -3390,6 +3392,7 @@ export async function handleFinancialRequest(ctx){
     const originalId=id(body.id),original=await adminRead("journals/"+originalId);
     if(!original||original.type!=="journal"||original.status!=="posted")throw new Error("القيد الأصلي غير موجود أو غير مرحّل.");
     if(original.sourceType&&original.sourceType!=="manual")throw new Error("هذا القيد مرتبط بمستند مصدر ("+String(original.sourceType)+"). يجب تعديل الفاتورة أو السند أو حركة المصدر حتى تظل أرصدة المخزون والأطراف والتحليلات متطابقة.");
+    if((original.lines||[]).some(line=>String(line.accountCode||"")==="1300"&&(Math.abs(Number(line.debit||0))>0.005||Math.abs(Number(line.credit||0))>0.005)))throw new Error("لا يمكن تعديل قيد يؤثر على المخزون من إصدار القيد. افتح حركة الصنف من شاشة المخازن واستخدم تسوية مرتبطة بها.");
     if(original.reversalJournalId||original.reversedByJournalId||original.revisedByJournalId)throw new Error("لا يمكن إنشاء تعديل جديد؛ القيد سبق عكسه أو تعديله. راجع القيد المرتبط.");
     if(original.pendingRevisionId)throw new Error("يوجد طلب تعديل آخر لهذا القيد. افتح الطلب الموجود من قائمة المراجعة بدل إنشاء نسخة مكررة.");
     await assertFinancialRecordYearOpen(original);
@@ -5432,6 +5435,9 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
   if(doc.type==="journal"){
    if(doc.sourceType==="legacyImport"&&(doc.warnings||[]).length>0&&!doc.sourceWarningsAcknowledgedAt)throw new Error("يجب مراجعة ملاحظات استيراد الأرشيف وتأكيد معالجتها قبل اعتماد القيد.");
    const chart=(await adminRead("chartOfAccounts"))||{},centers=(await adminRead("costCenters"))||{};
+   const hasInventoryControlEffect=(doc.lines||[]).some(line=>String(line.accountCode||"")==="1300"&&(Math.abs(Number(line.debit||0))>0.005||Math.abs(Number(line.credit||0))>0.005));
+   const linkedInventorySources=new Set(["invoice","creditNote","salesInvoiceCogs","salesInvoiceCogsReversal","stockIssue","stockIssueReversal","legacyImport"]);
+   if(hasInventoryControlEffect&&!doc.inventoryMovementChange&&!doc.stockIssueChange&&!doc.inventoryMovementReversal&&!linkedInventorySources.has(String(doc.sourceType||"")))throw new Error("لا يمكن اعتماد قيد على حساب المخزون 1300 دون ربطه بحركة مخزنية. استخدم شاشة المخازن لإنشاء الحركة والقيد معًا.");
    if(doc.stockIssueChange)validateStockIssueApprovalFields(doc,chart);
    const v=validateJournal(doc,chart,centers);
    v.errors.push(...await financingPartyRegistryErrors(doc.lines,adminRead));
