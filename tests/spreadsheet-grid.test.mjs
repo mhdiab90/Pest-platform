@@ -20,7 +20,8 @@ test("spreadsheet grid supports full-text search and multiple independent column
     assert.ok(app.includes('["' + operator + '"'), "missing filter operator: " + operator);
   }
   assert.match(app, /state\.filters\.push\(state\.draftFilter\?Object\.assign\(\{\},state\.draftFilter\)/);
-  assert.match(app, /activeFilters\.every\(filter=>matches/);
+  assert.match(app, /activeFilters\.every\(filter=>\{/);
+  assert.match(app, /return matches\(values\[Number\(filter\.column\)\]\|\|"",filter\)/);
   assert.match(app, /searchPlaceholder:"ابحث في كل بيانات الجدول/);
 });
 
@@ -32,7 +33,8 @@ test("adding a value filter immediately applies it to the table and Enter submit
   const handler = app.slice(start, end);
   assert.match(handler, /renderFilterChips\(state,key\);\s*apply\(state,key\);\s*savePrefs\(state,key\);/);
   assert.match(handler, /value\.addEventListener\("keydown"[\s\S]*?add\.click\(\)/);
-  assert.match(app, /activeFilters\.every\(filter=>matches/);
+  assert.match(app, /activeFilters\.every\(filter=>\{/);
+  assert.match(app, /return matches\(values\[Number\(filter\.column\)\]\|\|"",filter\)/);
 });
 
 test("column value filter applies live while typing and retains its selected column", () => {
