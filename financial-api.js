@@ -570,14 +570,14 @@ function buildReversedInventoryAdjustmentRepairReport(balances,movements,journal
   if(!looksLikeAdjustment)return;
   if(!original){
    // Keep a visible diagnostic row instead of silently hiding an adjustment whose
-   // journal link cannot be resolved. No repair action is enabled for this row.
-   if(linkedJournalId){
-    seen.add(movementId);
-    result.push({movementId,itemCode:String(movement.itemCode||""),warehouseCode:String(movement.warehouseCode||"default"),
-     quantity:rnd(Number(movement.quantity||0)),value:rnd(Number(movement.value||0)),originalJournalId:linkedJournalId,
-     originalJournalNumber:linkedJournalId,reversalJournalId:"",reversalJournalNumber:"",
-     original1300Net:null,reversal1300Net:null,canRepair:false,reason:"تعذر العثور على القيد الأصلي المرتبط بحركة التسوية؛ راجع رقم القيد وروابط الحركة.",stockDelta:null});
-   }
+   // journal link is missing or cannot be resolved. No repair action is enabled.
+   seen.add(movementId);
+   result.push({movementId,itemCode:String(movement.itemCode||""),warehouseCode:String(movement.warehouseCode||"default"),
+    quantity:rnd(Number(movement.quantity||0)),value:rnd(Number(movement.value||0)),originalJournalId:linkedJournalId,
+    originalJournalNumber:linkedJournalId||"غير مرتبط",reversalJournalId:"",reversalJournalNumber:"",
+    original1300Net:null,reversal1300Net:null,canRepair:false,
+    reason:linkedJournalId?"تعذر العثور على القيد الأصلي المرتبط بحركة التسوية؛ راجع رقم القيد وروابط الحركة.":"حركة التسوية لا تحتوي على رقم القيد الأصلي؛ يلزم استكمال الربط يدويًا قبل أي إصلاح.",
+    stockDelta:null});
    return;
   }
   const actualOriginalId=String(original.id||originalJournalId||"");
