@@ -500,6 +500,15 @@ function buildInventoryReconciliationReport(balances,movements,journals,document
    ensureGroup(warehouseCode,itemCode).stored=stock;
   });
  });
+ const adjustmentJournalByMovement=new Map();
+ const collectAdjustmentJournals=source=>Object.entries(source||{}).forEach(([key,record])=>{
+  const reference=String(record&&record.reference||""),prefix="INV-ADJ-";
+  if(record&&record.type==="journal"&&reference.startsWith(prefix)){
+   const movementId=reference.slice(prefix.length),journalId=String(record.id||key);
+   if(movementId&&journalId)adjustmentJournalByMovement.set(movementId,journalId);
+  }
+ });
+ collectAdjustmentJournals(journals);collectAdjustmentJournals(documents);
  const movementJournalTotals=new Map();
  Object.entries(movements||{}).forEach(([movementKey,movement])=>{
   if(!inventoryMovementIsActive(movement)||!String(movement.itemCode||""))return;
@@ -507,7 +516,7 @@ function buildInventoryReconciliationReport(balances,movements,journals,document
   const group=ensureGroup(row.warehouseCode,row.itemCode);
   group.movements.push(row);activeMovementRows.push(row);
   const invoice=row.invoiceId?documents&&documents[String(row.invoiceId)]:null;
-  const linkedJournalId=String(row.costOfGoodsSoldJournalId||row.journalId||invoice&&(invoice.journalId||invoice.cogsJournalId)||row.stockIssueId||"");
+  const linkedJournalId=String(row.inventoryAdjustmentJournalId||row.adjustmentJournalId||row.costOfGoodsSoldJournalId||row.journalId||invoice&&(invoice.journalId||invoice.cogsJournalId)||row.stockIssueId||adjustmentJournalByMovement.get(String(row.id||movementKey))||"");
   if(linkedJournalId){
    const linked=movementJournalTotals.get(linkedJournalId)||{journalId:linkedJournalId,value:0,quantity:0,movementCount:0,movementIds:[],itemCodes:new Set()};
    linked.value=rnd(linked.value+Number(row.value||0));
@@ -557,11 +566,12 @@ function buildInventoryReconciliationReport(balances,movements,journals,document
   journalChecks.push({
    journalId,journalNumber:String(record&&(record.number||record.journalNumber)||journalId),
    sourceType:String(record&&record.sourceType||""),status:String(record&&record.status||"missing"),
+   canRepairUnpostedStockIssue:Boolean(record&&record.type==="journal"&&record.sourceType==="stockIssue"&&record.status==="pending_review"&&Number(record.unpostedAt||0)>0&&record.stockIssueChange&&Array.isArray(record.stockIssueChange.lines)),
    movementValue:rnd(row.value),journal1300Net:rnd(journalNet),difference:rnd(row.value-journalNet),
    movementCount:row.movementCount,itemCodes:Array.from(row.itemCodes),issues
   });
  }
- const manualUnlinkedMovements=activeMovementRows.filter(row=>!row.costOfGoodsSoldJournalId&&!row.journalId&&!row.stockIssueId&&!(row.invoiceId&&documents&&documents[String(row.invoiceId)]&&documents[String(row.invoiceId)].journalId));
+ const manualUnlinkedMovements=activeMovementRows.filter(row=>!row.inventoryAdjustmentJournalId&&!row.adjustmentJournalId&&!row.costOfGoodsSoldJournalId&&!row.journalId&&!row.stockIssueId&&!(row.invoiceId&&documents&&documents[String(row.invoiceId)]&&documents[String(row.invoiceId)].journalId)&&!adjustmentJournalByMovement.has(String(row.id||row.key)));
  const storedTotal=inventorySubledgerTotal(balances||{}),ledgerTotal=inventoryLedgerControlValue(journals||{});
  const issues=[];
  if(negativeItemCount)issues.push({code:"negative_item_balances",count:negativeItemCount,label:"توجد أرصدة مخزنية سالبة."});
@@ -3174,6 +3184,75 @@ export async function handleFinancialRequest(ctx){
     await adminPatch(updates);
     return {success:true,id:revisionId,status:"pending_review",originalJournalId:originalId,item:revision,errors:[]};
    }
+   if(action==="repairUnpostedStockIssueMovements"){
+   requireFinanceArea("journal","delete");
+   requireFinanceArea("review","edit");
+   requireFinanceArea("inventory","edit");
+   const journalId=id(body.id||"");
+   if(!journalId)throw new Error("رقم قيد الصرف غير صالح.");
+   const [document,posted]=await Promise.all([adminRead("documents/"+journalId),adminRead("journals/"+journalId)]);
+   if(posted&&posted.status==="posted")throw new Error("قيد الصرف ما زال مرحّلًا. استخدم فك الترحيل أولًا.");
+   const record=document&&document.type==="journal"?document:posted&&{...posted,type:"journal"};
+   if(!record||record.type!=="journal"||String(record.sourceType||"")!=="stockIssue"||record.status!=="pending_review"||!Number(record.unpostedAt||0)){
+    throw new Error("الإصلاح متاح فقط لقيد صرف مخزني أُعيد بالفعل للمراجعة بعد فك الترحيل.");
+   }
+   const change=record.stockIssueChange||{},snapshots=change.stockSnapshots||{};
+   if(!Array.isArray(change.lines)||!change.lines.length)throw new Error("بيانات أصناف قيد الصرف غير مكتملة؛ لا يمكن استعادة المخزون بأمان.");
+   const allMovements=(await adminRead("inventory/movements"))||{},issueKeys=new Set(change.lines.map(line=>String(line.warehouseCode||"default")+"|"+String(line.itemCode||"")));
+   const related=Object.entries(allMovements).filter(([key,movement])=>{
+    if(!movement||typeof movement!=="object"||!inventoryMovementIsActive(movement))return false;
+    const exactIssue=String(movement.stockIssueId||"")===journalId;
+    const linkedIssue=String(movement.journalId||"")===journalId&&issueKeys.has(String(movement.warehouseCode||"default")+"|"+String(movement.itemCode||""));
+    return exactIssue||linkedIssue;
+   });
+   if(!related.length)return {success:true,repaired:false,id:journalId,restoredItems:0,message:"لا توجد حركات صرف نشطة تحتاج إلى استعادة."};
+   const groups=new Map();
+   related.forEach(([movementKey,movement])=>{
+    const warehouse=id(movement.warehouseCode||"default"),item=id(movement.itemCode||"");
+    if(!item)throw new Error("توجد حركة صرف مرتبطة بلا كود صنف؛ لم يتم تعديل أي رصيد.");
+    if(Number(movement.quantity||0)>0.005||Number(movement.value||0)>0.01)throw new Error("الحركة "+movementKey+" ليست حركة صرف سالبة متوقعة. أوقف الإصلاح وراجع سجل الحركة.");
+    const key=warehouse+"|"+item,group=groups.get(key)||{warehouse,item,quantity:0,value:0,movements:[]};
+    group.quantity=rnd(group.quantity+Number(movement.quantity||0));
+    group.value=rnd(group.value+Number(movement.value||0));
+    group.movements.push({key:movementKey,movement});
+    groups.set(key,group);
+   });
+   const updates={},stockEffects=[],now=Date.now();
+   for(const [key,group] of groups){
+    const snapshot=snapshots[key];
+    if(!snapshot||!Number.isFinite(Number(snapshot.quantity))||!Number.isFinite(Number(snapshot.value))||!Number.isFinite(Number(snapshot.averageCost))){
+     throw new Error("لا يوجد رصيد سابق محفوظ للصنف "+group.item+" في المخزن "+group.warehouse+"؛ لم يتم تعديل أي رصيد.");
+    }
+    const latestIssueMovementAt=Math.max(...group.movements.map(row=>Number(row.movement.createdAt||0)));
+    const laterMovement=Object.entries(allMovements).some(([movementKey,movement])=>
+     inventoryMovementIsActive(movement)&&
+     String(movement.warehouseCode||"default")===group.warehouse&&
+     String(movement.itemCode||"")===group.item&&
+     !group.movements.some(row=>String(row.key)===String(movementKey))&&
+     (String(movement.date||"")>String(record.date||"")||
+      (String(movement.date||"")===String(record.date||"")&&Number(movement.createdAt||0)>latestIssueMovementAt))
+    );
+    if(laterMovement)throw new Error("الصنف "+group.item+" لديه حركة مخزنية لاحقة بعد قيد الصرف. عالج الحركة اللاحقة أولًا ثم أعد الإصلاح.");
+    const current=(await adminRead("inventory/balances/"+group.warehouse+"/"+group.item))||{quantity:0,value:0,averageCost:0};
+    const expectedAfterQuantity=rnd(Number(snapshot.quantity)+group.quantity),expectedAfterValue=rnd(Number(snapshot.value)+group.value);
+    if(Math.abs(Number(current.quantity||0)-expectedAfterQuantity)>0.005||Math.abs(Number(current.value||0)-expectedAfterValue)>0.01){
+     throw new Error("رصيد الصنف "+group.item+" لا يطابق الرصيد السابق بعد خصم حركة قيد الصرف؛ أوقف الإصلاح لتجنب تكرار الاستعادة.");
+    }
+    if(Number(snapshot.quantity)<-0.005||Number(snapshot.value)<-0.01)throw new Error("الرصيد المحفوظ قبل الصرف للصنف "+group.item+" كان سالبًا بالفعل؛ يحتاج إلى مراجعة مستقلة.");
+    updates["inventory/balances/"+group.warehouse+"/"+group.item]={...snapshot,quantity:rnd(Number(snapshot.quantity)),value:rnd(Number(snapshot.value)),averageCost:rnd(Number(snapshot.averageCost)),updatedAt:now,updatedBy:claims.sub,lastStockIssueUnpostRepairId:journalId};
+    group.movements.forEach(row=>{
+     updates["inventory/movements/"+id(row.key)+"/cancelledByJournalUnpost"]=true;
+     updates["inventory/movements/"+id(row.key)+"/unpostedAt"]=now;
+     updates["inventory/movements/"+id(row.key)+"/unpostedBy"]=claims.sub;
+     updates["inventory/movements/"+id(row.key)+"/unpostJournalId"]=journalId;
+     updates["inventory/movements/"+id(row.key)+"/cancellationReason"]="استعادة آمنة لأثر قيد صرف أُعيد للمراجعة.";
+    });
+    stockEffects.push({warehouseCode:group.warehouse,itemCode:group.item,restoredQuantity:rnd(-group.quantity),restoredValue:rnd(-group.value),newQuantity:rnd(Number(snapshot.quantity)),newValue:rnd(Number(snapshot.value)),movementIds:group.movements.map(row=>row.key)});
+   }
+   updates["audit/"+uid("AUD")]={action:"repair_unposted_stock_issue_movement_effects",documentId:journalId,uid:claims.sub,createdAt:now,stockEffects};
+   await adminPatch(updates);
+   return {success:true,repaired:true,id:journalId,restoredItems:stockEffects.length,stockEffects};
+  }
    if(action==="unpostJournal"){
    requireFinanceArea("journal","delete");
    requireFinanceArea("review","edit");
