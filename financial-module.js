@@ -952,7 +952,7 @@ function FinanceModule(props){
    await loadInventoryMovements();
    await loadInventoryReconciliation();
    setNotice(result&&result.repaired
-    ?"تمت استعادة "+String(result.restoredItems||0)+" صنفًا وإلغاء آثار حركات قيد الصرف غير المرحّل. أعد فحص المطابقة."
+    ?"تمت معالجة "+String(result.restoredItems||0)+" صنفًا وإلغاء آثار حركات قيد الصرف غير المرحّل. عدد الأصناف التي اكتُشف بها خصم مزدوج سابقًا: "+String(result.legacyDoubleAppliedItems||0)+". أعد فحص المطابقة."
     :(result&&result.message)||"لا توجد حركات صرف نشطة تحتاج إلى استعادة.");
   }catch(error){setError(error.message||String(error));}
   finally{setBusy(false);}
