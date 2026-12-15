@@ -689,7 +689,7 @@ async function persistFinancialReviewUpdates(financialUpdates,sourceRootUpdate,s
 }
 
 export async function handleFinancialRequest(ctx){
- const {request,url,body,claims,profile,env,hasPermission,requirePermission,adminRead,adminPatch,adminReadRoot,adminPutRoot,adminPatchRoot,adminPatchRootAt}=ctx;
+ const {request,url,body,claims,profile,env,hasPermission,requirePermission,adminRead,adminReadQuery,adminPatch,adminReadRoot,adminPutRoot,adminPatchRoot,adminPatchRootAt}=ctx;
  const patchExternalBranch=async(path,updates)=>{
   if(!adminPatchRootAt)throw new Error("خدمة حفظ المهام والإشعارات بمساراتها المستقلة غير متاحة.");
   if(updates&&Object.keys(updates).length)await adminPatchRootAt(path,updates);
@@ -3117,8 +3117,11 @@ export async function handleFinancialRequest(ctx){
     const invoiceId=id(invoiceEntry.record.sourceId),invoice=await adminRead("documents/"+invoiceId);
     if(!invoice||invoice.type!=="invoice")throw new Error("فاتورة المصدر المرتبطة بالقيد "+invoiceEntry.id+" غير موجودة؛ لم يتم فك الترحيل.");
     sourceJournalIds.add(invoiceEntry.id);
-    const allMovements=(await adminRead("inventory/movements"))||{};
-    const relatedMovements=Object.entries(allMovements).filter(([key,movement])=>
+    // Query movements by this invoice instead of downloading the entire stock movement history.
+    const invoiceMovements=adminReadQuery
+     ?(await adminReadQuery("inventory/movements","invoiceId",invoiceId))||{}
+     :(await adminRead("inventory/movements"))||{};
+    const relatedMovements=Object.entries(invoiceMovements).filter(([key,movement])=>
      movement&&String(movement.invoiceId||"")===invoiceId&&String(movement.journalId||"")===invoiceEntry.id&&!movement.cancelledByJournalDeletion&&!movement.cancelledByJournalUnpost
     );
     const postedReversal=family.find(item=>String(item.record.reversalOf||"")===String(invoiceEntry.id)&&item.posted&&item.record.status==="posted");
