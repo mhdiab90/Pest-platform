@@ -3249,8 +3249,14 @@ export async function handleFinancialRequest(ctx){
     const expectedDoubleAppliedQuantity=rnd(snapshotQuantity+(2*group.quantity)),expectedDoubleAppliedValue=rnd(snapshotValue+(2*group.value));
     const matchesSnapshot=Math.abs(currentQuantity-snapshotQuantity)<=0.005&&Math.abs(currentValue-snapshotValue)<=0.01;
     const matchesSingleIssueEffect=Math.abs(currentQuantity-expectedAfterQuantity)<=0.005&&Math.abs(currentValue-expectedAfterValue)<=0.01;
+    const oneIssueEndingValue=rnd(snapshotValue+group.value);
+    const recognizedZeroQuantityRoundingResidual=oneIssueEndingValue>0.01&&oneIssueEndingValue<=0.02+0.000001;
+    const expectedDoubleWithRoundingResidual=rnd(expectedDoubleAppliedValue-oneIssueEndingValue);
+    const matchesExpectedDoubleIssueValue=recognizedZeroQuantityRoundingResidual
+     ?Math.abs(currentValue-expectedDoubleWithRoundingResidual)<=0.005
+     :Math.abs(currentValue-expectedDoubleAppliedValue)<=0.01;
     const matchesLegacyDoubleIssueEffect=group.quantity< -0.005&&group.value< -0.01&&
-     Math.abs(currentQuantity-expectedDoubleAppliedQuantity)<=0.005&&Math.abs(currentValue-expectedDoubleAppliedValue)<=0.01;
+     Math.abs(currentQuantity-expectedDoubleAppliedQuantity)<=0.005&&matchesExpectedDoubleIssueValue;
     if(!matchesSnapshot&&!matchesSingleIssueEffect&&!matchesLegacyDoubleIssueEffect){
      const otherActiveMovements=Object.entries(allMovements).filter(([movementKey,movement])=>
       inventoryMovementIsActive(movement)&&
@@ -3268,6 +3274,8 @@ export async function handleFinancialRequest(ctx){
       "الرصيد الحالي: كمية "+currentQuantity.toFixed(3)+"، قيمة "+currentValue.toFixed(2),
       "المتوقع مع بقاء أثر الصرف مرة واحدة: كمية "+expectedAfterQuantity.toFixed(3)+"، قيمة "+expectedAfterValue.toFixed(2),
       "المتوقع إذا طُبق أثر الصرف مرتين: كمية "+expectedDoubleAppliedQuantity.toFixed(3)+"، قيمة "+expectedDoubleAppliedValue.toFixed(2),
+      "متبقي التقريب بعد الصرف مرة واحدة: "+oneIssueEndingValue.toFixed(2)+" جنيه"+(recognizedZeroQuantityRoundingResidual?" (داخل حد التقريب المسموح)":""),
+      "القيمة المتوقعة بعد الخصم المزدوج مع متبقي التقريب: "+expectedDoubleWithRoundingResidual.toFixed(2),
       "الفرق الحالي عن المتوقع مرة واحدة: كمية "+quantityDifference.toFixed(3)+"، قيمة "+valueDifference.toFixed(2),
       "حركات نشطة أخرى للصنف: "+otherActiveMovements.length+(movementSamples.length?" ("+movementSamples.join("؛ ")+")":"")
      ].join(" | ");

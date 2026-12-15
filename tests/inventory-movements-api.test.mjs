@@ -221,6 +221,42 @@ test("repairing an unposted stock issue fixes a legacy double-applied negative s
  assert.equal(h.read("inventory/balances/MAIN/ITEM-1").quantity,10);
 });
 
+test("repairing a legacy double-applied stock issue accepts only the recognized 0.02 zero-quantity rounding residual",async()=>{
+ const issueId="JRN-STALE-ISSUE-ROUNDING-002";
+ const movement={id:"MOV-STALE-ISSUE-ROUNDING-002",date:"2025-12-02",itemCode:"ITEM-1",warehouseCode:"MAIN",kind:"sale",quantity:-15,value:-4539.45,unitCost:302.63,createdAt:2,stockIssueId:issueId,journalId:issueId};
+ const h=makeHarness({movement,stock:{quantity:-15,value:-4539.45,averageCost:302.63}});
+ h.database.documents[issueId]={
+  id:issueId,type:"journal",sourceType:"stockIssue",status:"pending_review",date:"2025-12-02",createdAt:1,unpostedAt:5,
+  stockIssueChange:{
+   lines:[{itemCode:"ITEM-1",warehouseCode:"MAIN",quantity:15,value:4539.45}],
+   stockSnapshots:{"MAIN|ITEM-1":{quantity:15,value:4539.47,averageCost:302.63}}
+  }
+ };
+ const result=await h.invoke({action:"repairUnpostedStockIssueMovements",id:issueId});
+ assert.equal(result.repaired,true);
+ assert.equal(result.legacyDoubleAppliedItems,1);
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-1").quantity,15);
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-1").value,4539.47);
+ assert.equal(h.read("inventory/movements/MOV-STALE-ISSUE-ROUNDING-002/cancelledByJournalUnpost"),true);
+});
+
+test("repairing a legacy double-applied stock issue does not accept unexplained value differences outside the rounding residual",async()=>{
+ const issueId="JRN-STALE-ISSUE-ROUNDING-003";
+ const movement={id:"MOV-STALE-ISSUE-ROUNDING-003",date:"2025-12-02",itemCode:"ITEM-1",warehouseCode:"MAIN",kind:"sale",quantity:-15,value:-4539.45,unitCost:302.63,createdAt:2,stockIssueId:issueId,journalId:issueId};
+ const h=makeHarness({movement,stock:{quantity:-15,value:-4539.44,averageCost:302.63}});
+ h.database.documents[issueId]={
+  id:issueId,type:"journal",sourceType:"stockIssue",status:"pending_review",date:"2025-12-02",createdAt:1,unpostedAt:5,
+  stockIssueChange:{
+   lines:[{itemCode:"ITEM-1",warehouseCode:"MAIN",quantity:15,value:4539.45}],
+   stockSnapshots:{"MAIN|ITEM-1":{quantity:15,value:4539.47,averageCost:302.63}}
+  }
+ };
+ await assert.rejects(()=>h.invoke({action:"repairUnpostedStockIssueMovements",id:issueId}),/توقف الإصلاح الآمن للصنف/);
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-1").quantity,-15);
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-1").value,-4539.44);
+ assert.equal(h.read("inventory/movements/MOV-STALE-ISSUE-ROUNDING-003/cancelledByJournalUnpost"),null);
+});
+
 test("repairing an unposted stock issue marks a balance already at its snapshot without changing its amount",async()=>{
  const issueId="JRN-STALE-ISSUE-ALREADY-RESTORED";
  const movement={id:"MOV-STALE-ISSUE-ALREADY-RESTORED",date:"2025-12-02",itemCode:"ITEM-1",warehouseCode:"MAIN",kind:"sale",quantity:-10,value:-937.5,unitCost:93.75,createdAt:2,stockIssueId:issueId,journalId:issueId};
