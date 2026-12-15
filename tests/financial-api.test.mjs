@@ -3899,7 +3899,8 @@ test("unposting a purchase addition is blocked while its later stock issue is st
 
   const issueResult=await invoke("POST","",{action:"unpostJournal",id:issueId,reason:"Unpost stock issue first"});
   assert.equal(issueResult.unposted,true);
-  assert.equal(issueResult.stockEffects.length,1,"stock issue unpost should restore the item balance: "+JSON.stringify(issueResult));
+  const issueAudit=Object.values(read("audit")||{}).filter(row=>row&&String(row.documentId||"")===issueId).slice(-1)[0]||null;
+  assert.equal(issueResult.stockEffects.length,1,"stock issue unpost should restore the item balance: "+JSON.stringify({result:issueResult,auditSourceType:issueAudit&&issueAudit.sourceType,auditSnapshot:issueAudit&&issueAudit.snapshot,stockMovement:read("inventory/movements/MOV-STOCK-ISSUE-UNPOST-01"),balance:read("inventory/balances/default/"+itemCode)}));
   assert.equal(read("inventory/balances/default/"+itemCode+"/quantity"),10);
   assert.equal(read("inventory/balances/default/"+itemCode+"/value"),405824);
   assert.equal(read("inventory/movements/MOV-STOCK-ISSUE-UNPOST-01/cancelledByJournalUnpost"),true);
