@@ -2039,3 +2039,9 @@ test("journal details and inventory movement rows expose linked navigation in bo
   assert.match(source, /تفاصيل حركة المخزن/);
   assert.match(source, /inventoryMovementsLoaded/);
 });
+
+test("inventory reconciliation always explains when reversal repair candidates are absent",()=>{
+  assert.match(source,/panel\("فحص قيود عكس تسوية المخزون"/);
+  assert.match(source,/لم يرصد الفحص حاليًا حركة تسوية نشطة مرتبطة بطلب عكس يمكن تشخيصه/);
+  assert.match(source,/لا يتاح زر المزامنة إلا بعد اجتياز التحقق/);
+});
