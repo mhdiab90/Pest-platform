@@ -3244,8 +3244,28 @@ export async function handleFinancialRequest(ctx){
     if(laterMovement)throw new Error("الصنف "+group.item+" لديه حركة مخزنية لاحقة بعد قيد الصرف. عالج الحركة اللاحقة أولًا ثم أعد الإصلاح.");
     const current=(await adminRead("inventory/balances/"+group.warehouse+"/"+group.item))||{quantity:0,value:0,averageCost:0};
     const expectedAfterQuantity=rnd(Number(snapshot.quantity)+group.quantity),expectedAfterValue=rnd(Number(snapshot.value)+group.value);
-    if(Math.abs(Number(current.quantity||0)-expectedAfterQuantity)>0.005||Math.abs(Number(current.value||0)-expectedAfterValue)>0.01){
-     throw new Error("رصيد الصنف "+group.item+" لا يطابق الرصيد السابق بعد خصم حركة قيد الصرف؛ أوقف الإصلاح لتجنب تكرار الاستعادة.");
+    const quantityDifference=rnd(Number(current.quantity||0)-expectedAfterQuantity),valueDifference=rnd(Number(current.value||0)-expectedAfterValue);
+    if(Math.abs(quantityDifference)>0.005||Math.abs(valueDifference)>0.01){
+     const otherActiveMovements=Object.entries(allMovements).filter(([movementKey,movement])=>
+      inventoryMovementIsActive(movement)&&
+      String(movement.warehouseCode||"default")===group.warehouse&&
+      String(movement.itemCode||"")===group.item&&
+      !group.movements.some(row=>String(row.key)===String(movementKey))
+     );
+     const movementSamples=otherActiveMovements.slice(0,3).map(([movementKey,movement])=>
+      String(movement.id||movementKey)+" ["+String(movement.date||"—")+"] كمية "+Number(movement.quantity||0).toFixed(3)+" / قيمة "+Number(movement.value||0).toFixed(2)
+     );
+     const alreadyAtSnapshot=Math.abs(Number(current.quantity||0)-Number(snapshot.quantity||0))<=0.005&&Math.abs(Number(current.value||0)-Number(snapshot.value||0))<=0.01;
+     const diagnostic=[
+      "لقطة ما قبل الصرف: كمية "+Number(snapshot.quantity||0).toFixed(3)+"، قيمة "+Number(snapshot.value||0).toFixed(2),
+      "حركات القيد النشطة: كمية "+Number(group.quantity||0).toFixed(3)+"، قيمة "+Number(group.value||0).toFixed(2),
+      "الرصيد الحالي: كمية "+Number(current.quantity||0).toFixed(3)+"، قيمة "+Number(current.value||0).toFixed(2),
+      "المتوقع مع بقاء أثر الصرف: كمية "+expectedAfterQuantity.toFixed(3)+"، قيمة "+expectedAfterValue.toFixed(2),
+      "الفرق الحالي عن المتوقع: كمية "+quantityDifference.toFixed(3)+"، قيمة "+valueDifference.toFixed(2),
+      "حركات نشطة أخرى للصنف: "+otherActiveMovements.length+(movementSamples.length?" ("+movementSamples.join("؛ ")+")":""),
+      alreadyAtSnapshot?"تنبيه: الرصيد الحالي يطابق لقطة ما قبل الصرف؛ قد يكون قد أُعيد سابقًا بينما حركات القيد لا تزال نشطة.":""
+     ].filter(Boolean).join(" | ");
+     throw new Error("توقف الإصلاح الآمن للصنف "+group.item+". لم يتم تعديل أي رصيد. "+diagnostic);
     }
     if(Number(snapshot.quantity)<-0.005||Number(snapshot.value)<-0.01)throw new Error("الرصيد المحفوظ قبل الصرف للصنف "+group.item+" كان سالبًا بالفعل؛ يحتاج إلى مراجعة مستقلة.");
     updates["inventory/balances/"+group.warehouse+"/"+group.item]={...snapshot,quantity:rnd(Number(snapshot.quantity)),value:rnd(Number(snapshot.value)),averageCost:rnd(Number(snapshot.averageCost)),updatedAt:now,updatedBy:claims.sub,lastStockIssueUnpostRepairId:journalId};
