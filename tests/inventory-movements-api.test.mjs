@@ -372,3 +372,66 @@ test("repairing an unposted stock issue refuses to overwrite later inventory mov
  assert.equal(h.read("inventory/balances/MAIN/ITEM-1").quantity,8);
  assert.equal(h.read("inventory/movements/MOV-STALE-ISSUE-LATER/cancelledByJournalUnpost"),null);
 });
+
+
+function inventoryAdjustmentReversalFixture({reversalStatus="posted"}={}){
+ const itemCode="ITEM-REVERSED-ADJ",warehouseCode="MAIN",originalId="JRN-STOCK-ADJ",reversalId="REV-STOCK-ADJ",movementId="MOVADJ-STOCK-ADJ";
+ const purchase={id:"MOV-STOCK-PURCHASE",date:"2025-12-01",itemCode,warehouseCode,kind:"purchase",quantity:10,value:10000,unitCost:1000,createdAt:1,journalId:"JRN-STOCK-PURCHASE"};
+ const adjustment={id:movementId,date:"2025-12-02",itemCode,warehouseCode,kind:"adjustment",quantity:0,value:-6140.35,unitCost:0,manualAdjustment:true,createdAt:2,journalId:originalId,inventoryAdjustmentJournalId:originalId};
+ const originalChange={mode:"setBalance",movementId,itemCode,warehouseCode,afterMovement:{...adjustment},balanceSnapshot:{quantity:10,value:10000,averageCost:1000}};
+ const original={id:originalId,type:"journal",status:"posted",sourceType:"manual",date:"2025-12-02",reversalJournalId:reversalId,inventoryMovementChange:originalChange,lines:[{accountCode:"3100",debit:6140.35,credit:0},{accountCode:"1300",debit:0,credit:6140.35}]};
+ const reversal={id:reversalId,type:"journal",status:reversalStatus,sourceType:"journalReversal",date:"2025-12-03",reversalOf:originalId,inventoryMovementReversal:{originalJournalId:originalId,movementId,itemCode,warehouseCode,mode:"setBalance"},lines:[{accountCode:"1300",debit:6140.35,credit:0},{accountCode:"3100",debit:0,credit:6140.35}]};
+ const h=makeHarness({movement:purchase,stock:{quantity:10,value:3859.65,averageCost:385.965},journals:{
+  "JRN-STOCK-PURCHASE":{id:"JRN-STOCK-PURCHASE",type:"journal",status:"posted",date:"2025-12-01",lines:[{accountCode:"1300",debit:10000,credit:0},{accountCode:"3100",debit:0,credit:10000}]},
+  [originalId]:original,
+  ...(reversalStatus==="posted"?{[reversalId]:reversal}:{})
+ }});
+ h.database.inventory.movements[movementId]=adjustment;
+ h.database.documents[originalId]={...original};
+ h.database.documents[reversalId]={...reversal};
+ return {h,itemCode,warehouseCode,originalId,reversalId,movementId};
+}
+
+test("inventory reconciliation repairs an already-posted reversal by linking the original movement and replaying stock",async()=>{
+ const {h,itemCode,reversalId,movementId}=inventoryAdjustmentReversalFixture({reversalStatus:"posted"});
+ const result=await h.report();
+ const row=result.report.inventoryAdjustmentReversalRepairs.find(item=>item.movementId===movementId);
+ assert.ok(row,"an active stock adjustment with a posted reversing journal must be exposed");
+ assert.equal(row.canRepair,true);
+ assert.equal(row.reversalJournalId,reversalId);
+ const repair=await h.invoke({action:"repairReversedInventoryAdjustmentMovement",movementId});
+ assert.equal(repair.repaired,true);
+ assert.equal(repair.itemCode,itemCode);
+ assert.equal(h.read("inventory/movements/"+movementId).reversedByJournalId,reversalId);
+ assert.equal(h.read("inventory/balances/MAIN/"+itemCode).quantity,10);
+ assert.equal(h.read("inventory/balances/MAIN/"+itemCode).value,10000);
+ const repeated=await h.invoke({action:"repairReversedInventoryAdjustmentMovement",movementId});
+ assert.equal(repeated.repaired,false,"repair must be idempotent");
+ assert.equal(h.read("inventory/balances/MAIN/"+itemCode).value,10000);
+});
+
+test("approving a new inventory adjustment journal reversal also reverses its linked stock movement",async()=>{
+ const {h,itemCode,reversalId,movementId}=inventoryAdjustmentReversalFixture({reversalStatus:"pending_review"});
+ const result=await h.invoke({action:"review",id:reversalId,decision:"approve"});
+ assert.equal(result.status,"posted");
+ assert.equal(h.read("inventory/movements/"+movementId).reversedByJournalId,reversalId);
+ assert.equal(h.read("inventory/balances/MAIN/"+itemCode).quantity,10);
+ assert.equal(h.read("inventory/balances/MAIN/"+itemCode).value,10000);
+ const ledgerNet=Object.values(h.read("journals")||{}).filter(journal=>journal&&journal.status==="posted").reduce((sum,journal)=>sum+(journal.lines||[]).filter(line=>String(line.accountCode)==="1300").reduce((part,line)=>part+Number(line.debit||0)-Number(line.credit||0),0),0);
+ assert.equal(Math.round(ledgerNet*100)/100,10000);
+});
+
+test("manual journal submission cannot post an unlinked movement on inventory control account 1300",async()=>{
+ const h=makeHarness();
+ await assert.rejects(()=>h.invoke({action:"submitJournal",date:"2025-12-03",description:"Unlinked stock adjustment",lines:[
+  {accountCode:"1300",debit:100,credit:0},{accountCode:"3100",debit:0,credit:100}
+ ]}),/لا يجوز تسجيل حركة على حساب المخزون 1300/);
+});
+
+test("a manual journal affecting account 1300 cannot be reversed without a stock movement link",async()=>{
+ const original={id:"JRN-UNLINKED-1300",type:"journal",status:"posted",sourceType:"manual",date:"2025-12-01",lines:[
+  {accountCode:"1300",debit:100,credit:0},{accountCode:"3100",debit:0,credit:100}
+ ]};
+ const h=makeHarness({journals:{[original.id]:original}});
+ await assert.rejects(()=>h.invoke({action:"reverseJournal",id:original.id}),/دون حركة مخزنية مرتبطة/);
+});
