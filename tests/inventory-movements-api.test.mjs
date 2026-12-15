@@ -375,7 +375,7 @@ test("repairing an unposted stock issue refuses to overwrite later inventory mov
 
 
 function inventoryAdjustmentReversalFixture({reversalStatus="posted"}={}){
- const itemCode="ITEM-REVERSED-ADJ",warehouseCode="MAIN",originalId="JRN-STOCK-ADJ",reversalId="REV-STOCK-ADJ",movementId="MOVADJ-STOCK-ADJ";
+ const itemCode="ITEM-1",warehouseCode="MAIN",originalId="JRN-STOCK-ADJ",reversalId="REV-STOCK-ADJ",movementId="MOVADJ-STOCK-ADJ";
  const purchase={id:"MOV-STOCK-PURCHASE",date:"2025-12-01",itemCode,warehouseCode,kind:"purchase",quantity:10,value:10000,unitCost:1000,createdAt:1,journalId:"JRN-STOCK-PURCHASE"};
  const adjustment={id:movementId,date:"2025-12-02",itemCode,warehouseCode,kind:"adjustment",quantity:0,value:-6140.35,unitCost:0,manualAdjustment:true,createdAt:2,journalId:originalId,inventoryAdjustmentJournalId:originalId};
  const originalChange={mode:"setBalance",movementId,itemCode,warehouseCode,afterMovement:{...adjustment},balanceSnapshot:{quantity:10,value:10000,averageCost:1000}};
