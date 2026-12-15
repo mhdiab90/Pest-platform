@@ -5,6 +5,7 @@ import { isAllowedOrigin } from "../cloudflare/origin.js";
 
 const database = {};
 const adminPatchCalls = [];
+const adminReadCalls = [];
 const segments = path => String(path || "").split("/").filter(Boolean);
 function read(path) {
   return segments(path).reduce((value, key) => value && value[key] !== undefined ? value[key] : null, database);
@@ -20,7 +21,7 @@ function write(path, value) {
   if (value === null) delete parent[key];
   else parent[key] = value;
 }
-async function adminRead(path) { return read(path); }
+async function adminRead(path) { adminReadCalls.push(String(path||"")); return read(path); }
 async function adminPatch(updates) {
   adminPatchCalls.push(updates);
   for (const [path, value] of Object.entries(updates)) write(path, value);
@@ -1813,6 +1814,40 @@ test("unposting a manual journal returns its full posted reversal family to revi
   const reversalAgain=await invoke("POST","",{action:"review",id:reversalId,decision:"approve",reason:"Reapprove reversal after original"});
   assert.equal(reversalAgain.status,"posted");
   assert.equal(read("journals/"+originalId+"/reversedByJournalId"),reversalId);
+});
+
+test("unposting a linked sales COGS journal follows direct links without reading entire journal collections", async () => {
+  await invoke("GET","?resource=bootstrap");
+  const invoiceId="UNPOST-COGS-INVOICE-01",saleId="UNPOST-COGS-SALE-01",cogsId="UNPOST-COGS-CHILD-01";
+  const saleLines=[{accountCode:"1210",debit:114,credit:0,partyType:"customer",partyId:"UNPOST-COGS-CUSTOMER"},{accountCode:"4100",debit:0,credit:100},{accountCode:"1411",debit:0,credit:14}];
+  const cogsLines=[{accountCode:"5100",debit:45,credit:0},{accountCode:"1300",debit:0,credit:45}];
+  write("documents/"+invoiceId,{id:invoiceId,type:"invoice",invoiceType:"sales",status:"posted",number:"SALE-COGS-UNPOST-01",date:"2026-11-18",journalId:saleId,cogsJournalId:cogsId,lines:[{description:"Stock item",kind:"stock",itemCode:"ITEM-COGS-UNPOST-01",quantity:1,unitPrice:100}]});
+  const sale={id:saleId,type:"journal",status:"posted",date:"2026-11-18",sourceType:"invoice",sourceId:invoiceId,relatedJournalId:cogsId,relatedCogsJournalId:cogsId,lines:saleLines};
+  const cogs={id:cogsId,type:"journal",status:"posted",date:"2026-11-18",sourceType:"salesInvoiceCogs",sourceId:invoiceId,relatedJournalId:saleId,lines:cogsLines};
+  write("journals/"+saleId,sale);write("documents/"+saleId,sale);
+  write("journals/"+cogsId,cogs);write("documents/"+cogsId,cogs);
+  for(const [id,lines] of [[saleId,saleLines],[cogsId,cogsLines]]){
+    write("periods/2026-11/entries/"+id,{id,status:"posted",date:"2026-11-18"});
+    lines.forEach((line,index)=>{
+      const key=id+"_"+(index+1);
+      write("ledger/"+line.accountCode+"/2026-11/"+key,{journalId:id,accountCode:line.accountCode,debit:line.debit||0,credit:line.credit||0});
+    });
+  }
+
+  const readStart=adminReadCalls.length;
+  const result=await invoke("POST","",{action:"unpostJournal",id:cogsId,reason:"Return linked sale and COGS journals to review"});
+  const reads=adminReadCalls.slice(readStart);
+  assert.equal(result.unposted,true);
+  assert.deepEqual(new Set(result.unpostedIds),new Set([saleId,cogsId]));
+  assert.deepEqual(result.returnedInvoiceIds,[invoiceId]);
+  assert.equal(read("documents/"+invoiceId+"/status"),"pending_review");
+  assert.equal(read("journals/"+saleId),null);
+  assert.equal(read("journals/"+cogsId),null);
+  assert.equal(read("periods/2026-11/entries/"+saleId),null);
+  assert.equal(read("periods/2026-11/entries/"+cogsId),null);
+  assert.ok(reads.includes("documents/"+invoiceId));
+  assert.equal(reads.includes("documents"),false,"unposting must not download every document record");
+  assert.equal(reads.includes("journals"),false,"unposting must not download every posted journal");
 });
 
 test("unposting an invoice journal returns its invoice to review and removes stock, supplier and GL posting effects", async () => {
