@@ -2025,3 +2025,16 @@ test("inventory adjustment reversals stay linked to warehouse movements and manu
   assert.match(apiSource, /لا يجوز تسجيل حركة على حساب المخزون 1300/);
   assert.match(apiSource, /دون حركة مخزنية مرتبطة/);
 });
+
+
+test("journal details and inventory movement rows expose linked navigation in both directions", () => {
+  assert.match(source, /const inventoryMovementJournalIds=/);
+  assert.match(source, /const journalInventoryMovementsFor=/);
+  assert.match(source, /const openInventoryLinkedJournal=async journalId=>/);
+  assert.match(source, /حركات المخزن المرتبطة بالقيد/);
+  assert.match(source, /فتح حركة المخزن/);
+  assert.match(source, /openInventoryLinkedJournal\(journalId\)/);
+  assert.match(source, /mode:"viewMovement"/);
+  assert.match(source, /تفاصيل حركة المخزن/);
+  assert.match(source, /inventoryMovementsLoaded/);
+});
