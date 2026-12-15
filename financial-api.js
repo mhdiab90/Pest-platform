@@ -3679,6 +3679,7 @@ export async function handleFinancialRequest(ctx){
    if(!firstTarget||firstTarget.type!=="journal")throw new Error("القيد المطلوب فك ترحيله غير موجود.");
     await assertFinancialRecordYearOpen(firstTarget);
    if(firstTarget.inventoryMovementChange)throw new Error("هذا القيد مرتبط بتعديل حركة مخزون. عدّل أو صفّر الحركة من شاشة حركة المخزن بدل فك ترحيل القيد مباشرة.");
+   if(firstTarget.inventoryMovementReversal)throw new Error("هذا القيد عكس تسوية مخزنية ومرتبط بحركة صنف. لا تفك ترحيله منفردًا؛ يلزم معالجة ربط العكس من شاشة المخزون أولًا.");
    const familyMap=new Map(),pendingIds=[journalId];
    while(pendingIds.length){
     const currentId=id(pendingIds.shift());
@@ -3956,6 +3957,7 @@ export async function handleFinancialRequest(ctx){
     if(!firstTarget||firstTarget.type!=="journal")throw new Error("قيد اليومية المطلوب حذفه غير موجود.");
     await assertFinancialRecordYearOpen(firstTarget);
     if(firstTarget.inventoryMovementChange)throw new Error("هذا القيد مرتبط بتعديل حركة مخزون. عدّل أو صفّر الحركة من شاشة حركة المخزن بدل حذف قيد التسوية مباشرة.");
+    if(firstTarget.inventoryMovementReversal)throw new Error("هذا القيد عكس تسوية مخزنية ومرتبط بحركة صنف. لا تحذف القيد منفردًا؛ يلزم معالجة ربط العكس من شاشة المخزون أولًا.");
     const allJournalRecords=new Map();
     Object.entries(allDocuments||{}).forEach(([key,value])=>{if(value&&value.type==="journal")allJournalRecords.set(String(value.id||key),{record:value,posted:false});});
     Object.entries(allPosted||{}).forEach(([key,value])=>{if(value&&typeof value==="object")allJournalRecords.set(String(value.id||key),{record:{...value,type:"journal"},posted:value.status==="posted"});});
