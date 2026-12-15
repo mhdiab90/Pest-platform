@@ -392,6 +392,36 @@ function inventoryAdjustmentReversalFixture({reversalStatus="posted"}={}){
  return {h,itemCode,warehouseCode,originalId,reversalId,movementId};
 }
 
+test("inventory reconciliation repairs a reversal when only the saved original journal movementId proves ownership",async()=>{
+ const {h,itemCode,originalId,reversalId,movementId}=inventoryAdjustmentReversalFixture({reversalStatus:"posted"});
+ const movement=h.database.inventory.movements[movementId];
+ movement.journalId="JE-OLD-STALE-LINK";
+ movement.inventoryAdjustmentJournalId="JE-OLD-STALE-LINK";
+ movement.adjustmentJournalId="JE-OLD-STALE-LINK";
+ const originalLines=JSON.stringify(h.read("journals/"+originalId+"/lines"));
+ const reversalLines=JSON.stringify(h.read("journals/"+reversalId+"/lines"));
+ const report=await h.report();
+ const row=report.report.inventoryAdjustmentReversalRepairs.find(item=>item.movementId===movementId);
+ assert.ok(row,"the journal's exact movementId must allow a repair candidate");
+ assert.equal(row.originalJournalId,originalId);
+ assert.equal(row.reversalJournalId,reversalId);
+ assert.equal(row.canRepair,true);
+ const result=await h.invoke({action:"repairReversedInventoryAdjustmentMovement",movementId});
+ assert.equal(result.repaired,true);
+ assert.equal(result.originalJournalId,originalId);
+ assert.equal(result.reversalJournalId,reversalId);
+ const repaired=h.read("inventory/movements/"+movementId);
+ assert.equal(repaired.journalId,originalId);
+ assert.equal(repaired.inventoryAdjustmentJournalId,originalId);
+ assert.equal(repaired.adjustmentJournalId,originalId);
+ assert.deepEqual(repaired.legacyJournalReferences,["JE-OLD-STALE-LINK"]);
+ assert.equal(repaired.reversedByJournalId,reversalId);
+ assert.equal(h.read("inventory/balances/MAIN/"+itemCode).quantity,10);
+ assert.equal(h.read("inventory/balances/MAIN/"+itemCode).value,10000);
+ assert.equal(JSON.stringify(h.read("journals/"+originalId+"/lines")),originalLines,"the original journal lines must not be edited");
+ assert.equal(JSON.stringify(h.read("journals/"+reversalId+"/lines")),reversalLines,"the reversing journal lines must not be edited");
+});
+ 
 test("inventory reconciliation repairs an already-posted reversal by linking the original movement and replaying stock",async()=>{
  const {h,itemCode,reversalId,movementId}=inventoryAdjustmentReversalFixture({reversalStatus:"posted"});
  const result=await h.report();
