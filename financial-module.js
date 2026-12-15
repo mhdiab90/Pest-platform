@@ -5865,7 +5865,7 @@ const submitStockIssueDraft=async(issueId)=>{
    h("td",{className:"p-2 whitespace-nowrap"},row.canRepair&&!row.alreadyCorrected
     ?button("مزامنة الأرصدة",()=>void repairUnpostedStockIssueSnapshotAfterSourceUnposts(row.journalId),"muted",busy)
     :"—")
-  )));
+  ));
   const reconciliationInactiveRows=(inventoryReconciliation&&inventoryReconciliation.items||[]).flatMap((item,itemIndex)=>(item.inactiveMovementDetails||[]).map((movement,index)=>h("tr",{key:"inventory-recon-inactive-"+itemIndex+"-"+index,className:"border-t"},
    h("td",{className:"p-2 whitespace-nowrap"},item.itemCode),h("td",{className:"p-2"},movement.movementId),
    h("td",{className:"p-2"},movement.date||"—"),h("td",{className:"p-2"},movement.direction+" · "+movement.cancellationReason),
