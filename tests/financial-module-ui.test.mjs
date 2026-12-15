@@ -595,6 +595,7 @@ test("journal comprehensive search is scoped to account, cost center or analytic
   assert.match(source, /data-pest-search-cost-centers/);
   assert.match(source, /data-pest-search-analytics/);
   assert.match(source, /journalLineFilters:true/);
+  assert.match(source, /data-pest-grid-journal-filters/);
   assert.match(source, /tableDateForRow\(row,dateColumnIndex\)/);
 });
 
