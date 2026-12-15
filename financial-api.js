@@ -486,6 +486,10 @@ function inventoryLedgerControlValue(journals){
  return rnd(value);
 }
 
+function isRepairableUnpostedStockIssueRecord(record){
+ return Boolean(record&&String(record.sourceType||"")==="stockIssue"&&record.status==="pending_review"&&Number(record.unpostedAt||0)>0&&record.stockIssueChange&&Array.isArray(record.stockIssueChange.lines)&&record.stockIssueChange.lines.length>0);
+}
+
 function buildInventoryReconciliationReport(balances,movements,journals,documents){
  const groups=new Map(),activeMovementRows=[];
  const ensureGroup=(warehouseCode,itemCode)=>{
@@ -556,7 +560,9 @@ function buildInventoryReconciliationReport(balances,movements,journals,document
  const journalChecks=[];
  let journalMismatchCount=0,unpostedJournalCount=0;
  for(const row of movementJournalTotals.values()){
-  const journalId=row.journalId,record=(journals&&journals[journalId])||(documents&&documents[journalId])||null;
+  const journalId=row.journalId,postedRecord=journals&&journals[journalId],documentRecord=documents&&documents[journalId];
+  const repairableRecord=[documentRecord,postedRecord].find(isRepairableUnpostedStockIssueRecord)||null;
+  const record=repairableRecord||(postedRecord&&postedRecord.status==="posted"?postedRecord:documentRecord||postedRecord||null);
   const journalNet=record&&Array.isArray(record.lines)?rnd(record.lines.filter(line=>String(line.accountCode||"")==="1300").reduce((sum,line)=>sum+Number(line.debit||0)-Number(line.credit||0),0)):0;
   const issues=[];
   if(!record)issues.push("linked_journal_missing");
@@ -567,7 +573,7 @@ function buildInventoryReconciliationReport(balances,movements,journals,document
   journalChecks.push({
    journalId,journalNumber:String(record&&(record.number||record.journalNumber)||journalId),
    sourceType:String(record&&record.sourceType||""),status:String(record&&record.status||"missing"),
-   canRepairUnpostedStockIssue:Boolean(record&&record.type==="journal"&&record.sourceType==="stockIssue"&&record.status==="pending_review"&&Number(record.unpostedAt||0)>0&&record.stockIssueChange&&Array.isArray(record.stockIssueChange.lines)),
+   canRepairUnpostedStockIssue:isRepairableUnpostedStockIssueRecord(record),
    movementValue:rnd(row.value),journal1300Net:rnd(journalNet),difference:rnd(row.value-journalNet),
    movementCount:row.movementCount,itemCodes:Array.from(row.itemCodes),issues
   });
@@ -3193,9 +3199,10 @@ export async function handleFinancialRequest(ctx){
    const journalId=id(body.id||"");
    if(!journalId)throw new Error("رقم قيد الصرف غير صالح.");
    const [document,posted]=await Promise.all([adminRead("documents/"+journalId),adminRead("journals/"+journalId)]);
-   if(posted&&posted.status==="posted")throw new Error("قيد الصرف ما زال مرحّلًا. استخدم فك الترحيل أولًا.");
-   const record=document&&document.type==="journal"?document:posted&&{...posted,type:"journal"};
-   if(!record||record.type!=="journal"||String(record.sourceType||"")!=="stockIssue"||record.status!=="pending_review"||!Number(record.unpostedAt||0)){
+   const pendingUnpostedRecord=[document,posted].find(isRepairableUnpostedStockIssueRecord)||null;
+   if(posted&&posted.status==="posted"&&!pendingUnpostedRecord)throw new Error("قيد الصرف ما زال مرحّلًا. استخدم فك الترحيل أولًا.");
+   const record=pendingUnpostedRecord||(document&&document.type==="journal"?document:posted&&{...posted,type:"journal"});
+   if(!record||!(record.type==="journal"||isRepairableUnpostedStockIssueRecord(record))||String(record.sourceType||"")!=="stockIssue"||record.status!=="pending_review"||!Number(record.unpostedAt||0)){
     throw new Error("الإصلاح متاح فقط لقيد صرف مخزني أُعيد بالفعل للمراجعة بعد فك الترحيل.");
    }
    const change=record.stockIssueChange||{},snapshots=change.stockSnapshots||{};
