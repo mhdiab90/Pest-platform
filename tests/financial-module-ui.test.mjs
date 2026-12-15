@@ -2016,3 +2016,12 @@ test("stock issue journals display their source purchase invoices, supplier deta
   assert.match(source,/فتح قيد الشراء/);
   assert.match(source,/فتح فاتورة المورد/);
 });
+
+
+test("inventory adjustment reversals stay linked to warehouse movements and manual 1300 journals are blocked", () => {
+  assert.match(source, /repairReversedInventoryAdjustmentMovement/);
+  assert.match(source, /ربط عكس قيود تسوية المخزون بالحركات/);
+  assert.match(apiSource, /inventoryAdjustmentReversalPlan/);
+  assert.match(apiSource, /لا يجوز تسجيل حركة على حساب المخزون 1300/);
+  assert.match(apiSource, /دون حركة مخزنية مرتبطة/);
+});
