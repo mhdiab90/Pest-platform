@@ -3899,6 +3899,7 @@ test("unposting a purchase addition is blocked while its later stock issue is st
 
   const issueResult=await invoke("POST","",{action:"unpostJournal",id:issueId,reason:"Unpost stock issue first"});
   assert.equal(issueResult.unposted,true);
+  assert.equal(issueResult.stockEffects.length,1,"stock issue unpost should restore the item balance: "+JSON.stringify(issueResult));
   assert.equal(read("inventory/balances/default/"+itemCode+"/quantity"),10);
   assert.equal(read("inventory/balances/default/"+itemCode+"/value"),405824);
   assert.equal(read("inventory/movements/MOV-STOCK-ISSUE-UNPOST-01/cancelledByJournalUnpost"),true);
@@ -3914,6 +3915,10 @@ test("unposting a purchase addition is blocked while its later stock issue is st
 
 test("inventory reconciliation reports negative saved stock, movement differences and account 1300 mismatches without changing data", async () => {
   await invoke("GET","?resource=bootstrap");
+  const currentBalances=read("inventory/balances")||{},currentMovements=read("inventory/movements")||{},currentJournals=read("journals")||{};
+  const initialStoredValue=Object.values(currentBalances).reduce((sum,rows)=>sum+Object.values(rows||{}).reduce((part,stock)=>part+Number(stock&&stock.value||0),0),0);
+  const initialMovementValue=Object.values(currentMovements).filter(movement=>movement&&!movement.cancelledByJournalDeletion&&!movement.cancelledByJournalUnpost&&!movement.reversedByJournalId&&!movement.cancelledAt&&!movement.deletedAt).reduce((sum,movement)=>sum+Number(movement.value||0),0);
+  const initialLedgerValue=Object.values(currentJournals).filter(journal=>journal&&journal.status==="posted").reduce((sum,journal)=>sum+(journal.lines||[]).filter(line=>String(line.accountCode)==="1300").reduce((part,line)=>part+Number(line.debit||0)-Number(line.credit||0),0),0);
   const itemCode="ITEM-RECONCILIATION-NEGATIVE-405824";
   write("inventory/balances/default/"+itemCode,{quantity:-10,value:-405824,averageCost:40582.4});
   write("journals/RECONCILIATION-POSTED-JOURNAL",{
@@ -3925,9 +3930,9 @@ test("inventory reconciliation reports negative saved stock, movement difference
     itemCode,warehouseCode:"default",kind:"purchase",quantity:1,value:100
   });
   const result=await invoke("GET","?resource=inventoryReconciliation");
-  assert.equal(result.report.totals.storedValue,-405824);
-  assert.equal(result.report.totals.account1300Net,0);
-  assert.equal(result.report.totals.storedMinusMovements,-405924);
+  assert.equal(result.report.totals.storedValue,Math.round((initialStoredValue-405824)*100)/100);
+  assert.equal(result.report.totals.account1300Net,Math.round(initialLedgerValue*100)/100);
+  assert.equal(result.report.totals.storedMinusMovements,Math.round((initialStoredValue-405824-initialMovementValue-100)*100)/100);
   assert.ok(result.report.issues.some(row=>row.code==="negative_item_balances"));
   assert.ok(result.report.issues.some(row=>row.code==="inventory_control_mismatch"));
   assert.ok(result.report.journalChecks.some(row=>row.journalId==="RECONCILIATION-POSTED-JOURNAL"&&row.issues.includes("movement_value_differs_from_account_1300")));
