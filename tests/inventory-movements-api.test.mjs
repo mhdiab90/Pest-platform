@@ -496,6 +496,23 @@ test("a posted inventory adjustment reversal cannot be unposted or deleted indep
  await assert.rejects(()=>h.invoke({action:"deleteJournal",id:reversalId}),/لا تحذف القيد منفردًا/);
 });
 
+
+test("unposting inventory adjustment journals reads stock workflow metadata from the source document when the posted projection omits it",async()=>{
+ const {h,originalId,reversalId}=inventoryAdjustmentReversalFixture({reversalStatus:"posted"});
+ delete h.database.journals[originalId].inventoryMovementChange;
+ delete h.database.journals[reversalId].inventoryMovementReversal;
+ await assert.rejects(
+  ()=>h.invoke({action:"unpostJournal",id:originalId}),
+  /هذا القيد مرتبط بتعديل حركة مخزون/
+ );
+ await assert.rejects(
+  ()=>h.invoke({action:"unpostJournal",id:reversalId}),
+  /لا تفك ترحيله منفردًا/
+ );
+ assert.equal(h.read("journals/"+originalId).status,"posted");
+ assert.equal(h.read("journals/"+reversalId).status,"posted");
+});
+
 test("opening inventory value cannot be entered as a standalone 1300 journal balance",async()=>{
  const h=makeHarness();
  await assert.rejects(()=>h.invoke({action:"submitOpeningBalances",date:"2025-12-01",lines:[
