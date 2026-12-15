@@ -479,6 +479,7 @@ function FinanceModule(props){
  const masterReturnTabRef=React.useRef("overview");
  const [master,setMaster]=React.useState({chartOfAccounts:{},costCenters:{},items:{},itemGroups:{},warehouses:{},bankAccounts:{},taxCodes:{},parties:{},financingParties:{},securityDepositParties:{},employeeAdvances:{},employeeCustodies:{},settings:{},inventory:{balances:{}}});
  const [inventoryMovements,setInventoryMovements]=React.useState([]),[inventoryMovementModal,setInventoryMovementModal]=React.useState(null);
+ const [inventoryReconciliation,setInventoryReconciliation]=React.useState(null),[inventoryReconciliationLoading,setInventoryReconciliationLoading]=React.useState(false);
  const [salesCogsModal,setSalesCogsModal]=React.useState(null);
  const [stockIssueModal,setStockIssueModal]=React.useState(null),[stockIssueBasket,setStockIssueBasket]=React.useState(null),[stockIssueFiles,setStockIssueFiles]=React.useState([]),[stockIssueDetail,setStockIssueDetail]=React.useState(null);
  const [selectedInventoryMovementIds,setSelectedInventoryMovementIds]=React.useState([]);
@@ -928,6 +929,18 @@ function FinanceModule(props){
    list.sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||n(b.createdAt)-n(a.createdAt));
    setInventoryMovements(list);
   }catch(error){setError(error.message||String(error));}
+ };
+ const loadInventoryReconciliation=async()=>{
+  setInventoryReconciliationLoading(true);setError("");setNotice("");
+  try{
+   const result=await api('?resource=inventoryReconciliation');
+   const report=result&&result.report||null;
+   setInventoryReconciliation(report);
+   setNotice(report&&report.issues&&report.issues.length
+    ?"اكتمل الفحص. توجد فروق تحتاج إلى مراجعة؛ لم يتم تغيير أي رصيد أو قيد."
+    :"اكتمل فحص المطابقة. لا توجد فروق جوهرية بين الأرصدة والحركات وحساب المخزون 1300.");
+  }catch(error){setError(error.message||String(error));}
+  finally{setInventoryReconciliationLoading(false);}
  };
  React.useEffect(()=>{if((tab==='inventory'||tab==='inventoryMovements'||(tab==='reports'&&report==='balance'))&&canFinance('inventory','view'))void loadInventoryMovements();},[tab,report,currentUser&&currentUser.uid]);
  const refreshReviewQueue=async(silent)=>{
@@ -5777,6 +5790,67 @@ const submitStockIssueDraft=async(issueId)=>{
   await submitInventoryChange({mode:"setBalance",itemCode,warehouseCode,date:today(),quantity:"0",value:"0"});
  };
  const renderInventory=()=>{
+  const reconciliationIssueLabels={
+   negative_stored_balance:"رصيد محفوظ سالب",
+   chronological_movement_became_negative:"الحركات أدت إلى رصيد سالب",
+   stored_balance_differs_from_active_movements:"رصيد الشاشة لا يطابق الحركات النشطة",
+   stored_balance_has_no_active_movement:"رصيد دون حركة نشطة",
+   linked_journal_missing:"القيد المرتبط غير موجود",
+   movement_linked_to_unposted_journal:"الحركة مرتبطة بقيد غير مرحّل",
+   movement_value_differs_from_account_1300:"قيمة الحركة لا تطابق حساب 1300"
+  };
+  const reconciliationItems=(inventoryReconciliation&&inventoryReconciliation.items||[]).filter(row=>row.issues&&row.issues.length).map((row,index)=>h("tr",{key:"inventory-recon-item-"+index,className:"border-t"},
+   h("td",{className:"p-2 whitespace-nowrap"},row.itemCode),
+   h("td",{className:"p-2 whitespace-nowrap"},row.warehouseCode),
+   h("td",{className:"p-2 text-end"},fmt(row.storedQuantity)),
+   h("td",{className:"p-2 text-end"},fmt(row.movementQuantity)),
+   h("td",{className:"p-2 text-end"},fmt(row.quantityDifference)),
+   h("td",{className:"p-2 text-end"},fmt(row.storedValue)),
+   h("td",{className:"p-2 text-end"},fmt(row.movementValue)),
+   h("td",{className:"p-2 text-end font-bold"},fmt(row.valueDifference)),
+   h("td",{className:"p-2 text-xs"},(row.issues||[]).map(code=>reconciliationIssueLabels[code]||code).join("، ")),
+   h("td",{className:"p-2 text-xs"},row.firstNegative?String(row.firstNegative.date||"")+" — "+String(row.firstNegative.movementId||""):"—")
+  ));
+  const reconciliationJournalRows=(inventoryReconciliation&&inventoryReconciliation.journalChecks||[]).filter(row=>row.issues&&row.issues.length).map((row,index)=>h("tr",{key:"inventory-recon-journal-"+index,className:"border-t"},
+   h("td",{className:"p-2"},row.journalNumber||row.journalId),
+   h("td",{className:"p-2"},row.sourceType||"—"),
+   h("td",{className:"p-2"},row.status||"—"),
+   h("td",{className:"p-2 text-end"},fmt(row.movementValue)),
+   h("td",{className:"p-2 text-end"},fmt(row.journal1300Net)),
+   h("td",{className:"p-2 text-end font-bold"},fmt(row.difference)),
+   h("td",{className:"p-2 text-xs"},(row.issues||[]).map(code=>reconciliationIssueLabels[code]||code).join("، ")),
+   h("td",{className:"p-2 text-xs"},(row.itemCodes||[]).join("، "))
+  ));
+  const reconciliationUnlinkedRows=(inventoryReconciliation&&inventoryReconciliation.unlinkedMovements||[]).map((row,index)=>h("tr",{key:"inventory-recon-unlinked-"+index,className:"border-t"},
+   h("td",{className:"p-2"},row.id),h("td",{className:"p-2"},row.itemCode),h("td",{className:"p-2"},row.warehouseCode),
+   h("td",{className:"p-2"},row.date||"—"),h("td",{className:"p-2 text-end"},fmt(row.quantity)),h("td",{className:"p-2 text-end"},fmt(row.value))
+  ));
+  const reconciliationReport=inventoryReconciliation?h("div",{className:"space-y-3"},
+   h("div",{className:"grid grid-cols-2 md:grid-cols-5 gap-2"},
+    metric("قيمة الأرصدة المحفوظة",fmt(inventoryReconciliation.totals&&inventoryReconciliation.totals.storedValue)),
+    metric("صافي الحركات النشطة",fmt(inventoryReconciliation.totals&&inventoryReconciliation.totals.activeMovementValue)),
+    metric("صافي حساب 1300",fmt(inventoryReconciliation.totals&&inventoryReconciliation.totals.account1300Net)),
+    metric("فرق الشاشة والحركات",fmt(inventoryReconciliation.totals&&inventoryReconciliation.totals.storedMinusMovements)),
+    metric("فرق الشاشة والأستاذ",fmt(inventoryReconciliation.totals&&inventoryReconciliation.totals.storedMinusAccount1300))
+   ),
+   h("div",{className:"rounded-lg border p-3 text-xs text-slate-700"},
+    "عدد الأصناف المفحوصة: "+String(inventoryReconciliation.counts&&inventoryReconciliation.counts.itemRows||0)+
+    " · أرصدة سالبة: "+String(inventoryReconciliation.counts&&inventoryReconciliation.counts.negativeItemCount||0)+
+    " · فروق الرصيد والحركات: "+String(inventoryReconciliation.counts&&inventoryReconciliation.counts.storedMovementMismatchCount||0)+
+    " · فروق الحركات والقيود: "+String(inventoryReconciliation.counts&&inventoryReconciliation.counts.journalMismatchCount||0)+
+    " · حركات دون ربط واضح: "+String(inventoryReconciliation.counts&&inventoryReconciliation.counts.unlinkedMovementCount||0)
+   ),
+   inventoryReconciliation.issues&&inventoryReconciliation.issues.length
+    ?h("div",{className:"rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-900"},...inventoryReconciliation.issues.map((row,index)=>h("div",{key:"inventory-recon-issue-"+index},row.label+" ("+row.count+")")))
+    :h("div",{className:"rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-xs font-semibold text-emerald-900"},"لا توجد فروق جوهرية في إجمالي قيمة المخزون أو الحركات التي تم فحصها."),
+   panel("فروق الأرصدة حسب الصنف والمخزن","القيمة المحفوظة في شاشة المخزن مقارنة بصافي الحركات النشطة، مع إظهار أول نقطة ظهر عندها رصيد سالب.",table(["الصنف","المخزن","كمية الشاشة","كمية الحركات","فرق الكمية","قيمة الشاشة","قيمة الحركات","فرق القيمة","الملاحظة","بداية المشكلة"],reconciliationItems.length?reconciliationItems:[h("tr",{key:"inventory-recon-items-empty"},h("td",{colSpan:10,className:"p-3 text-center text-slate-400"},"لا توجد فروق بين الأرصدة والحركات النشطة."))])),
+   panel("مطابقة الحركات مع قيود الأستاذ","يقارن قيمة الحركات المرتبطة بصافي السطور على حساب 1300 في القيد المرتبط.",table(["رقم القيد","المصدر","الحالة","قيمة الحركة","صافي 1300","الفرق","الملاحظة","الأصناف"],reconciliationJournalRows.length?reconciliationJournalRows:[h("tr",{key:"inventory-recon-journal-empty"},h("td",{colSpan:8,className:"p-3 text-center text-slate-400"},"لا توجد فروق في القيود المرتبطة بالحركات."))])),
+   reconciliationUnlinkedRows.length?panel("حركات تحتاج إلى مراجعة الربط","حركات نشطة لم يظهر لها رقم قيد أو فاتورة مصدر واضحة.",table(["معرّف الحركة","الصنف","المخزن","التاريخ","الكمية","القيمة"],reconciliationUnlinkedRows)):null
+  ):h("div",{className:"rounded-lg border border-dashed p-3 text-xs text-slate-600"},"لم يتم تشغيل فحص المطابقة بعد. اضغط «تشغيل فحص المطابقة» لقراءة الأرصدة والحركات والقيود دون تعديلها.");
+  const reconciliationPanel=panel("مطابقة المخزون مع الأستاذ","فحص قراءة فقط: يقارن رصيد كل صنف ومخزن بحركاته النشطة، ثم يقارن قيمة الحركات بالقيود المرحّلة على حساب المخزون 1300. لا يقوم الفحص بتعديل أي رصيد أو قيد.",h("div",{className:"space-y-3"},
+   h("div",{className:"flex flex-wrap items-center gap-2"},button(inventoryReconciliationLoading?"جارٍ الفحص...":"تشغيل فحص المطابقة",()=>void loadInventoryReconciliation(),"primary",busy||inventoryReconciliationLoading),inventoryReconciliation?h("span",{className:"text-xs text-slate-500"},"آخر فحص: "+new Date(inventoryReconciliation.generatedAt||Date.now()).toLocaleString("ar-EG")):null),
+   reconciliationReport
+  ));
   const activeMovements=inventoryMovements.filter(item=>!item.cancelledByJournalDeletion&&!item.cancelledByJournalUnpost&&!item.reversedByJournalId);
   const inbound=activeMovements.filter(item=>item.kind==="purchase"||n(item.quantity)>0);
   const outbound=activeMovements.filter(item=>item.kind==="sale"||n(item.quantity)<0);
@@ -5975,6 +6049,7 @@ const submitStockIssueDraft=async(issueId)=>{
     metric("عدد حركات المخزن",String(activeMovements.length)),metric("كمية الوارد",fmt(inboundQty)),metric("كمية الصادر",fmt(outboundQty)),metric("صافي قيمة الحركات",fmt(netValue))
    ),
    h("div",{className:"flex flex-wrap gap-2"},button("تحديث بيانات المخزن",loadInventoryMovements,"muted",busy)),
+   reconciliationPanel,
    stockIssuePanel,
    panel("إجمالي المخزون حسب المجموعة والمخزن","ملخص كميات وقيم الأرصدة الفعلية لكل مجموعة ومخزن.",table(["المجموعة","المخزن","إجمالي الكمية","متوسط التكلفة","القيمة"],groupRows)),
    panel("سجل حركة المخزن","يعرض الحركات المسجلة، ويُظهر كذلك أي صنف له رصيد موجب دون حركة نشطة كسطر رصيد مستقل حتى يمكن صرفه. اختر صرف بجوار الصنف أو حدّد عدة أصناف؛ الكمية الافتراضية هي الرصيد المتاح ولا يسمح النظام بتجاوزها.",h("div",{className:"space-y-2"},
