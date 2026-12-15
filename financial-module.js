@@ -2667,15 +2667,16 @@ const analyticPartyLabel=type=>({customer:"العميل",vendor:"المورد",e
   setJournalModal(null);setJournalModalDraft(null);setTab("inventory");
   setInventoryMovementModal(Object.assign({},movement,{mode:"viewMovement",movement}));
  };
+ const canOpenInventoryLinkedJournal=()=>canFinance("journal","view")||canFinance("reports","view")||canFinance("partyStatements","view");
  const openInventoryLinkedJournal=async journalId=>{
   const key=String(journalId||"").trim();
   if(!key)return;
-  if(!canFinance("journal","view")&&!canFinance("reports","view")&&!canFinance("partyStatements","view")){
+  if(!canOpenInventoryLinkedJournal()){
    setError("يلزم توفر صلاحية عرض القيود لفتح القيد المرتبط بحركة المخزون.");
    return;
   }
   const cached=[...journalRecords,...documents,...periodJournals,...balanceJournals].find(record=>
-   record&&String(record.id||"")===key&&Array.isArray(record.lines)
+   record&&(!record.type||record.type==="journal")&&String(record.id||"")===key&&Array.isArray(record.lines)
   );
   if(cached){openJournalModal(Object.assign({},cached,{type:"journal"}));return;}
   setBusy(true);setError("");
@@ -6035,7 +6036,7 @@ const submitStockIssueDraft=async(issueId)=>{
     h("td",{className:"px-2 py-1 text-xs text-end font-bold whitespace-nowrap"},fmt(item.value)),
     h("td",{className:"px-2 py-1 text-xs"},h("span",{className:"block max-w-[110px] truncate",title:String(item.invoiceId||"—")},item.invoiceId||"—")),
     h("td",{className:"px-2 py-1 whitespace-nowrap"},item.stockIssueId?button("بيان الصرف",()=>void openStockIssueDetails(item.stockIssueId),"muted",busy,true):"—"),
-    h("td",{className:"px-2 py-1 text-xs"},movementJournalLinks.length&&canFinance("journal","view")?h("div",{className:"flex flex-wrap gap-1"},...movementJournalLinks.map((journalId,index)=>button(index===0?"فتح القيد":"قيد مرتبط",()=>void openInventoryLinkedJournal(journalId),"muted",busy,true))):h("span",{className:"block max-w-[110px] truncate",title:String(item.journalId||"—")},item.journalId||"—")),
+    h("td",{className:"px-2 py-1 text-xs"},movementJournalLinks.length&&canOpenInventoryLinkedJournal()?h("div",{className:"flex flex-wrap gap-1"},...movementJournalLinks.map((journalId,index)=>button(index===0?"فتح القيد":"قيد مرتبط",()=>void openInventoryLinkedJournal(journalId),"muted",busy,true))):h("span",{className:"block max-w-[110px] truncate",title:String(item.journalId||"—")},item.journalId||"—")),
     h("td",{className:"px-2 py-1 text-xs"},h("span",{className:"block max-w-[100px] truncate "+(inactive?"text-slate-400":"text-slate-600"),title:stateLabel},stateLabel)),
     h("td",{className:"px-2 py-1 whitespace-nowrap"},h("div",{className:"flex flex-nowrap items-center gap-1 whitespace-nowrap"},
      canFinance("inventory","add")?button("صرف",()=>openStockIssueForm(item),"primary",busy||inactive||Number(master.inventory&&master.inventory.balances&&master.inventory.balances[item.warehouseCode||"default"]&&master.inventory.balances[item.warehouseCode||"default"][item.itemCode]&&master.inventory.balances[item.warehouseCode||"default"][item.itemCode].quantity||0)<=0,true):null,
@@ -6191,7 +6192,7 @@ const submitStockIssueDraft=async(issueId)=>{
     h("div",{className:"grid grid-cols-1 md:grid-cols-2 gap-3"},
      field("كود الصنف",inventoryMovementModal.itemCode,()=>{},"text",{disabled:true}),
      field("المخزن",inventoryMovementModal.warehouseCode,()=>{},"text",{disabled:true}),
-     field("تاريخ الحركة",inventoryMovementModal.date,value=>setInventoryMovementModal(old=>Object.assign({},old,{date:value})),"date",inventoryMovementModal.mode==="viewMovement"?{disabled:true}:{}),
+     inventoryMovementModal.mode==="setBalance"?null:field("تاريخ الحركة",inventoryMovementModal.date,value=>setInventoryMovementModal(old=>Object.assign({},old,{date:value})),"date",inventoryMovementModal.mode==="viewMovement"?{disabled:true}:{}),
      inventoryMovementModal.mode==="viewMovement"?field("نوع الحركة",inventoryMovementModal.kind==="purchase"?"إضافة / وارد":inventoryMovementModal.kind==="sale"?"صرف / صادر":inventoryMovementModal.kind==="saleReturn"?"مرتجع مبيعات":inventoryMovementModal.kind==="adjustment"?"تسوية يدوية":String(inventoryMovementModal.kind||"—"),()=>{},"text",{disabled:true}):select("نوع الحركة",inventoryMovementModal.kind,value=>setInventoryMovementModal(old=>Object.assign({},old,{kind:value})),[{value:"purchase",label:"إضافة / وارد"},{value:"sale",label:"صرف / صادر"}]),
      field(inventoryMovementModal.mode==="setBalance"?"الكمية النهائية":"الكمية",inventoryMovementModal.quantity,value=>setInventoryMovementModal(old=>Object.assign({},old,{quantity:value})),"number",inventoryMovementModal.mode==="viewMovement"?{disabled:true}:{min:"0"}),
      field(inventoryMovementModal.mode==="setBalance"?"القيمة النهائية":"إجمالي قيمة الحركة",inventoryMovementModal.value,value=>setInventoryMovementModal(old=>Object.assign({},old,{value:value})),"number",inventoryMovementModal.mode==="viewMovement"?{disabled:true}:{min:"0"})
@@ -6199,7 +6200,7 @@ const submitStockIssueDraft=async(issueId)=>{
     h("p",{className:"text-xs text-slate-500"},inventoryMovementModal.mode==="viewMovement"?"تفاصيل للعرض فقط؛ لن يتم تعديل الحركة من هذه النافذة.":"أدخل الرصيد النهائي المطلوب أو كمية وقيمة الحركة؛ لا يمكن تعديل حركة مرتبطة بقيد مرحّل مباشرة."),
     h("div",{className:"flex flex-wrap justify-end gap-2"},
      button("إغلاق",()=>setInventoryMovementModal(null),"muted"),
-     inventoryMovementModal.mode==="viewMovement"?(viewMovementJournalIds.length&&canFinance("journal","view")?viewMovementJournalIds.map((journalId,index)=>button(index===0?"فتح القيد المرتبط":"فتح قيد مرتبط",()=>void openInventoryLinkedJournal(journalId),"primary",busy,true)):h("span",{className:"text-xs text-slate-500 self-center"},"لا يوجد قيد مرتبط متاح للعرض.")):button(inventoryMovementModal.mode==="setBalance"?"حفظ تسوية الرصيد":"حفظ التعديل",()=>void submitInventoryChange(inventoryMovementModal),"primary",busy||!String(inventoryMovementModal.quantity||"").trim()||!String(inventoryMovementModal.value||"").trim())
+     inventoryMovementModal.mode==="viewMovement"?(viewMovementJournalIds.length&&canOpenInventoryLinkedJournal()?viewMovementJournalIds.map((journalId,index)=>button(index===0?"فتح القيد المرتبط":"فتح قيد مرتبط",()=>void openInventoryLinkedJournal(journalId),"primary",busy,true)):h("span",{className:"text-xs text-slate-500 self-center"},"لا يوجد قيد مرتبط متاح للعرض.")):button(inventoryMovementModal.mode==="setBalance"?"حفظ تسوية الرصيد":"حفظ التعديل",()=>void submitInventoryChange(inventoryMovementModal),"primary",busy||!String(inventoryMovementModal.quantity||"").trim()||!String(inventoryMovementModal.value||"").trim())
     )
    )
   ):null;
