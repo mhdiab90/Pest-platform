@@ -487,7 +487,7 @@ function inventoryLedgerControlValue(journals){
 }
 
 function isRepairableUnpostedStockIssueRecord(record){
- return Boolean(record&&String(record.sourceType||\"\")==="stockIssue"&&record.status==="pending_review"&&Number(record.unpostedAt||0)>0&&record.stockIssueChange&&Array.isArray(record.stockIssueChange.lines)&&record.stockIssueChange.lines.length>0);
+ return Boolean(record&&String(record.sourceType||"")==="stockIssue"&&record.status==="pending_review"&&Number(record.unpostedAt||0)>0&&record.stockIssueChange&&Array.isArray(record.stockIssueChange.lines)&&record.stockIssueChange.lines.length>0);
 }
 
 function buildInventoryReconciliationReport(balances,movements,journals,documents){
