@@ -712,8 +712,9 @@ function buildUnpostedStockSnapshotRepairReport(balances,movements,documents){
    if(!sourceMovements.length)continue;
    const issueMovements=Object.entries(movements||{}).filter(([movementKey,movement])=>
     movement&&typeof movement==="object"&&
-    (String(movement.stockIssueId||"")===journalId||
-     String(movement.journalId||"")===journalId&&String(movement.warehouseCode||"default")===group.warehouseCode&&String(movement.itemCode||"")===group.itemCode)
+    String(movement.warehouseCode||"default")===group.warehouseCode&&
+    String(movement.itemCode||"")===group.itemCode&&
+    (String(movement.stockIssueId||"")===journalId||String(movement.journalId||"")===journalId)
    );
    const issueQuantity=rnd(issueMovements.reduce((sum,row)=>sum+Number(row[1].quantity||0),0));
    const issueValue=rnd(issueMovements.reduce((sum,row)=>sum+Number(row[1].value||0),0));
@@ -3481,8 +3482,9 @@ export async function handleFinancialRequest(ctx){
     if(!snapshot||!Number.isFinite(Number(snapshot.quantity))||!Number.isFinite(Number(snapshot.value)))throw new Error("لقطة ما قبل الصرف غير مكتملة للصنف "+group.item+"؛ لم يتم تعديل أي رصيد.");
     const issueMovements=Object.entries(allMovements).filter(([movementKey,movement])=>
      movement&&typeof movement==="object"&&
-     (String(movement.stockIssueId||"")===journalId||
-      String(movement.journalId||"")===journalId&&String(movement.warehouseCode||"default")===group.warehouse&&String(movement.itemCode||"")===group.item)
+     String(movement.warehouseCode||"default")===group.warehouse&&
+     String(movement.itemCode||"")===group.item&&
+     (String(movement.stockIssueId||"")===journalId||String(movement.journalId||"")===journalId)
     );
     if(!issueMovements.length)throw new Error("لم نعثر على حركة قيد الصرف الملغاة للصنف "+group.item+"؛ لا يمكن مطابقة أثر القيد.");
     if(issueMovements.some(([,movement])=>inventoryMovementIsActive(movement)))throw new Error("ما زالت توجد حركة نشطة لقيد الصرف على الصنف "+group.item+"؛ استخدم إصلاح أثر فك الترحيل الأساسي أولًا.");
