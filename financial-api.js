@@ -3269,6 +3269,94 @@ export async function handleFinancialRequest(ctx){
     updates["audit/"+uid("AUD")]={action:"unpost_source_invoice_to_review",documentId:invoiceId,previousStatus:invoice.status,journalId:invoiceEntry.id,uid:claims.sub,createdAt:now,reason,snapshot:invoice};
     returnedInvoiceIds.push(invoiceId);returnedReviewIds.push(invoiceId);
    }
+   // Reverse stock effects for posted stock-issue journals in this family.
+   // This belongs to unpostJournal (not deleteJournal): returning the journal to review
+   // must also restore the item's available quantity and value exactly once.
+   const issueEntries=family.filter(item=>item.record&&
+    (item.posted||String(item.record.status||"")==="posted")&&
+    (item.record.stockIssueChange||String(item.record.sourceType||"")==="stockIssue")
+   );
+   for(const issueEntry of issueEntries){
+    const issueId=id(issueEntry.id),record=issueEntry.record,savedChange=record.stockIssueChange||{};
+    const issueLines=Array.isArray(savedChange.lines)&&savedChange.lines.length?savedChange.lines:
+     (record.lines||[]).filter(line=>line&&String(line.accountCode||"")==="5100"&&Number(line.debit||0)>0&&line.itemCode)
+      .map(line=>({itemCode:line.itemCode,itemName:line.itemName||line.description,warehouseCode:line.warehouseCode||"default",quantity:Number(line.quantity||0),value:Number(line.value||line.debit||0)}));
+    const allMovements=(await adminRead("inventory/movements"))||{};
+    const issueKeys=new Set(issueLines.map(line=>String(line.warehouseCode||"default")+"|"+String(line.itemCode||"")));
+    const matchingMovements=Object.entries(allMovements).filter(([key,movement])=>{
+     if(!movement||typeof movement!=="object")return false;
+     const exactIssue=String(movement.stockIssueId||"")===issueId;
+     const journalLinked=String(movement.journalId||"")===issueId&&issueKeys.has(String(movement.warehouseCode||"default")+"|"+String(movement.itemCode||""));
+     return exactIssue||journalLinked;
+    });
+    const activeMovements=matchingMovements.filter(([,movement])=>inventoryMovementIsActive(movement));
+    if(!activeMovements.length){
+     if(matchingMovements.length){
+      warnings.push("أمر الصرف "+issueId+" له حركات سبق إلغاؤها أو عكسها؛ لم يتم استعادة المخزون مرة ثانية لتجنب تكرار الكمية والقيمة.");
+      continue;
+     }
+     if(issueLines.length)throw new Error("لا توجد حركات مخزون نشطة مرتبطة بأمر الصرف "+issueId+" رغم وجود بنوده في القيد. لم يتم فك الترحيل حتى لا ينفصل رصيد المخزن عن القيد.");
+     warnings.push("أمر الصرف "+issueId+" لا يحتوي على تفاصيل أصناف قابلة للمطابقة؛ راجع رصيد المخزون يدويًا قبل المتابعة.");
+     continue;
+    }
+    const groups=new Map();
+    activeMovements.forEach(([movementKey,movement])=>{
+     const warehouse=id(movement.warehouseCode||"default"),item=id(movement.itemCode||"");
+     if(!item){warnings.push("أمر الصرف "+issueId+" يحتوي على حركة بلا كود صنف؛ أوقف النظام استعادة هذه الحركة تلقائيًا.");return;}
+     const key=warehouse+"|"+item,group=groups.get(key)||{warehouse,item,quantity:0,value:0,movements:[]};
+     group.quantity+=Number(movement.quantity||0);
+     group.value+=Number(movement.value||0);
+     group.movements.push({key:movementKey,movement});
+     groups.set(key,group);
+    });
+    if(!groups.size)throw new Error("تعذر مطابقة أصناف حركات أمر الصرف "+issueId+"؛ لم يتم فك الترحيل.");
+    for(const group of groups.values()){
+     const laterMovement=Object.entries(allMovements).some(([key,movement])=>
+      inventoryMovementIsActive(movement)&&
+      String(movement.warehouseCode||"default")===group.warehouse&&
+      String(movement.itemCode||"")===group.item&&
+      !group.movements.some(row=>String(row.key)===String(key))&&
+      (String(movement.date||"")>String(record.date||"")||
+       (String(movement.date||"")===String(record.date||"")&&Number(movement.createdAt||0)>Number(record.createdAt||0)))
+     );
+     if(laterMovement)throw new Error("لا يمكن فك ترحيل قيد صرف الصنف "+group.item+" لأن له حركات مخزنية لاحقة. فك ترحيل أو اعكس الحركات اللاحقة أولًا.");
+     const stock=(await adminRead("inventory/balances/"+group.warehouse+"/"+group.item))||{quantity:0,value:0,averageCost:0};
+     const nextQuantity=rnd(Number(stock.quantity||0)-group.quantity),nextValue=rnd(Number(stock.value||0)-group.value);
+     if(nextQuantity< -0.005||nextValue< -0.01)throw new Error("فك ترحيل قيد الصرف سيجعل رصيد الصنف "+group.item+" سالبًا في المخزن "+group.warehouse+"؛ راجع تسلسل الحركات قبل المتابعة.");
+     updates["inventory/balances/"+group.warehouse+"/"+group.item]={
+      quantity:rnd(Math.max(0,nextQuantity)),value:rnd(Math.max(0,nextValue)),
+      averageCost:nextQuantity>0.005?rnd(nextValue/nextQuantity):0,
+      updatedAt:now,updatedBy:claims.sub,lastJournalUnpostId:issueId
+     };
+     group.movements.forEach(row=>{
+      updates["inventory/movements/"+id(row.key)+"/cancelledByJournalUnpost"]=true;
+      updates["inventory/movements/"+id(row.key)+"/unpostedAt"]=now;
+      updates["inventory/movements/"+id(row.key)+"/unpostedBy"]=claims.sub;
+      updates["inventory/movements/"+id(row.key)+"/unpostJournalId"]=issueId;
+      updates["inventory/movements/"+id(row.key)+"/cancellationReason"]=reason;
+     });
+     stockEffects.push({
+      journalId:issueId,itemCode:group.item,warehouseCode:group.warehouse,
+      restoredQuantity:rnd(-group.quantity),restoredValue:rnd(-group.value),
+      newQuantity:rnd(Math.max(0,nextQuantity)),newValue:rnd(Math.max(0,nextValue))
+     });
+    }
+    const sourceSalesJournalId=id(savedChange.sourceSalesJournalId||record.sourceSalesJournalId||"");
+    if(sourceSalesJournalId){
+     updates["documents/"+sourceSalesJournalId+"/relatedCogsJournalId"]=null;
+     updates["journals/"+sourceSalesJournalId+"/relatedCogsJournalId"]=null;
+    }
+    if(savedChange.projectCode&&adminReadRoot){
+     const project=await adminReadRoot("projects/"+id(savedChange.projectCode));
+     const events=project&&project.events||{},patches={};
+     Object.entries(events).forEach(([eventId,event])=>{
+      if(event&&[event.sourceJournalId,event.accountingJournalId,event.sourceDocumentId].some(value=>String(value||"")===issueId)){
+       patches[eventId]={...event,status:"cancelled",accountingStatus:"cancelled",accountingImpact:false,accountingCancelledAt:now,accountingCancelledBy:claims.sub};
+      }
+     });
+     if(Object.keys(patches).length)rootPatches.push({path:"projects/"+id(savedChange.projectCode)+"/events",value:patches});
+    }
+   }
    // Cash and bank statements are separate source documents; send those documents back to review too.
    if(["cash","bankLine"].includes(sourceType)&&sourceId){
     const sourceDocument=await adminRead("documents/"+sourceId);
@@ -3475,63 +3563,30 @@ export async function handleFinancialRequest(ctx){
       if(fingerprintRecord&&String(fingerprintRecord.documentId||"")===sourceId)updates["documentFingerprints/"+id(sourceInvoice.fingerprint)]=null;
      }
     }else inventoryWarnings.push("مستند الفاتورة المصدر غير موجود؛ تم حذف القيد وتسجيل التنبيه للمراجعة.");
-   }else if(isPosted&&(sourceType==="stockIssue"||family.some(item=>item.record&&(item.record.stockIssueChange||String(item.record.sourceType||"")==="stockIssue")))){
-    const issueRecords=family.filter(item=>item.record&&(item.posted||String(item.record.status||"")==="posted")&&(item.record.stockIssueChange||String(item.record.sourceType||"")==="stockIssue"));
+   }else if(isPosted&&family.some(item=>item.record&&item.record.stockIssueChange)){
+    const issueRecords=family.filter(item=>item.record&&item.record.stockIssueChange&&item.posted);
     for(const issueRecord of issueRecords){
-     const issueId=id(issueRecord.id),storedChange=issueRecord.record.stockIssueChange||{};
-     const fallbackLines=(issueRecord.record.lines||[]).filter(line=>line&&String(line.accountCode||"")==="5100"&&Number(line.debit||0)>0&&line.itemCode).map(line=>({itemCode:line.itemCode,itemName:line.itemName||line.description,warehouseCode:line.warehouseCode||"default",quantity:line.quantity,value:Number(line.value||line.debit||0)}));
-     const change=Object.assign({},storedChange,{lines:Array.isArray(storedChange.lines)&&storedChange.lines.length?storedChange.lines:fallbackLines});
-     const allMovements=(await adminRead("inventory/movements"))||{};
-     const issueLineKeys=new Set((change.lines||[]).map(line=>String(line.warehouseCode||"default")+"|"+String(line.itemCode||"")));
-     const linked=Object.entries(allMovements).filter(([key,movement])=>{
-      if(!movement||!inventoryMovementIsActive(movement))return false;
-      const sameIssue=String(movement.stockIssueId||"")===issueId;
-      const sameJournal=String(movement.journalId||"")===issueId;
-      const sameLine=issueLineKeys.has(String(movement.warehouseCode||"default")+"|"+String(movement.itemCode||""));
-      return sameIssue||(sameJournal&&sameLine);
-     });
-     const alreadyReversed=Boolean(issueRecord.record.reversedByJournalId&&familyMap.has(String(issueRecord.record.reversedByJournalId))||family.some(candidate=>String(candidate.record.reversalOf||"")===issueId&&(candidate.posted||candidate.record.status==="posted")));
+     const issueId=id(issueRecord.id),change=issueRecord.record.stockIssueChange,allMovements=(await adminRead("inventory/movements"))||{};
+     const linked=Object.entries(allMovements).filter(([key,movement])=>movement&&String(movement.stockIssueId||"")===issueId&&String(movement.journalId||"")===issueId&&!movement.cancelledByJournalDeletion);
+     const alreadyReversed=Boolean(issueRecord.record.reversedByJournalId&&deleteRecords.has(String(issueRecord.record.reversedByJournalId))||family.some(candidate=>String(candidate.record.reversalOf||"")===issueId&&candidate.posted));
      if(alreadyReversed){
-      linked.forEach(([movementKey])=>{
-       updates["inventory/movements/"+id(movementKey)+"/cancelledByJournalUnpost"]=true;
-       updates["inventory/movements/"+id(movementKey)+"/unpostedAt"]=now;
-       updates["inventory/movements/"+id(movementKey)+"/unpostedBy"]=claims.sub;
-       updates["inventory/movements/"+id(movementKey)+"/unpostJournalId"]=issueId;
-       updates["inventory/movements/"+id(movementKey)+"/cancellationReason"]=reason;
-      });
+      linked.forEach(([movementKey])=>{updates["inventory/movements/"+id(movementKey)+"/cancelledByJournalDeletion"]=true;updates["inventory/movements/"+id(movementKey)+"/cancellationReason"]=reason;});
       continue;
      }
      const groups=new Map();
      linked.filter(([key,movement])=>!movement.reversedByJournalId&&!movement.cancelledByJournalUnpost).forEach(([movementKey,movement])=>{
       const warehouse=id(movement.warehouseCode||"default"),item=id(movement.itemCode||"");
-      if(!item){warnings.push("أمر الصرف "+issueId+" يحتوي على حركة بلا كود صنف؛ لم يتم تعديل رصيدها آليًا.");return;}
+      if(!item){inventoryWarnings.push("أمر الصرف "+issueId+" يحتوي على حركة بلا كود صنف؛ لم يتم تعديل رصيدها آليًا.");return;}
       const groupKey=warehouse+"|"+item,group=groups.get(groupKey)||{warehouse,item,quantity:0,value:0,movements:[]};
       group.quantity+=Number(movement.quantity||0);group.value+=Number(movement.value||0);group.movements.push({key:movementKey,movement});groups.set(groupKey,group);
      });
-     if(!groups.size&&Array.isArray(change.lines)&&change.lines.length){
-      change.lines.forEach(line=>{
-       const warehouse=id(line.warehouseCode||"default"),item=id(line.itemCode||"");
-       if(!item)return;
-       const groupKey=warehouse+"|"+item,group=groups.get(groupKey)||{warehouse,item,quantity:0,value:0,movements:[]};
-       group.quantity-=Math.abs(Number(line.quantity||0));
-       group.value-=Math.abs(Number(line.value||line.cost||0));
-       groups.set(groupKey,group);
-      });
-      warnings.push("لم توجد حركات مخزون نشطة مرتبطة بأمر الصرف "+issueId+"؛ تم استخدام لقطة أمر الصرف المحفوظة لاستعادة الرصيد. طابق سجل الحركة بعد فك الترحيل.");
-     }
      for(const group of groups.values()){
-      const laterMovement=Object.entries(allMovements).some(([key,movement])=>inventoryMovementIsActive(movement)&&String(movement.warehouseCode||"default")===group.warehouse&&String(movement.itemCode||"")===group.item&&!group.movements.some(row=>String(row.key)===String(key))&&(String(movement.date||"")>String(issueRecord.record.date||"")||(String(movement.date||"")===String(issueRecord.record.date||"")&&Number(movement.createdAt||0)>Number(issueRecord.record.createdAt||0))));
+      const laterMovement=Object.entries(allMovements).some(([key,movement])=>movement&&String(movement.warehouseCode||"default")===group.warehouse&&String(movement.itemCode||"")===group.item&&!group.movements.some(row=>String(row.key)===String(key))&&!movement.reversedByJournalId&&!movement.cancelledByJournalDeletion&&(String(movement.date||"")>String(issueRecord.record.date||"")||(String(movement.date||"")===String(issueRecord.record.date||"")&&Number(movement.createdAt||0)>Number(issueRecord.record.createdAt||0))));
       if(laterMovement)throw new Error("لا يمكن حذف قيد صرف الصنف "+group.item+" لأن له حركات مخزنية لاحقة. احذف أو اعكس الحركات اللاحقة أولًا.");
       const stock=(await adminRead("inventory/balances/"+group.warehouse+"/"+group.item))||{quantity:0,value:0,averageCost:0},nextQuantity=Number(stock.quantity||0)-group.quantity,nextValue=Number(stock.value||0)-group.value;
       if(nextQuantity< -0.005||nextValue< -0.01)throw new Error("حذف قيد الصرف سيؤدي إلى رصيد مخزني غير صالح للصنف "+group.item+".");
       updates["inventory/balances/"+group.warehouse+"/"+group.item]={quantity:rnd(Math.max(0,nextQuantity)),value:rnd(Math.max(0,nextValue)),averageCost:nextQuantity>0.005?rnd(nextValue/nextQuantity):0,updatedAt:now,updatedBy:claims.sub};
-      group.movements.forEach(row=>{
-       updates["inventory/movements/"+id(row.key)+"/cancelledByJournalUnpost"]=true;
-       updates["inventory/movements/"+id(row.key)+"/unpostedAt"]=now;
-       updates["inventory/movements/"+id(row.key)+"/unpostedBy"]=claims.sub;
-       updates["inventory/movements/"+id(row.key)+"/unpostJournalId"]=issueId;
-       updates["inventory/movements/"+id(row.key)+"/cancellationReason"]=reason;
-      });
+      group.movements.forEach(row=>{updates["inventory/movements/"+id(row.key)+"/cancelledByJournalDeletion"]=true;updates["inventory/movements/"+id(row.key)+"/cancellationReason"]=reason;});
       stockEffects.push({itemCode:group.item,warehouseCode:group.warehouse,quantityRestored:-group.quantity,valueRestored:-group.value});
      }
      if(change.sourceSalesJournalId){
