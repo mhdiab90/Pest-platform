@@ -5854,7 +5854,8 @@ const submitStockIssueDraft=async(issueId)=>{
     "عدد الأصناف المفحوصة: "+String(inventoryReconciliation.counts&&inventoryReconciliation.counts.itemRows||0)+
     " · أرصدة سالبة: "+String(inventoryReconciliation.counts&&inventoryReconciliation.counts.negativeItemCount||0)+
     " · فروق الرصيد والحركات: "+String(inventoryReconciliation.counts&&inventoryReconciliation.counts.storedMovementMismatchCount||0)+
-    " · فروق الحركات والقيود: "+String(inventoryReconciliation.counts&&inventoryReconciliation.counts.journalMismatchCount||0)+
+    " · فروق قيمة الحركات والقيود: "+String(inventoryReconciliation.counts&&inventoryReconciliation.counts.journalMismatchCount||0)+
+    " · حركات مرتبطة بقيود غير مرحّلة: "+String(inventoryReconciliation.counts&&inventoryReconciliation.counts.unpostedJournalCount||0)+
     " · حركات دون ربط واضح: "+String(inventoryReconciliation.counts&&inventoryReconciliation.counts.unlinkedMovementCount||0)
    ),
    inventoryReconciliation.issues&&inventoryReconciliation.issues.length
