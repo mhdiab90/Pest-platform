@@ -3476,7 +3476,7 @@ export async function handleFinancialRequest(ctx){
      }
     }else inventoryWarnings.push("مستند الفاتورة المصدر غير موجود؛ تم حذف القيد وتسجيل التنبيه للمراجعة.");
    }else if(isPosted&&(sourceType==="stockIssue"||family.some(item=>item.record&&(item.record.stockIssueChange||String(item.record.sourceType||"")==="stockIssue")))){
-    const issueRecords=family.filter(item=>item.record&&item.posted&&(item.record.stockIssueChange||String(item.record.sourceType||"")==="stockIssue"));
+    const issueRecords=family.filter(item=>item.record&&(item.posted||String(item.record.status||"")==="posted")&&(item.record.stockIssueChange||String(item.record.sourceType||"")==="stockIssue"));
     for(const issueRecord of issueRecords){
      const issueId=id(issueRecord.id),storedChange=issueRecord.record.stockIssueChange||{};
      const fallbackLines=(issueRecord.record.lines||[]).filter(line=>line&&String(line.accountCode||"")==="5100"&&Number(line.debit||0)>0&&line.itemCode).map(line=>({itemCode:line.itemCode,itemName:line.itemName||line.description,warehouseCode:line.warehouseCode||"default",quantity:line.quantity,value:Number(line.value||line.debit||0)}));
@@ -3490,7 +3490,7 @@ export async function handleFinancialRequest(ctx){
       const sameLine=issueLineKeys.has(String(movement.warehouseCode||"default")+"|"+String(movement.itemCode||""));
       return sameIssue||(sameJournal&&sameLine);
      });
-     const alreadyReversed=Boolean(issueRecord.record.reversedByJournalId&&deleteRecords.has(String(issueRecord.record.reversedByJournalId))||family.some(candidate=>String(candidate.record.reversalOf||"")===issueId&&candidate.posted));
+     const alreadyReversed=Boolean(issueRecord.record.reversedByJournalId&&familyMap.has(String(issueRecord.record.reversedByJournalId))||family.some(candidate=>String(candidate.record.reversalOf||"")===issueId&&(candidate.posted||candidate.record.status==="posted")));
      if(alreadyReversed){
       linked.forEach(([movementKey])=>{
        updates["inventory/movements/"+id(movementKey)+"/cancelledByJournalUnpost"]=true;
