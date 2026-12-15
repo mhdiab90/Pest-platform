@@ -957,6 +957,20 @@ function FinanceModule(props){
   }catch(error){setError(error.message||String(error));}
   finally{setBusy(false);}
  };
+  const repairUnpostedStockIssueSnapshotAfterSourceUnposts=async journalId=>{
+  if(!journalId||busy)return;
+  if(!window.confirm("سيتم تعديل أرصدة الأصناف فقط لاستبعاد آثار حركات مخزون سابقة أُلغي مصدرها بعد حفظ لقطة أمر الصرف. لن يتم إعادة تفعيل الحركات، ولن يتغير أي قيد أو حساب 1300. إذا ظهرت حركة أحدث أو لم تتطابق الأرصدة مع الحالات المعروفة فسيرفض النظام العملية دون تعديل. هل تريد المتابعة؟"))return;
+  setBusy(true);setError("");setNotice("");
+  try{
+   const result=await api("","POST",{action:"repairUnpostedStockIssueSnapshotAfterSourceUnposts",id:journalId});
+   await loadInventoryMovements();
+   await loadInventoryReconciliation();
+   setNotice(result&&result.repaired
+    ?"تمت مزامنة "+String(result.correctedItems||0)+" صنفًا. تم استبعاد "+String(result.cancelledSourceMovementCount||0)+" حركة مصدر ملغاة بقيمة "+fmt(result.removedSourceValue)+" جنيه من أرصدة المخزون. لم يتم تعديل حساب 1300 أو القيود."
+    :(result&&result.message)||"لا توجد حركات مصدر ملغاة بعد لقطة الصرف تحتاج إلى مزامنة.");
+  }catch(error){setError(error.message||String(error));}
+  finally{setBusy(false);}
+ };
  const refreshReviewQueue=async(silent)=>{
   try{
    const result=await api('?resource=review');
@@ -5842,6 +5856,16 @@ const submitStockIssueDraft=async(issueId)=>{
    h("td",{className:"p-2"},row.id),h("td",{className:"p-2"},row.itemCode),h("td",{className:"p-2"},row.warehouseCode),
    h("td",{className:"p-2"},row.date||"—"),h("td",{className:"p-2 text-end"},fmt(row.quantity)),h("td",{className:"p-2 text-end"},fmt(row.value))
   ));
+  const reconciliationSnapshotRepairRows=(inventoryReconciliation&&inventoryReconciliation.stockSnapshotRepairs||[]).map((row,index)=>h("tr",{key:"inventory-recon-snapshot-repair-"+index,className:"border-t"},
+   h("td",{className:"p-2"},row.journalNumber||row.journalId),
+   h("td",{className:"p-2"},(row.items||[]).map(item=>item.itemCode).join("، ")),
+   h("td",{className:"p-2 text-end"},fmt(row.cancelledSourceMovementCount)),
+   h("td",{className:"p-2 text-end"},fmt(row.cancelledSourceValue)),
+   h("td",{className:"p-2"},row.alreadyCorrected?"تمت المزامنة بالفعل":row.canRepair?"جاهز للمزامنة":"يحتاج مراجعة؛ لم يتم تعديل الرصيد"),
+   h("td",{className:"p-2 whitespace-nowrap"},row.canRepair&&!row.alreadyCorrected
+    ?button("مزامنة الأرصدة",()=>void repairUnpostedStockIssueSnapshotAfterSourceUnposts(row.journalId),"muted",busy)
+    :"—")
+  ));
   const reconciliationInactiveRows=(inventoryReconciliation&&inventoryReconciliation.items||[]).flatMap((item,itemIndex)=>(item.inactiveMovementDetails||[]).map((movement,index)=>h("tr",{key:"inventory-recon-inactive-"+itemIndex+"-"+index,className:"border-t"},
    h("td",{className:"p-2 whitespace-nowrap"},item.itemCode),h("td",{className:"p-2"},movement.movementId),
    h("td",{className:"p-2"},movement.date||"—"),h("td",{className:"p-2"},movement.direction+" · "+movement.cancellationReason),
@@ -5876,6 +5900,7 @@ const submitStockIssueDraft=async(issueId)=>{
    panel("فروق الأرصدة حسب الصنف والمخزن","القيمة المحفوظة في شاشة المخزن مقارنة بصافي الحركات النشطة، مع إظهار أول نقطة ظهر عندها رصيد سالب.",table(["الصنف","المخزن","كمية الشاشة","كمية الحركات","فرق الكمية","قيمة الشاشة","قيمة الحركات","فرق القيمة","الملاحظة","بداية المشكلة"],reconciliationItems.length?reconciliationItems:[h("tr",{key:"inventory-recon-items-empty"},h("td",{colSpan:10,className:"p-3 text-center text-slate-400"},"لا توجد فروق بين الأرصدة والحركات النشطة."))])),
    panel("مطابقة الحركات مع قيود الأستاذ","يقارن قيمة الحركات المرتبطة بصافي السطور على حساب 1300 في القيد المرتبط.",table(["رقم القيد","المصدر","الحالة","قيمة الحركة","صافي 1300","الفرق","الملاحظة","الأصناف","إجراء"],reconciliationJournalRows.length?reconciliationJournalRows:[h("tr",{key:"inventory-recon-journal-empty"},h("td",{colSpan:9,className:"p-3 text-center text-slate-400"},"لا توجد فروق في القيود المرتبطة بالحركات."))])),
    reconciliationUnlinkedRows.length?panel("حركات تحتاج إلى مراجعة الربط","حركات نشطة لم يظهر لها رقم قيد أو فاتورة مصدر واضحة.",table(["معرّف الحركة","الصنف","المخزن","التاريخ","الكمية","القيمة"],reconciliationUnlinkedRows)):null,
+   reconciliationSnapshotRepairRows.length?panel("مزامنة لقطات الصرف بعد فك ترحيل قيود الإضافة","يعرض حركات الإضافة أو التسوية التي كانت موجودة عند حفظ لقطة أمر الصرف، ثم أُلغي مصدرها لاحقًا. تتم مقارنة الأرصدة الحالية بلقطة الصرف وأثر الصرف المعروف قبل أي تعديل؛ لا تتغير القيود أو حساب 1300.",table(["قيد الصرف","الأصناف","عدد الحركات الملغاة","قيمة الحركات الملغاة","الحالة","الإجراء"],reconciliationSnapshotRepairRows)):null,
    reconciliationInactiveRows.length?panel("الحركات الملغاة أو المفكوكة الترحيل","يعرض القيد التاريخي الذي أنشأ الحركة منفصلًا عن الفاتورة المصدر والقيد الحالي للفاتورة. حالة الفاتورة لا تعني أن القيد التاريخي ما زال موجودًا أو مرحّلًا. هذه البيانات للعرض فقط.",table(["الصنف","معرّف الحركة","التاريخ","نوع الحركة / سبب الإلغاء","الكمية","القيمة","القيد التاريخي وحالته","الفاتورة وقيدها الحالي"],reconciliationInactiveRows)):null
   ):h("div",{className:"rounded-lg border border-dashed p-3 text-xs text-slate-600"},"لم يتم تشغيل فحص المطابقة بعد. اضغط «تشغيل فحص المطابقة» لقراءة الأرصدة والحركات والقيود دون تعديلها.");
   const reconciliationPanel=panel("مطابقة المخزون مع الأستاذ","فحص قراءة فقط: يقارن رصيد كل صنف ومخزن بحركاته النشطة، ثم يقارن قيمة الحركات بالقيود المرحّلة على حساب المخزون 1300. لا يقوم الفحص بتعديل أي رصيد أو قيد.",h("div",{className:"space-y-3"},
