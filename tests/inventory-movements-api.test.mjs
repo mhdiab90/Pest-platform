@@ -24,7 +24,11 @@ function makeHarness({movement={id:"MOV-1",date:"2025-12-01",itemCode:"ITEM-1",w
   request:{method:"POST"},url:new URL("https://example.test/finance"),body,claims,profile,env:{},
   hasPermission:()=>true,requirePermission:()=>true,adminRead,adminPatch
  });
- return {database,read,invoke};
+ const report=()=>handleFinancialRequest({
+  request:{method:"GET"},url:new URL("https://example.test/finance?resource=inventoryReconciliation"),body:{},claims,profile,env:{},
+  hasPermission:()=>true,requirePermission:()=>true,adminRead,adminPatch
+ });
+ return {database,read,invoke,report};
 }
 
 test("editing an orphan inventory movement queues a balanced stock-control journal and applies only after approval",async()=>{
@@ -138,6 +142,23 @@ test("zeroing a stock item does not bypass the undistributed-value guard for a r
 });
 
 
+test("inventory reconciliation exposes the repair action from the pending stock issue document even when the journal mirror is incomplete",async()=>{
+ const issueId="JRN-STALE-ISSUE-REPORT";
+ const movement={id:"MOV-STALE-ISSUE-REPORT",date:"2025-12-02",itemCode:"ITEM-1",warehouseCode:"MAIN",kind:"sale",quantity:-3,value:-300,unitCost:100,createdAt:2,stockIssueId:issueId,journalId:issueId};
+ const h=makeHarness({movement,stock:{quantity:7,value:700,averageCost:100}});
+ h.database.documents[issueId]={
+  id:issueId,sourceType:"stockIssue",status:"pending_review",date:"2025-12-02",createdAt:1,unpostedAt:5,
+  stockIssueChange:{lines:[{itemCode:"ITEM-1",warehouseCode:"MAIN",quantity:3,value:300}],stockSnapshots:{"MAIN|ITEM-1":{quantity:10,value:1000,averageCost:100}}},
+  lines:[{accountCode:"5100",debit:300,credit:0,itemCode:"ITEM-1",warehouseCode:"MAIN"},{accountCode:"1300",debit:0,credit:300,itemCode:"ITEM-1",warehouseCode:"MAIN"}]
+ };
+ h.database.journals[issueId]={id:issueId,status:"pending_review",sourceType:"stockIssue"};
+ const result=await h.report();
+ const check=result.report.journalChecks.find(row=>row.journalId===issueId);
+ assert.ok(check);
+ assert.equal(check.status,"pending_review");
+ assert.equal(check.canRepairUnpostedStockIssue,true);
+});
+
 test("repairing an unposted stock issue restores its original stock snapshot exactly once",async()=>{
  const issueId="JRN-STALE-ISSUE";
  const movement={id:"MOV-STALE-ISSUE",date:"2025-12-02",itemCode:"ITEM-1",warehouseCode:"MAIN",kind:"sale",quantity:-3,value:-300,unitCost:100,createdAt:2,stockIssueId:issueId,journalId:issueId};
@@ -161,6 +182,20 @@ test("repairing an unposted stock issue restores its original stock snapshot exa
  assert.equal(repeated.repaired,false,"a second repair must not restore the same movement twice");
  assert.equal(h.read("inventory/balances/MAIN/ITEM-1").quantity,10);
  assert.equal(h.read("inventory/balances/MAIN/ITEM-1").value,1000);
+});
+
+test("repairing an unposted stock issue accepts its explicit stock issue metadata when the legacy type field is absent",async()=>{
+ const issueId="JRN-STALE-ISSUE-NO-TYPE";
+ const movement={id:"MOV-STALE-ISSUE-NO-TYPE",date:"2025-12-02",itemCode:"ITEM-1",warehouseCode:"MAIN",kind:"sale",quantity:-3,value:-300,unitCost:100,createdAt:2,stockIssueId:issueId,journalId:issueId};
+ const h=makeHarness({movement,stock:{quantity:7,value:700,averageCost:100}});
+ h.database.documents[issueId]={
+  id:issueId,sourceType:"stockIssue",status:"pending_review",date:"2025-12-02",createdAt:1,unpostedAt:5,
+  stockIssueChange:{lines:[{itemCode:"ITEM-1",warehouseCode:"MAIN",quantity:3,value:300}],stockSnapshots:{"MAIN|ITEM-1":{quantity:10,value:1000,averageCost:100}}}
+ };
+ const result=await h.invoke({action:"repairUnpostedStockIssueMovements",id:issueId});
+ assert.equal(result.repaired,true);
+ assert.equal(h.read("inventory/balances/MAIN/ITEM-1").quantity,10);
+ assert.equal(h.read("inventory/movements/MOV-STALE-ISSUE-NO-TYPE/cancelledByJournalUnpost"),true);
 });
 
 test("repairing an unposted stock issue refuses to overwrite later inventory movements",async()=>{
