@@ -534,8 +534,11 @@ function inventoryAdjustmentReversalPlan(original,reversal,allMovements,balances
  if(!movement||!inventoryMovementIsActive(movement))throw new Error("حركة التسوية غير موجودة أو سبق عكسها/إلغاؤها.");
  const warehouseCode=String(change.warehouseCode||"default"),itemCode=String(change.itemCode||"");
  if(!itemCode||String(movement.itemCode||"")!==itemCode||String(movement.warehouseCode||"default")!==warehouseCode)throw new Error("حركة التسوية لا تطابق الصنف والمخزن المسجلين في القيد الأصلي.");
- if(String(movement.journalId||movement.inventoryAdjustmentJournalId||movement.adjustmentJournalId||"")!==originalId)throw new Error("حركة التسوية غير مرتبطة بالقيد الأصلي بصورة مباشرة.");
  const expected=change.afterMovement;
+ // The original journal's immutable movementId plus its saved afterMovement snapshot
+ // are the authoritative link. Older movements can have stale direct journalId fields.
+ if(String(expected.id||"")!==movementId)throw new Error("معرّف الحركة المحفوظ داخل القيد الأصلي لا يطابق حركة المخزون الحالية.");
+ if(String(expected.itemCode||"")!==itemCode||String(expected.warehouseCode||"default")!==warehouseCode)throw new Error("لقطة الحركة المحفوظة في القيد الأصلي لا تطابق الصنف والمخزن الحاليين.");
  if(Math.abs(Number(movement.quantity||0)-Number(expected.quantity||0))>0.005||Math.abs(Number(movement.value||0)-Number(expected.value||0))>0.01)throw new Error("بيانات الحركة الحالية تختلف عن الحركة المحفوظة في القيد الأصلي.");
  const inventoryNet=rows=>rnd((rows||[]).filter(line=>String(line.accountCode||"")==="1300").reduce((sum,line)=>sum+Number(line.debit||0)-Number(line.credit||0),0));
  const originalNet=inventoryNet(original.lines),reversalNet=inventoryNet(reversal.lines);
@@ -548,6 +551,22 @@ function inventoryAdjustmentReversalPlan(original,reversal,allMovements,balances
  const stockDelta=rnd(restored.balance.value-Number(stored.value||0));
  if(Math.abs(stockDelta-reversalNet)>0.01)throw new Error("أثر استبعاد حركة المخزون لا يساوي صافي القيد العكسي على 1300.");
  return {movementId,warehouseCode,itemCode,movement,currentBalance:stored,restoredBalance:restored.balance,stockDelta,originalNet,reversalNet};
+}
+
+function relinkInventoryAdjustmentMovement(movement,originalJournalId){
+ const originalId=String(originalJournalId||"");
+ const previous=Array.isArray(movement&&movement.legacyJournalReferences)?movement.legacyJournalReferences.slice():[];
+ [movement&&movement.journalId,movement&&movement.inventoryAdjustmentJournalId,movement&&movement.adjustmentJournalId].forEach(value=>{
+  const key=String(value||"").trim();
+  if(key&&key!==originalId&&!previous.includes(key))previous.push(key);
+ });
+ return {
+  ...movement,
+  journalId:originalId,
+  inventoryAdjustmentJournalId:originalId,
+  adjustmentJournalId:originalId,
+  ...(previous.length?{legacyJournalReferences:previous}:{})
+ };
 }
 
 function buildReversedInventoryAdjustmentRepairReport(balances,movements,journals,documents){
@@ -3668,11 +3687,35 @@ export async function handleFinancialRequest(ctx){
    ]);
    const movement=(allMovements||{})[movementId];
    if(!movement)throw new Error("حركة التسوية المطلوبة غير موجودة.");
-   const originalJournalId=String(movement.inventoryAdjustmentJournalId||movement.adjustmentJournalId||movement.journalId||"");
-   const original=(allJournals||{})[originalJournalId]||(allDocuments||{})[originalJournalId];
-   if(!original)throw new Error("القيد الأصلي المرتبط بحركة التسوية غير موجود.");
-   const reversalJournalId=String(original.reversalJournalId||original.reversedByJournalId||"");
-   const reversal=reversalJournalId&&((allJournals||{})[reversalJournalId]||(allDocuments||{})[reversalJournalId]);
+   const journalLookup=Object.assign({},allDocuments||{},allJournals||{}),journalRows=Object.entries(journalLookup);
+   const owners=new Map();
+   journalRows.forEach(([key,record])=>{
+    const change=record&&record.inventoryMovementChange;
+    if(record&&record.type==="journal"&&change&&change.mode==="setBalance"&&String(change.movementId||"")===movementId){
+     const originalId=String(record.id||key);
+     owners.set(originalId,Object.assign({},record,{id:originalId}));
+    }
+   });
+   if(owners.size!==1)throw new Error(owners.size>1
+    ?"توجد قيود تسوية متعددة تشير إلى حركة المخزون نفسها؛ أوقف الإصلاح وراجع روابط القيود يدويًا."
+    :"تعذر العثور على قيد تسوية أصلي يحفظ معرّف حركة المخزون الحالية؛ لم يتم تعديل أي رصيد.");
+   const [originalJournalId,original]=Array.from(owners.entries())[0];
+   const reversalLinkId=String(original.reversalJournalId||original.reversedByJournalId||"");
+   let reversalJournalId=reversalLinkId,reversal=reversalJournalId?journalLookup[reversalJournalId]||null:null;
+   if(!reversal){
+    const reversals=new Map();
+    journalRows.forEach(([key,record])=>{
+     if(record&&record.type==="journal"&&String(record.reversalOf||"")===originalJournalId){
+      const reversalId=String(record.id||key);
+      reversals.set(reversalId,Object.assign({},record,{id:reversalId}));
+     }
+    });
+    if(reversals.size===1){
+     [reversalJournalId,reversal]=Array.from(reversals.entries())[0];
+    }else if(reversals.size>1){
+     throw new Error("توجد عدة قيود عكس للقيد الأصلي؛ لم يتم إجراء أي تعديل على المخزون.");
+    }
+   }
    if(!reversal||reversal.status!=="posted")throw new Error("القيد العكسي غير موجود أو لم يتم ترحيله بعد.");
    const warehouseCode=String(movement.warehouseCode||"default"),itemCode=String(movement.itemCode||"");
    const currentBalance=(balances&&balances[warehouseCode]&&balances[warehouseCode][itemCode])||{quantity:0,value:0,averageCost:0};
@@ -3683,7 +3726,8 @@ export async function handleFinancialRequest(ctx){
    }
    const plan=inventoryAdjustmentReversalPlan(original,reversal,allMovements,balances);
    const now=Date.now(),updates={};
-   updates["inventory/movements/"+movementId]={...movement,reversedByJournalId:reversalJournalId,reversedAt:now,reversalReason:"عكس قيد تسوية المخزون",updatedAt:now,updatedBy:claims.sub};
+   const relinkedMovement=relinkInventoryAdjustmentMovement(movement,originalJournalId);
+   updates["inventory/movements/"+movementId]={...relinkedMovement,reversedByJournalId:reversalJournalId,reversedAt:now,reversalReason:"عكس قيد تسوية المخزون",updatedAt:now,updatedBy:claims.sub};
    updates["inventory/balances/"+plan.warehouseCode+"/"+plan.itemCode]={...plan.restoredBalance,updatedAt:now,updatedBy:claims.sub,lastInventoryAdjustmentReversalJournalId:reversalJournalId};
    if((allJournals||{})[originalJournalId]){
     updates["journals/"+originalJournalId+"/reversedByJournalId"]=reversalJournalId;
@@ -3697,7 +3741,7 @@ export async function handleFinancialRequest(ctx){
    }
    if((allJournals||{})[reversalJournalId])updates["journals/"+reversalJournalId+"/inventoryMovementReversalAppliedAt"]=now;
    if((allDocuments||{})[reversalJournalId])updates["documents/"+reversalJournalId+"/inventoryMovementReversalAppliedAt"]=now;
-   updates["audit/"+uid("AUD")]={action:"repair_reversed_inventory_adjustment_movement",movementId,originalJournalId,reversalJournalId,itemCode:plan.itemCode,warehouseCode:plan.warehouseCode,stockDelta:plan.stockDelta,uid:claims.sub,createdAt:now};
+   updates["audit/"+uid("AUD")]={action:"repair_reversed_inventory_adjustment_movement",movementId,originalJournalId,reversalJournalId,relinkedFromJournalIds:relinkedMovement.legacyJournalReferences||[],itemCode:plan.itemCode,warehouseCode:plan.warehouseCode,stockDelta:plan.stockDelta,uid:claims.sub,createdAt:now};
    await adminPatch(updates);
    return {success:true,repaired:true,movementId,originalJournalId,reversalJournalId,itemCode:plan.itemCode,warehouseCode:plan.warehouseCode,stockDelta:plan.stockDelta,newBalance:plan.restoredBalance,message:"تم ربط حركة المخزون بالقيد العكسي وتحديث رصيد الصنف فقط؛ لم يتم تعديل القيد أو حساب 1300."};
   }
@@ -5598,7 +5642,8 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
       const original=originalJournal||originalDocument;
       const plan=inventoryAdjustmentReversalPlan(original,{...doc,id:docId},allMovements||{},balances||{});
       if(String(relation.movementId||"")!==plan.movementId||String(relation.itemCode||"")!==plan.itemCode||String(relation.warehouseCode||"default")!==plan.warehouseCode)throw new Error("رابط حركة المخزون في القيد العكسي لا يطابق القيد الأصلي.");
-      updates["inventory/movements/"+plan.movementId]={...plan.movement,reversedByJournalId:docId,reversedAt:now,reversalReason:"عكس قيد تسوية المخزون",updatedAt:now,updatedBy:claims.sub};
+      const relinkedMovement=relinkInventoryAdjustmentMovement(plan.movement,originalId);
+      updates["inventory/movements/"+plan.movementId]={...relinkedMovement,reversedByJournalId:docId,reversedAt:now,reversalReason:"عكس قيد تسوية المخزون",updatedAt:now,updatedBy:claims.sub};
       updates["inventory/balances/"+plan.warehouseCode+"/"+plan.itemCode]={...plan.restoredBalance,updatedAt:now,updatedBy:claims.sub,lastInventoryAdjustmentReversalJournalId:docId};
       if(originalJournal){
        updates["journals/"+originalId+"/reversedByJournalId"]=docId;
@@ -5610,7 +5655,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
        updates["documents/"+originalId+"/reversedAt"]=now;
        updates["documents/"+originalId+"/inventoryMovementReversalAppliedAt"]=now;
       }
-      updates["audit/"+uid("AUD")]={action:"approve_inventory_adjustment_journal_reversal",documentId:docId,originalJournalId:originalId,movementId:plan.movementId,itemCode:plan.itemCode,warehouseCode:plan.warehouseCode,stockDelta:plan.stockDelta,uid:claims.sub,createdAt:now};
+      updates["audit/"+uid("AUD")]={action:"approve_inventory_adjustment_journal_reversal",documentId:docId,originalJournalId:originalId,movementId:plan.movementId,relinkedFromJournalIds:relinkedMovement.legacyJournalReferences||[],itemCode:plan.itemCode,warehouseCode:plan.warehouseCode,stockDelta:plan.stockDelta,uid:claims.sub,createdAt:now};
      }
      if(doc.inventoryMovementChange){
      const change=doc.inventoryMovementChange,warehouseCode=id(change.warehouseCode),itemCode=id(change.itemCode),movementId=id(change.movementId);
