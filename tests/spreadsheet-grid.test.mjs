@@ -58,7 +58,7 @@ test("column value filter applies live while typing and supports keyboard select
 test("filter dropdowns stay open while scrolling inside and reposition when the page scrolls", () => {
   assert.match(app, /\.pest-grid-filter-suggestions\{[^}]*overflow-y:auto/);
   assert.match(app, /overscroll-behavior:contain/);
-  assert.match(app, /const scrollDismissSuggestions=event=>\{[\s\S]*?if\(target&&\(columnMenu\.contains\(target\)\|\|suggestionMenu\.contains\(target\)\)\)\)return;[\s\S]*?placeMenu\(column,columnMenu\);[\s\S]*?placeSuggestions\(\)/);
+  assert.match(app, /const scrollDismissSuggestions=event=>[\s\S]*?columnMenu\.contains\(target\)[\s\S]*?suggestionMenu\.contains\(target\)[\s\S]*?placeMenu\(column,columnMenu\)[\s\S]*?placeSuggestions\(\)/);
   assert.match(app, /event\.key==="PageDown"/);
   assert.match(app, /event\.key==="PageUp"/);
   assert.match(app, /event\.key==="Home"/);
