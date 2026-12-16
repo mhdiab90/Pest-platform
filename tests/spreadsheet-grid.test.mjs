@@ -43,7 +43,7 @@ test("column selector supports typing, mouse selection, and Enter / arrow-key se
   assert.match(app, /column\.addEventListener\("keydown",event=>\{[\s\S]*?event\.key==="ArrowDown"\|\|event\.key==="ArrowUp"[\s\S]*?event\.key==="Enter"[\s\S]*?option\.click\(\)/);
   assert.match(app, /const filterColumnOptions=state=>/);
   assert.match(app, /option\.addEventListener\("click",\(\)=>selectFilterColumn\(item\)\)/);
-  assert.ok(app.includes('const preferredColumn=state.draftFilter?String(state.draftFilter.column):selectedColumn'));
+  assert.ok(app.includes('preferredColumn=state.draftFilter?String(state.draftFilter.column):selectedColumn'));
 });
 test("column value filter applies live while typing and supports keyboard selection", () => {
   assert.match(app, /operator\.addEventListener\("change",\(\)=>\{value\.disabled=\["empty","notEmpty"\]\.includes\(operator\.value\);[\s\S]*?updateDraftFilter\(state,key\);\}\)/);
