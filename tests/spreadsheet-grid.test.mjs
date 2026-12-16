@@ -40,7 +40,7 @@ test("adding a value filter immediately applies it to the table and Enter submit
 test("column selector supports typing, mouse selection, and Enter / arrow-key selection", () => {
   assert.match(app, /const column=el\("input","pest-grid-input"\);column\.type="text"/);
   assert.match(app, /column\.addEventListener\("input",\(\)=>\{\s*state\.filterColumnValue="";[\s\S]*?renderColumnSuggestions\(\)/);
-  assert.match(app, /column\.addEventListener\("keydown",event=>\{[\s\S]*?event\.key==="PageDown"[\s\S]*?event\.key==="Home"[\s\S]*?event\.key==="Enter"[\s\S]*?option\.click\(\)/);
+  assert.match(app, /column\.addEventListener\("keydown",event=>\{[\s\S]*?\["ArrowDown","ArrowUp","PageDown","PageUp","Home","End"\]\.includes\(event\.key\)[\s\S]*?navigateMenu\(event,columnMenu,columnActiveIndex\)[\s\S]*?event\.key==="Enter"[\s\S]*?option\.click\(\)/);
   assert.match(app, /const navigateMenu=\(event,menu,current\)=>/);
   assert.match(app, /markMenuActive\(menu,next\)/);
   assert.match(app, /option\.scrollIntoView\(\{block:"nearest"\}\)/);
@@ -51,14 +51,14 @@ test("column selector supports typing, mouse selection, and Enter / arrow-key se
 test("column value filter applies live while typing and supports keyboard selection", () => {
   assert.match(app, /operator\.addEventListener\("change",\(\)=>\{value\.disabled=\["empty","notEmpty"\]\.includes\(operator\.value\);[\s\S]*?updateDraftFilter\(state,key\);\}\)/);
   assert.match(app, /value\.addEventListener\("input",\(\)=>\{state\.filterSelection=null;updateDraftFilter\(state,key\);/);
-  assert.match(app, /value\.addEventListener\("keydown",event=>\{[\s\S]*?event\.key==="PageDown"[\s\S]*?event\.key==="Home"[\s\S]*?event\.key==="Enter"/);
+  assert.match(app, /value\.addEventListener\("keydown",event=>\{[\s\S]*?\["ArrowDown","ArrowUp","PageDown","PageUp","Home","End"\]\.includes\(event\.key\)[\s\S]*?navigateMenu\(event,suggestionMenu,valueActiveIndex\)[\s\S]*?event\.key==="Enter"/);
   assert.ok(app.includes('state.draftFilter?[...state.filters,state.draftFilter]:state.filters'));
 });
 
 test("filter dropdowns stay open while scrolling inside and reposition when the page scrolls", () => {
   assert.match(app, /\.pest-grid-filter-suggestions\{[^}]*overflow-y:auto/);
   assert.match(app, /overscroll-behavior:contain/);
-  assert.match(app, /const scrollDismissSuggestions=event=>\{[\s\S]*?columnMenu\.contains\(target\)\|\|suggestionMenu\.contains\(target\)\)return;[\s\S]*?placeMenu\(column,columnMenu\);[\s\S]*?placeSuggestions\(\)/);
+  assert.match(app, /const scrollDismissSuggestions=event=>\{[\s\S]*?if\(target&&\(columnMenu\.contains\(target\)\|\|suggestionMenu\.contains\(target\)\)\)\)return;[\s\S]*?placeMenu\(column,columnMenu\);[\s\S]*?placeSuggestions\(\)/);
   assert.match(app, /event\.key==="PageDown"/);
   assert.match(app, /event\.key==="PageUp"/);
   assert.match(app, /event\.key==="Home"/);
