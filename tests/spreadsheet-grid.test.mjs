@@ -39,7 +39,7 @@ test("adding a value filter immediately applies it to the table and Enter submit
 
 test("column selector supports typing, mouse selection, and Enter / arrow-key selection", () => {
   assert.match(app, /const column=el\("input","pest-grid-input"\);column\.type="text"/);
-  assert.match(app, /column\.addEventListener\("input",\(\)=>\{state\.filterColumnValue="";[\s\S]*?renderColumnSuggestions\(\)/);
+  assert.match(app, /column\.addEventListener\("input",\(\)=>\{\s*state\.filterColumnValue="";[\s\S]*?renderColumnSuggestions\(\)/);
   assert.match(app, /column\.addEventListener\("keydown",event=>\{[\s\S]*?event\.key==="ArrowDown"\|\|event\.key==="ArrowUp"[\s\S]*?event\.key==="Enter"[\s\S]*?option\.click\(\)/);
   assert.match(app, /const filterColumnOptions=state=>/);
   assert.match(app, /option\.addEventListener\("click",\(\)=>selectFilterColumn\(item\)\)/);
