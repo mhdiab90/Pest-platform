@@ -116,7 +116,7 @@ test("global table filters provide live account and cost center autocomplete wit
   assert.ok(app.includes("const centerHeader=/مركز.*تكلف|تكلف.*مركز|مراكز.*تكلف"));
   assert.ok(app.includes('compact.includes("رقمالحساب")'));
   assert.match(app, /window\.PEST_FINANCE_FILTER_LOOKUPS/);
-  assert.match(app, /const renderSuggestions=\(\)=>/);
+  assert.match(app, /const renderSuggestions=\(showAll=false\)=>/);
   assert.match(app, /operator\.value="contains"/);
   assert.match(app, /filterSelection=\{code:item\.code,name:item\.name,label:item\.label\}/);
   assert.match(app, /matchAny:\[selection\.code,selection\.name\]\.filter\(Boolean\)/);
