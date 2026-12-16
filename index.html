@@ -1573,11 +1573,11 @@ function installPestSpreadsheetGrid(root){
       return next;
     };
     let columnActiveIndex=-1,valueActiveIndex=-1;
-    const renderSuggestions=()=>{
+    const renderSuggestions=(showAll=false)=>{
       const kind=filterColumnLookupKind(state);
       if(!kind){closeSuggestions();return;}
-      const query=normalizeFilterSearchText(value.value),options=filterLookupOptions(state,state.filterColumnValue);
-      const matching=options.filter(item=>!query||normalizeFilterSearchText(item.searchText).includes(query)).slice(0,14);
+      const query=showAll?"":normalizeFilterSearchText(value.value),options=filterLookupOptions(state,state.filterColumnValue);
+      const matching=options.filter(item=>!query||normalizeFilterSearchText(item.searchText).includes(query));
       suggestionMenu.replaceChildren();valueActiveIndex=-1;
       if(matching.length){
         matching.forEach(item=>{
@@ -1600,9 +1600,9 @@ function installPestSpreadsheetGrid(root){
       if(!suggestionMenu.isConnected)document.body.append(suggestionMenu);
       suggestionMenu.hidden=false;value.setAttribute("aria-expanded","true");placeSuggestions();
     };
-    const renderColumnSuggestions=()=>{
-      const query=normalizeFilterSearchText(column.value),options=filterColumnOptions(state);
-      const matching=options.filter(item=>!query||normalizeFilterSearchText(item.label).includes(query)).slice(0,24);
+    const renderColumnSuggestions=(showAll=false)=>{
+      const query=showAll?"":normalizeFilterSearchText(column.value),options=filterColumnOptions(state);
+      const matching=options.filter(item=>!query||normalizeFilterSearchText(item.label).includes(query));
       columnMenu.replaceChildren();columnActiveIndex=-1;
       matching.forEach(item=>{
         const option=el("button","pest-grid-filter-suggestion",item.label);
@@ -1658,8 +1658,8 @@ function installPestSpreadsheetGrid(root){
     window.addEventListener("scroll",scrollDismissSuggestions,true);
     state.filterSuggestionDismiss=dismissSuggestions;state.filterSuggestionScroll=scrollDismissSuggestions;
     state.filterColumnDismiss=dismissColumnSuggestions;state.filterColumnScroll=scrollDismissSuggestions;
-    column.addEventListener("focus",renderColumnSuggestions);
-    column.addEventListener("click",renderColumnSuggestions);
+    column.addEventListener("focus",()=>renderColumnSuggestions(true));
+    column.addEventListener("click",()=>renderColumnSuggestions(true));
     column.addEventListener("input",()=>{
       state.filterColumnValue="";state.filterSelection=null;state.draftFilter=null;
       renderColumnSuggestions();apply(state,key);
@@ -1667,11 +1667,11 @@ function installPestSpreadsheetGrid(root){
     column.addEventListener("keydown",event=>{
       if(event.key==="Escape"){closeColumnSuggestions();return;}
       if(["ArrowDown","ArrowUp","PageDown","PageUp","Home","End"].includes(event.key)){
-        if(columnMenu.hidden)renderColumnSuggestions();
+        if(columnMenu.hidden)renderColumnSuggestions(true);
         columnActiveIndex=navigateMenu(event,columnMenu,columnActiveIndex);return;
       }
       if(event.key==="Enter"){
-        event.preventDefault();if(columnMenu.hidden)renderColumnSuggestions();
+        event.preventDefault();if(columnMenu.hidden)renderColumnSuggestions(true);
         const options=Array.from(columnMenu.querySelectorAll("button"));
         const option=options[columnActiveIndex>=0?columnActiveIndex:0];
         if(option)option.click();
@@ -1691,13 +1691,13 @@ function installPestSpreadsheetGrid(root){
       apply(state,key);
       savePrefs(state,key);
     });
-    value.addEventListener("focus",()=>{if(filterColumnLookupKind(state))renderSuggestions();});
-    value.addEventListener("click",()=>{if(filterColumnLookupKind(state))renderSuggestions();});
+    value.addEventListener("focus",()=>{if(filterColumnLookupKind(state))renderSuggestions(true);});
+    value.addEventListener("click",()=>{if(filterColumnLookupKind(state))renderSuggestions(true);});
     value.addEventListener("input",()=>{state.filterSelection=null;updateDraftFilter(state,key);if(filterColumnLookupKind(state))renderSuggestions();else closeSuggestions();});
     value.addEventListener("keydown",event=>{
       if(event.key==="Escape"){closeSuggestions();return;}
       if(["ArrowDown","ArrowUp","PageDown","PageUp","Home","End"].includes(event.key)){
-        if(!suggestionMenu.hidden)valueActiveIndex=navigateMenu(event,suggestionMenu,valueActiveIndex);
+        if(suggestionMenu.hidden)renderSuggestions(true);valueActiveIndex=navigateMenu(event,suggestionMenu,valueActiveIndex);
         return;
       }
       if(event.key==="Enter"){
