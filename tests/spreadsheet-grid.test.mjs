@@ -55,6 +55,20 @@ test("column value filter applies live while typing and supports keyboard select
   assert.ok(app.includes('state.draftFilter?[...state.filters,state.draftFilter]:state.filters'));
 });
 
+test("opening filter fields shows complete choices without clearing current text", () => {
+  assert.match(app, /const renderSuggestions=\\(showAll=false\\)=>\\{/);
+  assert.match(app, /const query=showAll\\?"":normalizeFilterSearchText\\(value\\.value\\),options=filterLookupOptions/);
+  assert.match(app, /const matching=options\\.filter\\(item=>!query\\|\\|normalizeFilterSearchText\\(item\\.searchText\\)\\.includes\\(query\\)\\);/);
+  assert.match(app, /value\\.addEventListener\\("focus",\\(\\)=>\\{if\\(filterColumnLookupKind\\(state\\)\\)renderSuggestions\\(true\\);\\}\\)/);
+  assert.match(app, /value\\.addEventListener\\("click",\\(\\)=>\\{if\\(filterColumnLookupKind\\(state\\)\\)renderSuggestions\\(true\\);\\}\\)/);
+  assert.match(app, /const renderColumnSuggestions=\\(showAll=false\\)=>\\{/);
+  assert.match(app, /const query=showAll\\?"":normalizeFilterSearchText\\(column\\.value\\),options=filterColumnOptions/);
+  assert.match(app, /column\\.addEventListener\\("focus",\\(\\)=>renderColumnSuggestions\\(true\\)\\)/);
+  assert.match(app, /column\\.addEventListener\\("click",\\(\\)=>renderColumnSuggestions\\(true\\)\\)/);
+  assert.doesNotMatch(app, /includes\\(query\\)\\)\\.slice\\(0,14\\)/);
+  assert.doesNotMatch(app, /includes\\(query\\)\\)\\.slice\\(0,24\\)/);
+});
+ 
 test("filter dropdowns stay open while scrolling inside and reposition when the page scrolls", () => {
   assert.match(app, /\.pest-grid-filter-suggestions\{[^}]*overflow-y:auto/);
   assert.match(app, /overscroll-behavior:contain/);
