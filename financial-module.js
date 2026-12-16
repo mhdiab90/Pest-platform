@@ -521,6 +521,7 @@ function FinanceModule(props){
  const [legacyImportPackage,setLegacyImportPackage]=React.useState(null),[legacyImportFileName,setLegacyImportFileName]=React.useState(""),[legacyImportProgress,setLegacyImportProgress]=React.useState(null);
  const [selectedMasterCodes,setSelectedMasterCodes]=React.useState([]);
  const [partyStatement,setPartyStatement]=React.useState({type:'account',id:''}),[partyRows,setPartyRows]=React.useState([]);
+ const [partyStatementAnalyticParty,setPartyStatementAnalyticParty]=React.useState({accountCode:'',value:''});
  const [settlementAllocations,setSettlementAllocations]=React.useState([]),[settlementPartyType,setSettlementPartyType]=React.useState("customer"),[settlementPartyId,setSettlementPartyId]=React.useState(""),[settlementSearch,setSettlementSearch]=React.useState(""),[settlementSelectedInvoice,setSettlementSelectedInvoice]=React.useState(""),[settlementSelectedPayment,setSettlementSelectedPayment]=React.useState(""),[settlementAllocationAmount,setSettlementAllocationAmount]=React.useState("");
  const [settlementCashBackup,setSettlementCashBackup]=React.useState(null);
  const [partyStatementView,setPartyStatementView]=React.useState("details");
@@ -4453,7 +4454,55 @@ const renderPartyStatements = function() {
   const allStatementRows=selectedAccountData
    ?balanceFlat.filter(line=>accountCodes.includes(String(line.accountCode)))
    :[];
-  const orderedRows=allStatementRows.slice().sort((a,b)=>
+  const statementPartyInfoForLine=line=>{
+   const lineAccount=accountByCode.get(String(line.accountCode||""))||selectedEntity;
+   const type=String(analyticTypeForAccount(lineAccount,line)||selectedEntity&&selectedEntity.subledgerType||"").trim();
+   const partyId=String(line.partyId||"").trim();
+   const sourceName=String(line.partyName||"").trim();
+   const partyName=sourceName||(partyId?accountAnalysisLabelForParty(type,partyId):"بدون طرف تحليلي");
+   const identity=partyId?partyId:(sourceName?"name:"+sourceName:"__unassigned__");
+   return {type,partyId,partyName,key:type+"|"+identity};
+  };
+  const showAnalyticalPartyFilter=Boolean(selectedEntity&&(
+   accountCodes.some(code=>{const account=accountByCode.get(String(code));return Boolean(account&&account.subledgerType);})||
+   allStatementRows.some(line=>line.partyType||line.partyId||line.partyName)
+  ));
+  const partyStatementFilterValue=partyStatementAnalyticParty.accountCode===selectedCode?String(partyStatementAnalyticParty.value||""):"";
+  const partyStatementFilterOptions=[{value:"",label:"كل الأطراف"}],knownPartyFilterValues=new Set([""]);
+  const addPartyStatementFilterOption=(value,label)=>{
+   const key=String(value||"");
+   if(!key||knownPartyFilterValues.has(key))return;
+   knownPartyFilterValues.add(key);
+   partyStatementFilterOptions.push({value:key,label:String(label||key)});
+  };
+  const statementAnalyticTypes=new Set();
+  accountCodes.forEach(code=>{
+   const account=accountByCode.get(String(code));
+   const type=String(account&&account.subledgerType||"").trim();
+   if(type)statementAnalyticTypes.add(type);
+  });
+  allStatementRows.forEach(line=>{
+   const info=statementPartyInfoForLine(line);
+   if(info.type)statementAnalyticTypes.add(info.type);
+  });
+  statementAnalyticTypes.forEach(type=>{
+   analyticPartyOptions(type,selectedCode,"").forEach(option=>{
+    const partyId=String(option&&option.value||"").trim();
+    if(partyId)addPartyStatementFilterOption(type+"|"+partyId,analyticPartyLabel(type)+" — "+String(option.label||partyId));
+   });
+  });
+  allStatementRows.forEach(line=>{
+   const info=statementPartyInfoForLine(line);
+   if(info.partyId||info.partyName!=="بدون طرف تحليلي"){
+    const label=(info.type?analyticPartyLabel(info.type)+" — ":"طرف تحليلي — ")+info.partyName+(info.partyId?" ("+info.partyId+")":"");
+    addPartyStatementFilterOption(info.key,label);
+   }
+  });
+  const selectedPartyFilterOption=partyStatementFilterOptions.find(option=>String(option.value)===partyStatementFilterValue)||null;
+  const statementRows=partyStatementFilterValue
+   ?allStatementRows.filter(line=>statementPartyInfoForLine(line).key===partyStatementFilterValue)
+   :allStatementRows;
+  const orderedRows=statementRows.slice().sort((a,b)=>
    String(a.date||"").localeCompare(String(b.date||""))||
    String(a.journalId||"").localeCompare(String(b.journalId||""))||
    n(a.lineNo)-n(b.lineNo)
@@ -4495,19 +4544,8 @@ const renderPartyStatements = function() {
    );
   });
   const closingBalance=running;
-  const analyticInfoForLine=line=>{
-   const lineAccount=accountByCode.get(String(line.accountCode||""))||selectedEntity;
-   const type=String(analyticTypeForAccount(lineAccount,line)||selectedEntity&&selectedEntity.subledgerType||"").trim();
-   const partyId=String(line.partyId||"").trim();
-   const sourceName=String(line.partyName||"").trim();
-   const partyName=sourceName||(partyId?accountAnalysisLabelForParty(type,partyId):"بدون طرف تحليلي");
-   const identity=partyId?partyId:(sourceName?"name:"+sourceName:"__unassigned__");
-   return {type,partyId,partyName,key:type+"|"+identity};
-  };
-  const hasAnalyticalSubledger=Boolean(selectedEntity&&(
-   (selectedAccountData&&selectedAccountData.codes||[selectedCode]).some(code=>{const account=accountByCode.get(String(code));return Boolean(account&&account.subledgerType);})||
-   allStatementRows.some(line=>line.partyType||line.partyId||line.partyName)
-  ));
+  const analyticInfoForLine=line=>statementPartyInfoForLine(line);
+  const hasAnalyticalSubledger=showAnalyticalPartyFilter;
   const analyticPartyMap=new Map();
   const addAnalyticPartyLine=(line,isOpening)=>{
    const info=analyticInfoForLine(line);
@@ -4535,7 +4573,7 @@ const renderPartyStatements = function() {
    h("td",{className:"p-2 text-end"},fmt(summary.credit)),
    h("td",{className:"p-2 text-end font-bold whitespace-nowrap"},labelBalance(summary.closingBalance))
   ));
-  if(hasAnalyticalSubledger)analyticPartyTableRows.push(h("tr",{key:"__account_total__",className:"border-t-2 bg-slate-50 font-extrabold"},
+  if(hasAnalyticalSubledger&&!partyStatementFilterValue)analyticPartyTableRows.push(h("tr",{key:"__account_total__",className:"border-t-2 bg-slate-50 font-extrabold"},
    h("td",{className:"p-2"},"إجمالي الحساب"),
    h("td",{className:"p-2"},"—"),
    h("td",{className:"p-2 text-end"},labelBalance(openingBalance)),
@@ -4549,7 +4587,7 @@ const renderPartyStatements = function() {
    setPartyStatement({type:"account",id:selectedCode});
    setError("");setNotice("");
    void loadStatementAttachments(movementRows);
-   setNotice("تم تجهيز كشف حساب الأستاذ من جميع القيود المرحلة للحساب والفروع التابعة له.");
+   setNotice(partyStatementFilterValue?"تم تجهيز كشف حساب الطرف المحدد فقط من القيود المرحلة للحساب والفروع التابعة له.":"تم تجهيز كشف حساب الأستاذ من جميع القيود المرحلة للحساب والفروع التابعة له.");
   };
   const exportStatementWorkbook=()=>{
    const Excel=window.XLSX;
@@ -4557,7 +4595,7 @@ const renderPartyStatements = function() {
    if(!selectedEntity||!selectedAccountData){setError("اختر حسابًا من دليل الحسابات قبل التصدير.");return;}
    try{
     const workbook=Excel.utils.book_new(),amountFormat="#,##0.00;[Red]-#,##0.00;0.00";
-    workbook.Props={Title:"كشف حساب "+entitySummary,Subject:"Pest Platform financial statement",Author:currentUser&&(currentUser.fullName||currentUser.username||currentUser.email)||"Pest Platform",CreatedDate:new Date()};
+    workbook.Props={Title:"كشف حساب "+entitySummary+(selectedPartyFilterOption?" — "+selectedPartyFilterOption.label:""),Subject:"Pest Platform financial statement",Author:currentUser&&(currentUser.fullName||currentUser.username||currentUser.email)||"Pest Platform",CreatedDate:new Date()};
     const buildFormattedSheet=(title,meta,headers,rows,widths)=>{
      const aoa=[[title],[meta],[],headers,...rows],sheet=Excel.utils.aoa_to_sheet(aoa);
      const columnCount=Math.max(1,...aoa.map(row=>row.length)),lastColumn=columnCount-1;
@@ -4604,7 +4642,7 @@ const renderPartyStatements = function() {
        const opening=sideAmounts(openingBalance),closing=sideAmounts(closingBalance);
        return [[entitySummary,"حساب أستاذ",opening.debit,opening.credit,totalDebit,totalCredit,closing.debit,closing.credit]];
       })();
-    if(hasAnalyticalSubledger){
+    if(hasAnalyticalSubledger&&!partyStatementFilterValue){
      const accountOpening=sideAmounts(openingBalance),accountClosing=sideAmounts(closingBalance);
      balanceRows.push(["إجمالي الحساب","",accountOpening.debit,accountOpening.credit,totalDebit,totalCredit,accountClosing.debit,accountClosing.credit]);
     }
@@ -4671,9 +4709,10 @@ const renderPartyStatements = function() {
    }catch(error){setError("تعذر تصدير كشف الحساب: "+(error.message||String(error)));}
   };
   return h("div",{className:"space-y-4"},
-   panel("كشف حساب الأستاذ العام","اختر حسابًا واحدًا من شجرة دليل الحسابات. يشمل الكشف الحساب المختار وجميع حساباته الفرعية، مع رصيد افتتاحي وحركات الفترة ورصيد تراكمي ومرفقات القيود.",h("div",{className:"space-y-3"},
-    h("div",{className:"grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-3 items-end"},
-     select("نوع كشف الحساب",selectedCode,value=>{setPartyStatement({type:"account",id:value});setNotice("");setError("");},accountTreeOptions,"account-statement-chart"),
+   panel("كشف حساب الأستاذ العام","اختر حسابًا واحدًا من شجرة دليل الحسابات. يشمل الكشف الحساب المختار وجميع حساباته الفرعية، ويمكن تحديد طرف تحليلي لعرض حركاته وأرصدته فقط.",h("div",{className:"space-y-3"},
+    h("div",{className:"grid grid-cols-1 md:grid-cols-3 xl:grid-cols-6 gap-3 items-end"},
+     select("نوع كشف الحساب",selectedCode,value=>{setPartyStatement({type:"account",id:value});setPartyStatementAnalyticParty({accountCode:value,value:""});setNotice("");setError("");},accountTreeOptions,"account-statement-chart"),
+     showAnalyticalPartyFilter?select("الطرف المرتبط بالحساب",partyStatementFilterValue,value=>{setPartyStatementAnalyticParty({accountCode:selectedCode,value});setNotice("");setError("");},partyStatementFilterOptions,"account-statement-analytic-party-"+selectedCode):null,
      select("طبيعة العرض",partyStatementView,value=>{setPartyStatementView(value);setNotice("");setError("");},[{value:"details",label:"تفصيلي"},{value:"balances",label:"بالأرصدة"}],"account-statement-view"),
      field("من شهر",period.from,value=>setPeriod(old=>Object.assign({},old,{from:value})),"month"),
      field("إلى شهر",period.to,value=>setPeriod(old=>Object.assign({},old,{to:value})),"month"),
@@ -8893,5 +8932,5 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
    if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',schedule); else schedule();
  })();
  window.PEST_FINANCE_MODULE=FinanceModule;
- window.PEST_FINANCE_MODULE_VERSION="20261208-settlement-navigation-cancel-v1";
+ window.PEST_FINANCE_MODULE_VERSION="20261216-account-statement-party-filter-v1";
 })();
