@@ -591,9 +591,14 @@ test("journal comprehensive search is scoped to account, cost center or analytic
   assert.match(source, /journalRecordFieldSearchText\(x,'accounts'\)/);
   assert.match(source, /journalRecordFieldSearchText\(x,'costCenters'\)/);
   assert.match(source, /journalRecordFieldSearchText\(x,'analytics'\)/);
+  for(const kind of ["invoiceNumber","checkNumber","documentNumber","journalNumber"])assert.match(source,new RegExp("journalRecordFieldSearchText\\(x,'"+kind+"'\\)"));
   assert.match(source, /data-pest-search-accounts/);
   assert.match(source, /data-pest-search-cost-centers/);
   assert.match(source, /data-pest-search-analytics/);
+  assert.match(source, /data-pest-search-invoice-number/);
+  assert.match(source, /data-pest-search-check-number/);
+  assert.match(source, /data-pest-search-document-number/);
+  assert.match(source, /data-pest-search-journal-number/);
   assert.match(source, /journalLineFilters:true/);
   assert.match(source, /data-pest-grid-journal-filters/);
   assert.match(source, /tableDateForRow\(row,dateColumnIndex\)/);

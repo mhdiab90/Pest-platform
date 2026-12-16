@@ -511,7 +511,7 @@ function FinanceModule(props){
  React.useEffect(()=>{
   const handleJournalSearchScope=event=>{
    const scope=String(event&&event.detail&&event.detail.scope||'');
-   setScreenTableSearchScope(['accounts','costCenters','analytics'].includes(scope)?scope:'');
+   setScreenTableSearchScope(['accounts','costCenters','analytics','invoiceNumber','checkNumber','documentNumber','journalNumber'].includes(scope)?scope:'');
   };
   window.addEventListener('pest:journal-search-scope',handleJournalSearchScope);
   return()=>window.removeEventListener('pest:journal-search-scope',handleJournalSearchScope);
@@ -2487,13 +2487,17 @@ const panel=(title,sub,child)=>{
  const table=(headers,data,scrollStyle,options)=>{
   const showSearch=!(options&&options.hideSearch),query=showSearch?normalizeMatch(screenTableSearch||''):'';
   const journalSearchScope=options&&options.journalLineFilters?screenTableSearchScope:'';
+  const journalSearchAttribute=({
+   accounts:'accounts',costCenters:'cost-centers',analytics:'analytics',
+   invoiceNumber:'invoice-number',checkNumber:'check-number',documentNumber:'document-number',journalNumber:'journal-number'
+  })[journalSearchScope]||'';
   const accountOption=screenAccountFilterOptions.find(item=>String(item.value)===String(screenAccountFilter||''))||null;
   const centerOption=screenCostCenterFilterOptions.find(item=>String(item.value)===String(screenCostCenterFilter||''))||null;
   const dateColumnIndex=(headers||[]).findIndex(value=>/(تاريخ|التاريخ|date)/i.test(screenSearchText(value)||''));
   const dateFilterVisible=dateColumnIndex>=0&&!(options&&options.hideDateFilter);
   const source=Array.isArray(data)?data:[];
   const filtered=source.filter(row=>{
-   const scopedSearchValue=journalSearchScope?(row&&row.props&&row.props['data-pest-search-'+(journalSearchScope==='costCenters'?'cost-centers':journalSearchScope)]||''):screenSearchText(row);
+   const scopedSearchValue=journalSearchScope?(row&&row.props&&row.props['data-pest-search-'+journalSearchAttribute]||''):screenSearchText(row);
    const rowText=normalizeMatch(scopedSearchValue);
    if(query&&!rowText.includes(query))return false;
    if(dateFilterVisible&&(screenDateFilter.from||screenDateFilter.to)){
@@ -3814,6 +3818,10 @@ const renderJournal = function() {
    };
    const journalRecordFieldSearchText=function(record,kind){
     const values=[];
+    if(kind==='invoiceNumber')values.push(record&&record.invoiceNumber,record&&record.invoiceNo,record&&record.linkedInvoiceNumber,record&&record.sourceInvoiceNumber);
+    else if(kind==='checkNumber')values.push(record&&record.checkNumber,record&&record.checkNo);
+    else if(kind==='documentNumber')values.push(record&&record.documentNumber,record&&record.documentNo);
+    else if(kind==='journalNumber')values.push(record&&record.number,record&&record.journalNumber,record&&record.journalNo,record&&record.id);
     (Array.isArray(record&&record.lines)?record.lines:[]).forEach(function(line){
      const accountCode=String(line.accountCode||line.account_code||''),centerCode=String(line.costCenterId||line.cost_center_id||line.projectCode||''),partyId=String(line.partyId||line.partyCode||line.analyticPartyCode||'');
      const party=journalPartyByCode.get(partyId)||{};
@@ -3821,6 +3829,9 @@ const renderJournal = function() {
      if(kind==='accounts')values.push(accountCode,line.accountCode,line.account_code,line.accountName,line.account_name,journalAccountNames.get(accountCode));
      else if(kind==='costCenters')values.push(centerCode,line.costCenterId,line.cost_center_id,line.projectCode,line.costCenterName,line.cost_center_name,line.projectName,center.code,center.name);
      else if(kind==='analytics')values.push(partyId,line.partyId,line.partyCode,line.analyticPartyCode,line.partyName,line.analyticPartyName,partyName(party),party.name,party.companyName,party.employeeName,party.fullName,party.username,party.email);
+     else if(kind==='invoiceNumber')values.push(line.invoiceNumber,line.invoiceNo,line.linkedInvoiceNumber,line.sourceInvoiceNumber);
+     else if(kind==='checkNumber')values.push(line.checkNumber,line.checkNo);
+     else if(kind==='documentNumber')values.push(line.documentNumber,line.documentNo);
     });
     return values.filter(function(value){return value!==null&&value!==undefined&&String(value)!=='';}).map(String).join(' ');
    };
@@ -3841,7 +3852,15 @@ const renderJournal = function() {
    const draftRows=accountFilteredJournalRows.map(function(x){
     const manual=!(x.sourceType&&x.sourceType!=='manual'),posted=x.status==='posted'||journalRecords.some(j=>j.id===x.id&&j.status==='posted');
     const debit=(x.lines||[]).reduce((sum,line)=>sum+n(line.debit),0),credit=(x.lines||[]).reduce((sum,line)=>sum+n(line.credit),0);
-    return h('tr',{key:x.id,'data-search':journalRecordSearchText(x),'data-pest-search-accounts':journalRecordFieldSearchText(x,'accounts'),'data-pest-search-cost-centers':journalRecordFieldSearchText(x,'costCenters'),'data-pest-search-analytics':journalRecordFieldSearchText(x,'analytics'),className:'border-t hover:bg-slate-50 cursor-pointer',onClick:()=>openJournalModal(x)},
+    return h('tr',{key:x.id,'data-search':journalRecordSearchText(x),
+     'data-pest-search-accounts':journalRecordFieldSearchText(x,'accounts'),
+     'data-pest-search-cost-centers':journalRecordFieldSearchText(x,'costCenters'),
+     'data-pest-search-analytics':journalRecordFieldSearchText(x,'analytics'),
+     'data-pest-search-invoice-number':journalRecordFieldSearchText(x,'invoiceNumber'),
+     'data-pest-search-check-number':journalRecordFieldSearchText(x,'checkNumber'),
+     'data-pest-search-document-number':journalRecordFieldSearchText(x,'documentNumber'),
+     'data-pest-search-journal-number':journalRecordFieldSearchText(x,'journalNumber'),
+     className:'border-t hover:bg-slate-50 cursor-pointer',onClick:()=>openJournalModal(x)},
      h('td',{className:'p-2 font-bold'},x.number||x.journalNumber||x.id),
      h('td',{className:'p-2'},x.date||'—'),
      h('td',{className:'p-2 min-w-[220px]'},h('div',{className:'flex flex-wrap items-center gap-2'},h('span',null,x.description||'—'),statementAttachmentAction(x))),
