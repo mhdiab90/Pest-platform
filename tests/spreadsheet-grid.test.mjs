@@ -55,6 +55,20 @@ test("column value filter applies live while typing and supports keyboard select
   assert.ok(app.includes('state.draftFilter?[...state.filters,state.draftFilter]:state.filters'));
 });
 
+test("opening filter fields shows complete choices without clearing current text", () => {
+  assert.ok(app.includes("const renderSuggestions=(showAll=false)=>{"));
+  assert.ok(app.includes('const query=showAll?"":normalizeFilterSearchText(value.value),options=filterLookupOptions'));
+  assert.ok(app.includes('const matching=options.filter(item=>!query||normalizeFilterSearchText(item.searchText).includes(query));'));
+  assert.ok(app.includes('value.addEventListener("focus",()=>{if(filterColumnLookupKind(state))renderSuggestions(true);});'));
+  assert.ok(app.includes('value.addEventListener("click",()=>{if(filterColumnLookupKind(state))renderSuggestions(true);});'));
+  assert.ok(app.includes("const renderColumnSuggestions=(showAll=false)=>{"));
+  assert.ok(app.includes('const query=showAll?"":normalizeFilterSearchText(column.value),options=filterColumnOptions'));
+  assert.ok(app.includes('column.addEventListener("focus",()=>renderColumnSuggestions(true));'));
+  assert.ok(app.includes('column.addEventListener("click",()=>renderColumnSuggestions(true));'));
+  assert.ok(app.includes('value.addEventListener("input",()=>{state.filterSelection=null;updateDraftFilter(state,key);if(filterColumnLookupKind(state))renderSuggestions();else closeSuggestions();});'));
+  assert.ok(!app.includes('includes(query)).slice(0,14)'));
+  assert.ok(!app.includes('includes(query)).slice(0,24)'));
+});
 test("filter dropdowns stay open while scrolling inside and reposition when the page scrolls", () => {
   assert.match(app, /\.pest-grid-filter-suggestions\{[^}]*overflow-y:auto/);
   assert.match(app, /overscroll-behavior:contain/);
@@ -102,7 +116,7 @@ test("global table filters provide live account and cost center autocomplete wit
   assert.ok(app.includes("const centerHeader=/مركز.*تكلف|تكلف.*مركز|مراكز.*تكلف"));
   assert.ok(app.includes('compact.includes("رقمالحساب")'));
   assert.match(app, /window\.PEST_FINANCE_FILTER_LOOKUPS/);
-  assert.match(app, /const renderSuggestions=\(\)=>/);
+  assert.match(app, /const renderSuggestions=\(showAll=false\)=>/);
   assert.match(app, /operator\.value="contains"/);
   assert.match(app, /filterSelection=\{code:item\.code,name:item\.name,label:item\.label\}/);
   assert.match(app, /matchAny:\[selection\.code,selection\.name\]\.filter\(Boolean\)/);
