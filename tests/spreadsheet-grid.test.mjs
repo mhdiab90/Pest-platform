@@ -126,7 +126,7 @@ test("journal register exposes all special filter scopes in the requested order 
   assert.ok(order>=0,"journal special columns must be listed before the ordinary table columns");
   for(const label of ['"@accounts":"الحسابات"','"@costCenters":"مراكز التكلفة"','"@analytics":"التحليلي"','"@invoiceNumber":"رقم الفاتورة"','"@checkNumber":"رقم الشيك"','"@documentNumber":"رقم المستند"','"@journalNumber":"رقم القيد"'])assert.ok(app.includes(label),"missing special column "+label);
   assert.match(app, /pest:journal-search-scope/);
-  assert.match(app, /filterColumnSelectionKind\(state,state\.filterColumnValue\)/);
+  assert.match(app, /filterColumnSelectionKind\(state,state&&state\.filterColumnValue\)/);
   for(const attr of ["data-pest-search-cost-centers","data-pest-search-analytics","data-pest-search-invoice-number","data-pest-search-check-number","data-pest-search-document-number","data-pest-search-journal-number"])assert.ok(finance.includes(attr),"missing row search metadata "+attr);
   assert.match(app, /return Boolean\(attribute\)&&matches\(row\.getAttribute\(attribute\)\|\|"",filter\)/);
 });
