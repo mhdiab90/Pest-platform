@@ -109,6 +109,21 @@ test("unified account statement selects only chart accounts in hierarchical orde
   assert.doesNotMatch(statement, /typeOptions/);
 });
 
+test("account statements filter movements and balances by a selected analytic party while keeping all parties when the filter is empty", () => {
+  const statementStart=source.indexOf("const renderPartyStatements = function() {");
+  const statementEnd=source.indexOf("const renderPartnerCurrent=()=>{",statementStart);
+  const statement=source.slice(statementStart,statementEnd);
+  assert.match(source, /partyStatementAnalyticParty,setPartyStatementAnalyticParty/);
+  assert.match(statement, /const showAnalyticalPartyFilter=/);
+  assert.match(statement, /select\("الطرف المرتبط بالحساب",partyStatementFilterValue/);
+  assert.match(statement, /account-statement-analytic-party-/);
+  assert.match(statement, /const statementRows=partyStatementFilterValue/);
+  assert.match(statement, /statementPartyInfoForLine\(line\)\.key===partyStatementFilterValue/);
+  assert.match(statement, /:allStatementRows;/);
+  assert.match(statement, /if\(hasAnalyticalSubledger&&!partyStatementFilterValue\)/);
+  assert.match(statement, /setPartyStatementAnalyticParty\(\{accountCode:value,value:""\}\)/);
+});
+
 test("balance sheet retains invoice diagnostics and hides warehouse-to-GL reconciliation", () => {
   assert.match(source, /invoicePostingReconciliationPanel\(\)/);
   assert.doesNotMatch(source, /const inventoryReconciliationPanel=\(\)=>\{/);
