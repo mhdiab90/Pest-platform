@@ -46,8 +46,20 @@ test("column selector supports typing, mouse selection, and Enter / arrow-key se
   assert.match(app, /option\.scrollIntoView\(\{block:"nearest"\}\)/);
   assert.match(app, /const filterColumnOptions=state=>/);
   assert.match(app, /option\.addEventListener\("click",\(\)=>selectFilterColumn\(item\)\)/);
-  assert.ok(app.includes('preferredColumn=state.draftFilter?String(state.draftFilter.column):selectedColumn'));
+  assert.ok(app.includes('preferredColumn=state.filterColumnCleared?"":state.draftFilter?String(state.draftFilter.column):selectedColumn'));
 });
+test("clearing the selected column enables unrestricted global row search", () => {
+  assert.ok(app.includes('const clearColumn=el("button","pest-grid-clear-column","×")'));
+  assert.ok(app.includes('clearColumn.addEventListener("click",()=>{'));
+  assert.ok(app.includes('state.filterColumnCleared=true;state.filterColumnValue="";state.filterSelection=null;state.draftFilter=null;'));
+  assert.ok(app.includes('column.value="";value.value="";value.disabled=false;operator.value="contains";clearColumn.hidden=true;'));
+  assert.ok(app.includes('preferredColumn=state.filterColumnCleared?"":state.draftFilter?String(state.draftFilter.column):selectedColumn'));
+  assert.ok(app.includes('if(!selectedColumn||(special?!validSpecial:(!Number.isInteger(column)||column<0||column>=state.headers.length))||(!noValueRequired&&!clean(value)))state.draftFilter=null;'));
+  assert.ok(app.includes('if(!selectedColumn||(special?!validSpecial:(!Number.isInteger(index)||index<0||index>=state.headers.length)))return;'));
+  assert.ok(app.includes('searchMetadata=Array.from(row.attributes||[]).filter(attribute=>attribute.name.indexOf("data-pest-search-")===0).map(attribute=>attribute.value).join(" ")'));
+  assert.ok(app.includes('rowSearchText=[values.join(" "),row.getAttribute("data-search")||"",searchMetadata].filter(Boolean).join(" ")'));
+});
+
 test("column value filter applies live while typing and supports keyboard selection", () => {
   assert.match(app, /operator\.addEventListener\("change",\(\)=>\{value\.disabled=\["empty","notEmpty"\]\.includes\(operator\.value\);[\s\S]*?updateDraftFilter\(state,key\);\}\)/);
   assert.match(app, /value\.addEventListener\("input",\(\)=>\{state\.filterSelection=null;updateDraftFilter\(state,key\);/);
