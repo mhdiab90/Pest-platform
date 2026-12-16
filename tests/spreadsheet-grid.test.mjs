@@ -37,12 +37,19 @@ test("adding a value filter immediately applies it to the table and Enter submit
   assert.match(app, /return matches\(values\[Number\(filter\.column\)\]\|\|"",filter\)/);
 });
 
-test("column value filter applies live while typing and retains its selected column", () => {
-  assert.match(app, /column\.addEventListener\("change",\(\)=>\{[\s\S]*?updateDraftFilter\(state,key\);\}\)/);
+test("column selector supports typing, mouse selection, and Enter / arrow-key selection", () => {
+  assert.match(app, /const column=el\("input","pest-grid-input"\);column\.type="text"/);
+  assert.match(app, /column\.addEventListener\("input",\(\)=>\{state\.filterColumnValue="";[\s\S]*?renderColumnSuggestions\(\)/);
+  assert.match(app, /column\.addEventListener\("keydown",event=>\{[\s\S]*?event\.key==="ArrowDown"\|\|event\.key==="ArrowUp"[\s\S]*?event\.key==="Enter"[\s\S]*?option\.click\(\)/);
+  assert.match(app, /const filterColumnOptions=state=>/);
+  assert.match(app, /option\.addEventListener\("click",\(\)=>selectFilterColumn\(item\)\)/);
+  assert.ok(app.includes('const preferredColumn=state.draftFilter?String(state.draftFilter.column):selectedColumn'));
+});
+test("column value filter applies live while typing and supports keyboard selection", () => {
   assert.match(app, /operator\.addEventListener\("change",\(\)=>\{value\.disabled=\["empty","notEmpty"\]\.includes\(operator\.value\);[\s\S]*?updateDraftFilter\(state,key\);\}\)/);
   assert.match(app, /value\.addEventListener\("input",\(\)=>\{state\.filterSelection=null;updateDraftFilter\(state,key\);/);
+  assert.match(app, /value\.addEventListener\("keydown",event=>\{[\s\S]*?event\.key==="ArrowDown"\|\|event\.key==="ArrowUp"[\s\S]*?event\.key==="Enter"/);
   assert.ok(app.includes('state.draftFilter?[...state.filters,state.draftFilter]:state.filters'));
-  assert.ok(app.includes('const preferredColumn=state.draftFilter?String(state.draftFilter.column):selectedColumn'));
 });
 
 test("value filtering compares localized numeric amounts correctly", () => {
@@ -112,17 +119,16 @@ test("global table filters provide live account and cost center autocomplete wit
   assert.equal(matches("مركز 07", {operator:"contains",value:"07 — مركز الإنتاج",matchAny:["07","مركز الإنتاج"]}),true);
 });
 
-test("journal register exposes account, cost-center and analytical scopes for the comprehensive search and column filters", () => {
+test("journal register exposes all special filter scopes in the requested order and searches the correct metadata", () => {
   assert.match(app, /const isJournalLineFilterTable=state=>/);
-  assert.ok(app.includes('["@accounts",arabic()?"الحسابات":"Accounts"]'));
-  assert.ok(app.includes('["@costCenters",arabic()?"مراكز التكلفة":"Cost centers"]'));
-  assert.ok(app.includes('["@analytics",arabic()?"التحليلي":"Analytical"]'));
+  assert.match(app, /const journalFilterKinds=\["accounts","costCenters","analytics","invoiceNumber","checkNumber","documentNumber","journalNumber"\]/);
+  const order=app.indexOf('journalFilterKinds.map(kind=>({value:"@"+kind,label:journalFilterSelectionLabel("@"+kind)}))');
+  assert.ok(order>=0,"journal special columns must be listed before the ordinary table columns");
+  for(const label of ['"@accounts":"الحسابات"','"@costCenters":"مراكز التكلفة"','"@analytics":"التحليلي"','"@invoiceNumber":"رقم الفاتورة"','"@checkNumber":"رقم الشيك"','"@documentNumber":"رقم المستند"','"@journalNumber":"رقم القيد"'])assert.ok(app.includes(label),"missing special column "+label);
   assert.match(app, /pest:journal-search-scope/);
-  assert.match(app, /filterColumnSelectionKind\(state,column\.value\)/);
-  assert.match(app, /validSpecial=special&&isJournalLineFilterTable\(state\)/);
-  assert.match(app, /data-pest-search-cost-centers/);
-  assert.match(app, /data-pest-search-analytics/);
-  assert.match(app, /return matches\(row\.getAttribute\(attribute\)\|\|"",filter\)/);
+  assert.match(app, /filterColumnSelectionKind\(state,state\.filterColumnValue\)/);
+  for(const attr of ["data-pest-search-cost-centers","data-pest-search-analytics","data-pest-search-invoice-number","data-pest-search-check-number","data-pest-search-document-number","data-pest-search-journal-number"])assert.ok(finance.includes(attr),"missing row search metadata "+attr);
+  assert.match(app, /return Boolean\(attribute\)&&matches\(row\.getAttribute\(attribute\)\|\|"",filter\)/);
 });
 
 test("spreadsheet grid supports ascending/descending sorting, pagination, and saved column visibility", () => {
