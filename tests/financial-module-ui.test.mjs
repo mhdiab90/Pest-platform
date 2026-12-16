@@ -913,7 +913,7 @@ test("refundable third-party deposits have a separate analytic registry, picker,
   const statementScreen=source.slice(statementStart,statementEnd);
   assert.match(statementScreen, /select\("نوع كشف الحساب",selectedCode/);
   assert.doesNotMatch(statementScreen, /typeOptions|setPartyStatement\(\{type:group\.type/);
-  assert.match(indexHtml, /20261208-settlement-navigation-cancel-v1/);
+  assert.match(indexHtml, /20261216-account-statement-party-filter-v1/);
 });
 
 test("refundable deposit quick coding works in journal entry, review editing, and legacy archive correction", () => {
@@ -1028,7 +1028,7 @@ test("journal register filters entries by account code or account name across al
   assert.ok(journal.includes("setJournalAccountSearch('')"));
   assert.ok(journal.includes("accountFilteredJournalRows.length"));
   assert.ok(journal.includes("accountFilteredJournalRows.map"));
-  assert.ok(indexHtml.includes("20261208-settlement-navigation-cancel-v1"));
+  assert.ok(indexHtml.includes("20261216-account-statement-party-filter-v1"));
 });
 
 test("financial attachment manager uses the financial API to unlink invoice metadata", () => {
@@ -1102,7 +1102,7 @@ test("comprehensive journal search includes hidden line-level account, party and
   assert.match(source, /journalPartyByCode\.get\(partyId\)/);
   assert.match(source, /journalCenterByCode\.get\(centerCode\)/);
   assert.match(source, /'data-search':journalRecordSearchText\(x\)/);
-  assert.match(indexHtml, /20261208-settlement-navigation-cancel-v1/);
+  assert.match(indexHtml, /20261216-account-statement-party-filter-v1/);
 });
 
 
@@ -1239,7 +1239,7 @@ test("daily and review journal amount inputs automatically fill the remaining op
   assert.ok(source.includes("if(editingManaged)return {lines:nextLines,autoCell:null}"));
   assert.ok(source.includes('const side=difference>0?"credit":"debit"'));
   assert.ok(source.includes("يمكنك تعديل القيمة يدويًا"));
-  assert.ok(source.includes("20261208-settlement-navigation-cancel-v1"));
+  assert.ok(source.includes("20261216-account-statement-party-filter-v1"));
 });
 
 
@@ -1300,7 +1300,7 @@ test("invoice coding uses in-screen quick-add and closes only after the final un
   assert.ok(source.includes("if(!ocrSuggestions.party&&!remainingItems.length)setInvoiceCodingModalOpen(false)"));
   assert.ok(source.includes("partyId:code,partyName:partyName(saved),partyTaxNumber:partyTaxNumber(saved)"));
   assert.ok(source.includes("itemCode:code"));
-  assert.ok(source.includes('window.PEST_FINANCE_MODULE_VERSION="20261208-settlement-navigation-cancel-v1"'));
+  assert.ok(source.includes('window.PEST_FINANCE_MODULE_VERSION="20261216-account-statement-party-filter-v1"'));
 });
 
 
@@ -1344,7 +1344,7 @@ test("customer and supplier invoice journal preview displays the analytic party 
   assert.match(source,/invoiceAnalyticPartyControl\(accountCode,key,options\.partyType,options\.partyId\)/);
   assert.match(source,/analyticPickerWithAdd\('الطرف التحليلي'/);
   assert.match(source,/table\(\['الحساب المحاسبي','البيان','مركز التكلفة','الطرف التحليلي','مدين','دائن','إجراء'\]/);
-  assert.match(source,/20261208-settlement-navigation-cancel-v1/);
+  assert.match(source,/20261216-account-statement-party-filter-v1/);
 });
 
 test("invoice entry and reviewer correction expose warehouse selection and backend rejects unknown warehouse codes", () => {
@@ -1442,7 +1442,7 @@ test("personal custody workspace displays approved recoverable and expensed empl
   assert.match(indexHtml, /سجل السلف للموظف/);
   assert.match(indexHtml, /السلفة المستحقة قابلة للاسترداد/);
   assert.match(indexHtml, /employeeAdvanceExpenseTotal|cashCustodyAdvanceExpenseTotal/);
-  assert.match(indexHtml, /20261208-settlement-navigation-cancel-v1/);
+  assert.match(indexHtml, /20261216-account-statement-party-filter-v1/);
 });
 
 
@@ -1804,7 +1804,7 @@ test("finance module cache version is synchronized between the loader and module
   const moduleVersion=source.match(/window\.PEST_FINANCE_MODULE_VERSION="([^"]+)"/);
   assert.ok(loader&&moduleVersion,"both finance module cache version declarations must exist");
   assert.equal(loader[1],moduleVersion[1],"the loader must request the exact module build being served");
-  assert.equal(loader[1],"20261208-settlement-navigation-cancel-v1");
+  assert.equal(loader[1],"20261216-account-statement-party-filter-v1");
 });
 
 test("bulk stock issue button ignores the React click event and submits the selected issue form",()=>{
