@@ -1546,11 +1546,31 @@ function installPestSpreadsheetGrid(root){
       });
       return options.length?Math.max(-1,Math.min(index,options.length-1)):-1;
     };
-    const moveMenuActive=(menu,current,direction)=>{
+    const moveMenuActive=(menu,current,direction,step=1)=>{
       const options=Array.from(menu.querySelectorAll("button"));
       if(!options.length)return -1;
-      const next=current<0?(direction>0?0:options.length-1):(current+direction+options.length)%options.length;
+      const base=current<0?(direction>0?-1:options.length):current;
+      const next=Math.max(0,Math.min(options.length-1,base+direction*step));
       markMenuActive(menu,next);return next;
+    };
+    const navigateMenu=(event,menu,current)=>{
+      const options=Array.from(menu.querySelectorAll("button"));
+      if(!options.length)return -1;
+      let direction=0,step=1,next=null;
+      if(event.key==="ArrowDown")direction=1;
+      else if(event.key==="ArrowUp")direction=-1;
+      else if(event.key==="PageDown"){direction=1;step=Math.max(3,Math.floor((menu.clientHeight||220)/44));}
+      else if(event.key==="PageUp"){direction=-1;step=Math.max(3,Math.floor((menu.clientHeight||220)/44));}
+      else if(event.key==="Home")next=0;
+      else if(event.key==="End")next=options.length-1;
+      else return current;
+      event.preventDefault();
+      if(next===null){
+        const base=current<0?(direction>0?-1:options.length):current;
+        next=Math.max(0,Math.min(options.length-1,base+direction*step));
+      }
+      markMenuActive(menu,next);
+      return next;
     };
     let columnActiveIndex=-1,valueActiveIndex=-1;
     const renderSuggestions=()=>{
@@ -1625,7 +1645,14 @@ function installPestSpreadsheetGrid(root){
     const dismissColumnSuggestions=event=>{
       if(!columnWrap.contains(event.target)&&!columnMenu.contains(event.target))closeColumnSuggestions();
     };
-    const scrollDismissSuggestions=()=>{closeSuggestions();closeColumnSuggestions();};
+    const scrollDismissSuggestions=event=>{
+      const target=event&&event.target;
+      // Scrolling inside either dropdown is how the user reaches the remaining options.
+      // Keep it open; when the page itself scrolls, reposition the open menu instead.
+      if(target&&(columnMenu.contains(target)||suggestionMenu.contains(target)))return;
+      if(!columnMenu.hidden)placeMenu(column,columnMenu);
+      if(!suggestionMenu.hidden)placeSuggestions();
+    };
     document.addEventListener("mousedown",dismissSuggestions);
     document.addEventListener("mousedown",dismissColumnSuggestions);
     window.addEventListener("scroll",scrollDismissSuggestions,true);
@@ -1639,9 +1666,9 @@ function installPestSpreadsheetGrid(root){
     });
     column.addEventListener("keydown",event=>{
       if(event.key==="Escape"){closeColumnSuggestions();return;}
-      if(event.key==="ArrowDown"||event.key==="ArrowUp"){
-        event.preventDefault();if(columnMenu.hidden)renderColumnSuggestions();
-        columnActiveIndex=moveMenuActive(columnMenu,columnActiveIndex,event.key==="ArrowDown"?1:-1);return;
+      if(["ArrowDown","ArrowUp","PageDown","PageUp","Home","End"].includes(event.key)){
+        if(columnMenu.hidden)renderColumnSuggestions();
+        columnActiveIndex=navigateMenu(event,columnMenu,columnActiveIndex);return;
       }
       if(event.key==="Enter"){
         event.preventDefault();if(columnMenu.hidden)renderColumnSuggestions();
@@ -1669,8 +1696,9 @@ function installPestSpreadsheetGrid(root){
     value.addEventListener("input",()=>{state.filterSelection=null;updateDraftFilter(state,key);if(filterColumnLookupKind(state))renderSuggestions();else closeSuggestions();});
     value.addEventListener("keydown",event=>{
       if(event.key==="Escape"){closeSuggestions();return;}
-      if(event.key==="ArrowDown"||event.key==="ArrowUp"){
-        if(!suggestionMenu.hidden){event.preventDefault();valueActiveIndex=moveMenuActive(suggestionMenu,valueActiveIndex,event.key==="ArrowDown"?1:-1);}return;
+      if(["ArrowDown","ArrowUp","PageDown","PageUp","Home","End"].includes(event.key)){
+        if(!suggestionMenu.hidden)valueActiveIndex=navigateMenu(event,suggestionMenu,valueActiveIndex);
+        return;
       }
       if(event.key==="Enter"){
         event.preventDefault();
@@ -2030,7 +2058,7 @@ function installPestSpreadsheetGrid(root){
     ".pest-grid-control{display:flex;flex-direction:column;justify-content:center;gap:2px;min-width:0;max-width:none;flex:0 0 auto;font-size:9px;font-weight:700;color:#64748b;white-space:nowrap}"+
     ".pest-grid-toolbar-main>.pest-grid-control:nth-child(1){width:145px;flex-basis:145px}.pest-grid-toolbar-main>.pest-grid-control:nth-child(2){width:82px;flex-basis:82px}.pest-grid-toolbar-main>.pest-grid-control:nth-child(3){width:92px;flex-basis:92px}.pest-grid-toolbar-main>.pest-grid-control:nth-child(4){width:95px;flex-basis:95px}"+
     ".pest-grid-label{white-space:nowrap;font-size:9px}.pest-grid-input,.pest-grid-select{min-width:0;width:100%;height:29px;padding:3px 7px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;color:#0f172a;font-size:11px;font-weight:500}"+
-    ".pest-grid-filter-value-wrap{position:relative;width:100%;min-width:0}.pest-grid-filter-suggestions{position:fixed;overflow:auto;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 14px 32px #0f172a30;padding:4px;white-space:normal;max-height:280px}.pest-grid-filter-suggestions[hidden]{display:none}.pest-grid-filter-suggestion{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;border:0;border-bottom:1px solid #f1f5f9;background:#fff;text-align:start;padding:8px 10px;border-radius:6px;color:#1e293b;cursor:pointer}.pest-grid-filter-suggestion:last-child{border-bottom:0}.pest-grid-filter-suggestion:hover,.pest-grid-filter-suggestion.is-active{background:#dbeafe;outline:1px solid #93c5fd}.pest-grid-filter-suggestion-code{font-size:11px;color:#1d4ed8}.pest-grid-filter-suggestion-name{font-size:11px;color:#334155}.pest-grid-filter-suggestion-empty{padding:10px;font-size:11px;color:#64748b}"+
+    ".pest-grid-filter-value-wrap{position:relative;width:100%;min-width:0}.pest-grid-filter-suggestions{position:fixed;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 14px 32px #0f172a30;padding:4px;white-space:normal;max-height:280px}.pest-grid-filter-suggestions[hidden]{display:none}.pest-grid-filter-suggestion{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;border:0;border-bottom:1px solid #f1f5f9;background:#fff;text-align:start;padding:8px 10px;border-radius:6px;color:#1e293b;cursor:pointer}.pest-grid-filter-suggestion:last-child{border-bottom:0}.pest-grid-filter-suggestion:hover,.pest-grid-filter-suggestion.is-active{background:#dbeafe;outline:1px solid #93c5fd}.pest-grid-filter-suggestion-code{font-size:11px;color:#1d4ed8}.pest-grid-filter-suggestion-name{font-size:11px;color:#334155}.pest-grid-filter-suggestion-empty{padding:10px;font-size:11px;color:#64748b}"+
     ".pest-grid-button{min-height:29px;padding:4px 7px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;color:#334155;font-size:9px;font-weight:800;cursor:pointer;white-space:nowrap;flex:0 0 auto}"+
     ".pest-grid-button:hover:not(:disabled){background:#eff6ff;border-color:#93c5fd;color:#1d4ed8}.pest-grid-button:disabled{opacity:.4;cursor:not-allowed}"+
     ".pest-grid-select-visible{display:inline-flex;align-items:center;gap:4px;font-size:9px;font-weight:700;color:#475569;white-space:nowrap;flex:0 0 auto}"+
