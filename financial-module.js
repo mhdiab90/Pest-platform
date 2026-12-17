@@ -6400,9 +6400,10 @@ const submitStockIssueDraft=async(issueId)=>{
  };
  const legacyExcelHeaderMap=(matrix,required)=>{
   const aliases={
-   journalNumber:["رقمالقيد","رقمالقيدالقديم","رقمالسند","journ alnumber","journalnumber","entrynumber","vouchernumber","documentnumber"],
+   journalNumber:["رقمالقيد","رقمالقيدالقديم","رقمالسند","journalnumber","entrynumber","vouchernumber","documentnumber"],
    date:["تاريخالقيد","تاريخ","التاريخ","journaldate","documentdate","date"],
-   description:["البيان","وصفالقيد","شرحالقيد","description","narration","memo"],
+   journalDescription:["وصفالقيد","شرحالقيد","journaldescription","journalmemo"],
+   description:["البيان","الوصف","description","narration","memo"],
    reference:["المرجع","رقمالمرجع","reference","ref"],
    sourceLineNo:["رقمالسطر","مسلسل","line","lineno","linenumber","sourcelineno"],
    accountCode:["كودالحساب","رقمالحساب","accountcode","accountnumber","accountno"],
@@ -6488,9 +6489,11 @@ const submitStockIssueDraft=async(issueId)=>{
    if(!row.some(value=>String(value==null?"":value).trim()!==""))continue;
    const rawNumber=String(get("journalNumber")||"").trim();
    const rawDate=get("date");
-   if(rawNumber)lastHeader.journalNumber=rawNumber;
+   if(rawNumber&&rawNumber!==lastHeader.journalNumber){
+    lastHeader.journalNumber=rawNumber;lastHeader.date="";lastHeader.description="";lastHeader.reference="";
+   }
    if(rawDate!==""&&rawDate!==null&&rawDate!==undefined)lastHeader.date=legacyExcelDateText(rawDate,XLSX);
-   if(get("description"))lastHeader.description=String(get("description")).trim();
+   if(get("journalDescription"))lastHeader.description=String(get("journalDescription")).trim();
    if(get("reference"))lastHeader.reference=String(get("reference")).trim();
    const journalNumber=rawNumber||lastHeader.journalNumber;
    const date=legacyExcelDateText(rawDate,XLSX)||lastHeader.date;
@@ -6510,7 +6513,7 @@ const submitStockIssueDraft=async(issueId)=>{
    if(currency&&currency!=="EGP"&&!currency.includes("جنيه"))throw new Error("القيد "+journalNumber+" بعملة "+currency+"؛ استيراد الأرشيف الحالي يدعم الجنيه المصري فقط.");
    const partyType=legacyExcelPartyType(get("partyType")),partyId=String(get("partyId")||"").trim(),partyName=String(get("partyName")||"").trim();
    const line={
-    accountCode,description:String(get("description")||"").trim(),debit,credit,
+    accountCode,description:String(get("description")||get("journalDescription")||"").trim(),debit,credit,
     costCenterId:String(get("costCenterId")||"").trim(),projectCode:String(get("projectCode")||"").trim(),
     partyType,partyId,
     sourceLineNo:legacyExcelNumber(get("sourceLineNo"))>0?Math.floor(legacyExcelNumber(get("sourceLineNo"))):i+1,
@@ -6525,7 +6528,7 @@ const submitStockIssueDraft=async(issueId)=>{
    const groupKey=journalNumber+"|"+date+"|"+String(get("reference")||lastHeader.reference||"").trim();
    let group=groups.get(groupKey);
    if(!group){
-    group={sourceJournalNumber:journalNumber,date,description:String(get("description")||lastHeader.description||"").trim(),reference:String(get("reference")||lastHeader.reference||"").trim(),lines:[],firstRow:i+1,lastRow:i+1,needsCorrectionReasons:[],currency:"EGP"};
+    group={sourceJournalNumber:journalNumber,date,description:String(get("journalDescription")||lastHeader.description||get("description")||"").trim(),reference:String(get("reference")||lastHeader.reference||"").trim(),lines:[],firstRow:i+1,lastRow:i+1,needsCorrectionReasons:[],currency:"EGP"};
     groups.set(groupKey,group);
    }
    group.lines.push(line);group.lastRow=i+1;
@@ -6533,7 +6536,7 @@ const submitStockIssueDraft=async(issueId)=>{
    totalDebit+=debit;totalCredit+=credit;sourceRows.push({rowNumber:i+1,groupKey});
   }
   if(!groups.size)throw new Error("ورقة القيود لا تحتوي على سطور قابلة للاستيراد.");
-  const digest=legacyExcelDigest(JSON.stringify({fileName:String(fileName||""),matrices:Array.from(matrices.entries())}));
+  const digest=legacyExcelDigest(JSON.stringify(Array.from(matrices.entries())));
   const batchId="PEST_LEGACY_XLSX_"+digest.slice(0,16);
   const journals=[];
   let groupIndex=0;
