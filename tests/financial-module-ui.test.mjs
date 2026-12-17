@@ -900,6 +900,9 @@ test("legacy journal archive import accepts Excel workbooks and provides a struc
   assert.match(source, /دليل الحسابات/);
   assert.match(source, /sourceTotals:\{debit,credit,difference\}/);
   assert.match(source, /forceNeedsCorrection:group\.needsCorrectionReasons\.length>0/);
+  assert.match(source, /batchId:importBatchId,journals:batch/);
+  assert.match(source, /extension==="json"/);
+  assert.match(source, /if\(group\.lines\.length>450\)/);
   const archiveStart=source.indexOf("const renderLegacyImport=()=>{");
   const archiveEnd=source.indexOf("const renderMasters",archiveStart);
   assert.ok(archiveStart>=0&&archiveEnd>archiveStart);
