@@ -6334,27 +6334,311 @@ const submitStockIssueDraft=async(issueId)=>{
   canMasterAction(kind,"delete")?button("حذف",()=>deleteMasterRecord(kind,item),"danger",busy):null
  );
 
- const readLegacyImportFile=event=>{
+ const normalizeLegacyExcelHeader=value=>String(value||"").toLowerCase().normalize("NFKD").replace(/[\u064B-\u065F\u0670\u0640]/g,"").replace(/[أإآٱ]/g,"ا").replace(/[ة]/g,"ه").replace(/[ى]/g,"ي").replace(/[^a-z0-9\u0600-\u06FF]/g,"");
+ const legacyExcelDateText=(value,XLSX)=>{
+  if(value instanceof Date&&!Number.isNaN(value.getTime()))return value.getUTCFullYear()+"-"+String(value.getUTCMonth()+1).padStart(2,"0")+"-"+String(value.getUTCDate()).padStart(2,"0");
+  if(typeof value==="number"&&Number.isFinite(value)){
+   const parsed=XLSX&&XLSX.SSF&&XLSX.SSF.parse_date_code?XLSX.SSF.parse_date_code(value):null;
+   if(parsed&&parsed.y&&parsed.m&&parsed.d)return String(parsed.y).padStart(4,"0")+"-"+String(parsed.m).padStart(2,"0")+"-"+String(parsed.d).padStart(2,"0");
+  }
+  const raw=String(value||"").trim();
+  let match=raw.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+  if(match)return match[1]+"-"+match[2].padStart(2,"0")+"-"+match[3].padStart(2,"0");
+  match=raw.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
+  if(match)return match[3]+"-"+match[2].padStart(2,"0")+"-"+match[1].padStart(2,"0");
+  return "";
+ };
+ const legacyExcelNumber=value=>{
+  if(value===null||value===undefined||value==="")return 0;
+  if(typeof value==="number")return Number.isFinite(value)?value:NaN;
+  let raw=String(value).trim().replace(/[\s\u00a0]/g,"");
+  if(!raw)return 0;
+  if(raw.includes(",")&&!raw.includes("."))raw=raw.replace(",",".");
+  else raw=raw.replace(/,/g,"");
+  const number=Number(raw);
+  return Number.isFinite(number)?number:NaN;
+ };
+ const legacyExcelPartyType=value=>{
+  const raw=String(value||"").trim(),key=normalizeLegacyExcelHeader(raw);
+  const aliases={
+   customer:["customer","client","عميل","العميل","عملاء","العملاء"],
+   vendor:["vendor","supplier","مورد","المورد","موردين","الموردين"],
+   employeeCustody:["employeecustody","custody","عهدة","عهد","عهدةموظف","موظفعهدة"],
+   employeeAdvance:["employeeadvance","advance","سلفة","سلف","سلفةموظف","موظفسلفة"],
+   partnerCurrentAccount:["partnercurrentaccount","partner","شريك","الشريك","جاريشريك"],
+   financingParty:["financingparty","financier","جهةتمويل","جهةالتمويل","ممون","ممول"],
+   securityDepositParty:["securitydepositparty","جهةتأمينات","تأميناتمستردة","جهةالتأميناتالمستردة"]
+  };
+  for(const [type,values] of Object.entries(aliases))if(values.some(item=>key===normalizeLegacyExcelHeader(item)))return type;
+  return ["customer","vendor","employeeCustody","employeeAdvance","partnerCurrentAccount","financingParty","securityDepositParty"].includes(raw)?raw:"";
+ };
+ const legacyExcelAccountType=value=>{
+  const key=normalizeLegacyExcelHeader(value);
+  const aliases={asset:["asset","assets","اصل","اصول"],liability:["liability","liabilities","التزام","التزامات","خصم","خصوم"],equity:["equity","حقوقملكية","حقوقالملكية"],revenue:["revenue","income","ايراد","ايرادات"],expense:["expense","expenses","مصروف","مصروفات"]};
+  for(const [type,values] of Object.entries(aliases))if(values.some(item=>normalizeLegacyExcelHeader(item)===key))return type;
+  return "";
+ };
+ const legacyExcelNature=value=>{
+  const key=normalizeLegacyExcelHeader(value);
+  if(["debit","مدين","مدينطبيعة"].includes(key))return "debit";
+  if(["credit","دائن","دائنطبيعة"].includes(key))return "credit";
+  return "";
+ };
+ const legacyExcelBoolean=value=>{
+  const key=normalizeLegacyExcelHeader(value);
+  return ["true","1","yes","y","نعم","تجميعي","مجموعة","group"].includes(key);
+ };
+ const legacyExcelDigest=value=>{
+  const textValue=String(value||"");
+  let first=2166136261,second=5381;
+  for(let i=0;i<textValue.length;i++){
+   const code=textValue.charCodeAt(i);
+   first=Math.imul(first^code,16777619);
+   second=Math.imul(second^code,2246822519);
+  }
+  return (first>>>0).toString(16).padStart(8,"0")+(second>>>0).toString(16).padStart(8,"0");
+ };
+ const legacyExcelHeaderMap=(matrix,required)=>{
+  const aliases={
+   journalNumber:["رقمالقيد","رقمالقيدالقديم","رقمالسند","journalnumber","entrynumber","vouchernumber","documentnumber"],
+   date:["تاريخالقيد","تاريخ","التاريخ","journaldate","documentdate","date"],
+   journalDescription:["وصفالقيد","شرحالقيد","journaldescription","journalmemo"],
+   description:["البيان","الوصف","description","narration","memo"],
+   reference:["المرجع","رقمالمرجع","reference","ref"],
+   sourceLineNo:["رقمالسطر","مسلسل","line","lineno","linenumber","sourcelineno"],
+   accountCode:["كودالحساب","رقمالحساب","accountcode","accountnumber","accountno"],
+   accountName:["اسمالحساب","accountname","sourceaccountname"],
+   debit:["مدين","المدين","debit","debitamount"],
+   credit:["دائن","الدائن","credit","creditamount"],
+   costCenterId:["كودمركزالتكلفة","مركزالتكلفة","costcenterid","costcentercode","costcenter"],
+   projectCode:["كودالمشروع","المشروع","projectcode","project"],
+   partyType:["نوعالطرفالتحليلي","نوعالتحليل","partytype","analytictype","subledgertype"],
+   partyId:["كودالطرفالتحليلي","كودالطرف","الطرفالتحليلي","partyid","analyticcode","partycode"],
+   partyName:["اسمالطرفالتحليلي","اسمالطرف","partyname","analyticname"],
+   additionalDescription:["وصفاضافي","بياناضافي","additionaldescription","extradescription"],
+   invoiceNumber:["رقمالفاتورة","invoice number","invoicenumber","invoiceno"],
+   projectOrChequeRef:["مرجعالشيك","رقمالشيك","مرجعالشيكالمشروع","projectorchequeref","chequeno","checknumber"],
+   endorsement:["التظهير","endorsement"],
+   sourceDateOriginal:["تاريخالمصدرالاصلي","التاريخالاصلي","sourcedateoriginal","originaldate"],
+   currency:["العملة","العمله","currency"],
+   type:["نوعالحساب","نوع","accounttype","type"],
+   nature:["طبيعةالحساب","الطبيعة","nature"],
+   parentCode:["كودالحسابالاب","الحسابالاب","parentcode","parentaccountcode"],
+   isGroup:["حسابتجميعي","تجميعي","isgroup","groupaccount"],
+   subledgerType:["نوعالتحليل","التحليلالفرعي","subledgertype","analyticstype"]
+  };
+  const headerRowIndex=(matrix||[]).slice(0,30).findIndex(row=>{
+   const names=(row||[]).map(normalizeLegacyExcelHeader);
+   return required.every(field=>(aliases[field]||[]).some(alias=>names.includes(normalizeLegacyExcelHeader(alias))));
+  });
+  if(headerRowIndex<0)return null;
+  const headers=(matrix[headerRowIndex]||[]).map(normalizeLegacyExcelHeader);
+  const columns={};
+  Object.entries(aliases).forEach(([field,values])=>{
+   let index=headers.findIndex(name=>values.some(alias=>name===normalizeLegacyExcelHeader(alias)));
+   if(index<0)index=headers.findIndex(name=>values.some(alias=>name&&name.includes(normalizeLegacyExcelHeader(alias))&&normalizeLegacyExcelHeader(alias).length>=5));
+   columns[field]=index;
+  });
+  return {headerRowIndex,columns};
+ };
+ const legacyExcelBuildPackage=(workbook,fileName)=>{
+  if(!workbook||!workbook.SheetNames||!workbook.SheetNames.length)throw new Error("ملف Excel لا يحتوي على أوراق عمل.");
+  const XLSX=window.XLSX;
+  const matrices=new Map(workbook.SheetNames.map(name=>[name,XLSX.utils.sheet_to_json(workbook.Sheets[name],{header:1,defval:"",raw:true,blankrows:false})]));
+  let journalSheetName="",journalMatrix=[],journalHeader=null;
+  for(const name of workbook.SheetNames){
+   const matrix=matrices.get(name)||[];
+   const header=legacyExcelHeaderMap(matrix,["journalNumber","date","accountCode","debit","credit"]);
+   if(header){journalSheetName=name;journalMatrix=matrix;journalHeader=header;break;}
+  }
+  if(!journalHeader)throw new Error("لم أجد ورقة القيود. يجب أن تحتوي على رقم القيد والتاريخ وكود الحساب ومدين ودائن.");
+  const accountCandidates=[];
+  for(const name of workbook.SheetNames){
+   if(name===journalSheetName)continue;
+   const matrix=matrices.get(name)||[];
+   const header=legacyExcelHeaderMap(matrix,["accountCode","accountName","type","nature"]);
+   if(header)accountCandidates.push({name,matrix,header});
+  }
+  const accountSheet=accountCandidates.find(item=>normalizeLegacyExcelHeader(item.name).includes("دليلالحسابات")||normalizeLegacyExcelHeader(item.name).includes("chartofaccounts"))||accountCandidates[0]||null;
+  const accountMasterRows=[];
+  if(accountSheet){
+   const c=accountSheet.header.columns;
+   for(let i=accountSheet.header.headerRowIndex+1;i<accountSheet.matrix.length;i++){
+    const row=accountSheet.matrix[i]||[];
+    const get=key=>c[key]>=0?row[c[key]]:"";
+    if(!String(get("accountCode")||"").trim()&&!String(get("accountName")||"").trim())continue;
+    const code=String(get("accountCode")||"").trim(),name=String(get("accountName")||"").trim();
+    const type=legacyExcelAccountType(get("type")),nature=legacyExcelNature(get("nature"));
+    if(!code||!name)throw new Error("ورقة دليل الحسابات: الكود والاسم مطلوبان في صف Excel رقم "+(i+1)+".");
+    if(!type||!nature)throw new Error("ورقة دليل الحسابات: نوع الحساب وطبيعته غير صحيحين للكود "+code+".");
+    accountMasterRows.push({code,name,type,nature,parentCode:String(get("parentCode")||"").trim(),isGroup:legacyExcelBoolean(get("isGroup")),subledgerType:String(get("subledgerType")||"").trim()});
+   }
+  }
+  if(accountMasterRows.length>500)throw new Error("ورقة دليل الحسابات تتجاوز 500 حساب في الملف الواحد.");
+  const accountByName=new Map();
+  accountMasterRows.filter(item=>!item.isGroup).forEach(item=>{
+   const key=normalizeLegacyExcelHeader(item.name);
+   if(!accountByName.has(key))accountByName.set(key,[]);
+   accountByName.get(key).push(item.code);
+  });
+  const c=journalHeader.columns,groups=new Map(),sourceRows=[],lastHeader={journalNumber:"",date:"",description:"",reference:""};
+  let totalDebit=0,totalCredit=0;
+  for(let i=journalHeader.headerRowIndex+1;i<journalMatrix.length;i++){
+   const row=journalMatrix[i]||[];
+   const get=key=>c[key]>=0?row[c[key]]:"";
+   if(!row.some(value=>String(value==null?"":value).trim()!==""))continue;
+   const rawNumber=String(get("journalNumber")||"").trim();
+   const rawDate=get("date");
+   if(rawNumber&&rawNumber!==lastHeader.journalNumber){
+    lastHeader.journalNumber=rawNumber;lastHeader.date="";lastHeader.description="";lastHeader.reference="";
+   }
+   if(rawDate!==""&&rawDate!==null&&rawDate!==undefined)lastHeader.date=legacyExcelDateText(rawDate,XLSX);
+   if(get("journalDescription"))lastHeader.description=String(get("journalDescription")).trim();
+   if(get("reference"))lastHeader.reference=String(get("reference")).trim();
+   const journalNumber=rawNumber||lastHeader.journalNumber;
+   const date=legacyExcelDateText(rawDate,XLSX)||lastHeader.date;
+   if(!journalNumber)throw new Error("رقم القيد مفقود في صف Excel رقم "+(i+1)+".");
+   if(!date)throw new Error("تاريخ القيد غير صحيح أو مفقود في صف Excel رقم "+(i+1)+".");
+   const debit=legacyExcelNumber(get("debit")),credit=legacyExcelNumber(get("credit"));
+   if(!Number.isFinite(debit)||!Number.isFinite(credit)||debit<0||credit<0)throw new Error("قيمة المدين أو الدائن غير صحيحة في صف Excel رقم "+(i+1)+".");
+   const rawAccountCode=String(get("accountCode")||"").trim();
+   const rawAccountName=String(get("accountName")||"").trim();
+   let accountCode=rawAccountCode;
+   if(!accountCode&&rawAccountName){
+    const matches=accountByName.get(normalizeLegacyExcelHeader(rawAccountName))||[];
+    if(matches.length===1)accountCode=matches[0];
+   }
+   if(!accountCode)throw new Error("كود الحساب مفقود أو لا يمكن تحديده من الاسم في صف Excel رقم "+(i+1)+".");
+   const currency=String(get("currency")||"EGP").trim().toUpperCase();
+   if(currency&&currency!=="EGP"&&!currency.includes("جنيه"))throw new Error("القيد "+journalNumber+" بعملة "+currency+"؛ استيراد الأرشيف الحالي يدعم الجنيه المصري فقط.");
+   const partyType=legacyExcelPartyType(get("partyType")),partyId=String(get("partyId")||"").trim(),partyName=String(get("partyName")||"").trim();
+   const line={
+    accountCode,description:String(get("description")||get("journalDescription")||"").trim(),debit,credit,
+    costCenterId:String(get("costCenterId")||"").trim(),projectCode:String(get("projectCode")||"").trim(),
+    partyType,partyId,
+    sourceLineNo:legacyExcelNumber(get("sourceLineNo"))>0?Math.floor(legacyExcelNumber(get("sourceLineNo"))):i+1,
+    sourceAccountCode:rawAccountCode,sourceAccountName:rawAccountName,
+    sourceAnalyticCode:partyId,sourceAnalyticName:partyName,
+    sourceAdditionalDescription:String(get("additionalDescription")||"").trim(),
+    sourceProjectOrChequeRef:String(get("projectOrChequeRef")||"").trim(),
+    sourceInvoiceNumber:String(get("invoiceNumber")||"").trim(),
+    sourceEndorsement:String(get("endorsement")||"").trim(),
+    sourceDateOriginal:String(get("sourceDateOriginal")||rawDate||"").trim()
+   };
+   const groupKey=journalNumber+"|"+date+"|"+String(get("reference")||lastHeader.reference||"").trim();
+   let group=groups.get(groupKey);
+   if(!group){
+    group={sourceJournalNumber:journalNumber,date,description:String(get("journalDescription")||lastHeader.description||get("description")||"").trim(),reference:String(get("reference")||lastHeader.reference||"").trim(),lines:[],firstRow:i+1,lastRow:i+1,needsCorrectionReasons:[],currency:"EGP"};
+    groups.set(groupKey,group);
+   }
+   group.lines.push(line);group.lastRow=i+1;
+   if((partyId&&!partyType)||(!partyId&&partyType))group.needsCorrectionReasons.push("بيانات الطرف التحليلي غير مكتملة في صف المصدر "+(i+1)+".");
+   totalDebit+=debit;totalCredit+=credit;sourceRows.push({rowNumber:i+1,groupKey});
+  }
+  if(!groups.size)throw new Error("ورقة القيود لا تحتوي على سطور قابلة للاستيراد.");
+  const digest=legacyExcelDigest(JSON.stringify(Array.from(matrices.entries())));
+  const batchId="PEST_LEGACY_XLSX_"+digest.slice(0,16);
+  const journals=[];
+  let groupIndex=0;
+  for(const [sourceKey,group] of groups.entries()){
+   if(group.lines.length>450)throw new Error("القيد "+group.sourceJournalNumber+" يحتوي على "+group.lines.length+" سطرًا؛ الحد المدعوم في استيراد Excel هو 450 سطرًا للقيد الواحد.");
+   if(group.lines.length<2)group.needsCorrectionReasons.push("القيد يحتوي على أقل من سطرين؛ راجع تفاصيل القيد قبل الاستيراد.");
+   const debit=group.lines.reduce((sum,line)=>sum+line.debit,0),credit=group.lines.reduce((sum,line)=>sum+line.credit,0),difference=Math.round((debit-credit)*100)/100;
+   if(Math.abs(difference)>0.01)group.needsCorrectionReasons.push("القيد غير متوازن في ملف Excel؛ الفرق بين المدين والدائن "+difference.toFixed(2)+".");
+   groupIndex++;
+   const groupDigest=legacyExcelDigest(sourceKey+"|"+groupIndex).slice(0,10);
+   journals.push({
+    id:"LEGACY_XLSX_"+digest.slice(0,10)+"_"+groupDigest,
+    number:group.sourceJournalNumber,
+    date:group.date,
+    description:group.description,
+    reference:group.reference||group.sourceJournalNumber,
+    currency:group.currency,
+    type:"journal",sourceType:"legacyImport",
+    sourceJournalNumber:group.sourceJournalNumber,
+    sourceLineCount:group.lines.length,
+    sourceFirstExcelRow:group.firstRow,
+    sourceLastExcelRow:group.lastRow,
+    sourceGroupKey:sourceKey.slice(0,150),
+    importBatchId:batchId,
+    importSourceDigest:digest,
+    sourceTotals:{debit,credit,difference},
+    lines:group.lines,
+    needsCorrectionReasons:Array.from(new Set(group.needsCorrectionReasons)),
+    forceNeedsCorrection:group.needsCorrectionReasons.length>0
+   });
+  }
+  const lineCount=journals.reduce((sum,item)=>sum+item.lines.length,0);
+  return {
+   packageVersion:"pest-legacy-journals-v1",currency:"EGP",batchId,
+   masters:{chartGroups:accountMasterRows.filter(item=>item.isGroup),chartOfAccounts:accountMasterRows.filter(item=>!item.isGroup)},
+   journals,
+   sourceSummary:{
+    lineCount,importGroups:journals.length,totalDebit,totalCredit,
+    longGroups:journals.filter(item=>item.lines.length>100).map(item=>({sourceJournalNumber:item.sourceJournalNumber,lineCount:item.lines.length})),
+    existingInvoiceOverlaps:0,
+    missingCustomerAnalyticRows:journals.reduce((sum,item)=>sum+item.lines.filter(line=>line.partyType==="customer"&&!line.partyId).length,0)
+   },
+   sourceFileName:String(fileName||"archive.xlsx"),sourceRows
+  };
+ };
+ const downloadLegacyImportTemplate=()=>{
+  const XLSX=window.XLSX;
+  if(!XLSX||!XLSX.utils||!XLSX.writeFile){setError("مكتبة Excel غير متاحة. حدّث الصفحة ثم أعد المحاولة.");return;}
+  const workbook=XLSX.utils.book_new();
+  const journalHeaders=["رقم القيد","تاريخ القيد","وصف القيد","المرجع","رقم السطر","كود الحساب","اسم الحساب المصدر","البيان","مدين","دائن","كود مركز التكلفة","كود المشروع","نوع الطرف التحليلي","كود الطرف التحليلي","اسم الطرف التحليلي","وصف إضافي","رقم الفاتورة","مرجع الشيك/المشروع","التظهير","تاريخ المصدر الأصلي","العملة"];
+  const accountHeaders=["كود الحساب","اسم الحساب","نوع الحساب","طبيعة الحساب","كود الحساب الأب","حساب تجميعي","نوع التحليل الفرعي"];
+  const instructions=[
+   ["تعليمات رفع أرشيف القيود"],
+   ["1","في ورقة القيود: كل سطر يمثل سطرًا محاسبيًا واحدًا، وتكرر رقم القيد وتاريخه في كل سطر أو اتركهما فارغين في السطور التالية لنفس القيد."],
+   ["2","الأعمدة المطلوبة: رقم القيد، تاريخ القيد، كود الحساب، مدين، دائن. يجب أن يحتوي كل قيد على سطرين على الأقل."],
+   ["3","استخدم كود الحساب المسجل في Pest Platform. يمكن رفع ورقة دليل الحسابات لإضافة الحسابات الناقصة قبل حفظ القيود."],
+   ["4","ورقة دليل الحسابات اختيارية، لكن عند استخدامها يجب إدخال كود الحساب واسمه ونوعه وطبيعته؛ والحساب الأب يجب أن يكون مجموعة موجودة."],
+   ["5","أنواع الحسابات: asset / liability / equity / revenue / expense. طبيعة الحساب: debit / credit."],
+   ["6","نوع الطرف التحليلي: customer / vendor / employeeCustody / employeeAdvance / partnerCurrentAccount / financingParty / securityDepositParty."],
+   ["7","المدين والدائن أرقام موجبة، والعملة المدعومة حاليًا EGP فقط."],
+   ["8","بعد رفع الملف راجع الملخص ثم نفّذ الاستيراد؛ ستُحفظ القيود للمراجعة أو التصحيح ولن تُرحّل تلقائيًا."]
+  ];
+  const journalSheet=XLSX.utils.aoa_to_sheet([journalHeaders]);
+  const accountSheet=XLSX.utils.aoa_to_sheet([accountHeaders]);
+  const instructionsSheet=XLSX.utils.aoa_to_sheet(instructions);
+  [journalSheet,accountSheet,instructionsSheet].forEach(sheet=>sheet["!views"]=[{RTL:true}]);
+  journalSheet["!cols"]=journalHeaders.map((_,index)=>({wch:[18,15,30,20,12,16,25,34,16,16,20,18,22,22,26,30,20,24,18,20,12][index]}));
+  accountSheet["!cols"]=[{wch:16},{wch:32},{wch:18},{wch:18},{wch:20},{wch:18},{wch:24}];
+  instructionsSheet["!cols"]=[{wch:8},{wch:115}];
+  XLSX.utils.book_append_sheet(workbook,journalSheet,"القيود");
+  XLSX.utils.book_append_sheet(workbook,accountSheet,"دليل الحسابات");
+  XLSX.utils.book_append_sheet(workbook,instructionsSheet,"تعليمات");
+  XLSX.writeFile(workbook,"نموذج_استيراد_أرشيف_القيود.xlsx");
+ };
+ const readLegacyImportFile=async event=>{
   const file=event.target&&event.target.files&&event.target.files[0];
   if(!file)return;
-  const reader=new FileReader();
-  reader.onload=()=>{
-   try{
-    const parsed=JSON.parse(String(reader.result||""));
-    if(parsed.packageVersion!=="pest-legacy-journals-v1"||!Array.isArray(parsed.journals)||!parsed.masters||!parsed.sourceSummary)throw new Error("ملف الحزمة غير معروف أو غير مكتمل.");
-    const lines=parsed.journals.reduce((sum,item)=>sum+(Array.isArray(item.lines)?item.lines.length:0),0);
-    if(lines!==Number(parsed.sourceSummary.lineCount)||parsed.journals.length!==Number(parsed.sourceSummary.importGroups))throw new Error("إجمالي القيود أو السطور لا يطابق ملخص الحزمة.");
-    if(parsed.currency!=="EGP")throw new Error("الحزمة يجب أن تكون بالجنيه المصري.");
-    setLegacyImportPackage(parsed);setLegacyImportFileName(file.name||"Pest_Legacy_Import_Package.json");setLegacyImportProgress(null);setError("");
-   }catch(error){setLegacyImportPackage(null);setLegacyImportFileName("");setError(error.message||String(error));}
-  };
-  reader.onerror=()=>setError("تعذر قراءة ملف حزمة الاستيراد.");
-  reader.readAsText(file,"UTF-8");
+  setBusy(true);setError("");setNotice("");setLegacyImportPackage(null);setLegacyImportFileName("");setLegacyImportProgress(null);
+  try{
+   const extension=String(file.name||"").split(".").pop().toLowerCase();
+   let parsed;
+   if(extension==="json"){
+    parsed=JSON.parse(await file.text());
+   }else if(["xlsx","xls"].includes(extension)){
+    if(!window.XLSX)throw new Error("مكتبة Excel غير متاحة. حدّث الصفحة ثم أعد المحاولة.");
+    const workbook=window.XLSX.read(await file.arrayBuffer(),{type:"array",cellDates:true});
+    parsed=legacyExcelBuildPackage(workbook,file.name);
+   }else throw new Error("ارفع ملف Excel بصيغة XLSX أو XLS أو حزمة JSON.");
+   if(parsed.packageVersion!=="pest-legacy-journals-v1"||!Array.isArray(parsed.journals)||!parsed.masters||!parsed.sourceSummary)throw new Error("ملف الحزمة غير معروف أو غير مكتمل.");
+   const lines=parsed.journals.reduce((sum,item)=>sum+(Array.isArray(item.lines)?item.lines.length:0),0);
+   if(lines!==Number(parsed.sourceSummary.lineCount)||parsed.journals.length!==Number(parsed.sourceSummary.importGroups))throw new Error("إجمالي القيود أو السطور لا يطابق ملخص الحزمة.");
+   if(parsed.currency!=="EGP")throw new Error("الحزمة يجب أن تكون بالجنيه المصري.");
+   setLegacyImportPackage(parsed);setLegacyImportFileName(file.name||"Pest_Legacy_Import_Package");setLegacyImportProgress(null);setNotice("تمت قراءة الملف بنجاح. راجع ملخص القيود قبل تنفيذ الاستيراد.");
+  }catch(error){
+   setLegacyImportPackage(null);setLegacyImportFileName("");setError(error.message||String(error));
+  }finally{setBusy(false);if(event.target)event.target.value="";}
  };
  const importLegacyArchive=async()=>{
   if(!currentUser||currentUser.role!=="admin"){setError("استيراد الأرشيف متاح لمدير النظام فقط.");return;}
   if(!legacyImportPackage||!Array.isArray(legacyImportPackage.journals)||!legacyImportPackage.journals.length){setError("اختر ملف حزمة الأرشيف الصحيح أولاً.");return;}
   if(!window.confirm("سيتم إنشاء الحسابات الناقصة ثم حفظ جميع قيود الأرشيف كمسودات أو قيود بانتظار المراجعة. لن يتم ترحيل أي قيد تلقائيًا. القيود المتداخلة مع الفواتير والملاحظات غير المحسومة ستظل بحاجة إلى تصحيح. هل تبدأ النقل؟"))return;
+  const importBatchId=String(legacyImportPackage.batchId||"PEST-LEGACY-20261122-V1");
   setBusy(true);setError("");setNotice("");setLegacyImportProgress({phase:"masters",done:0,total:legacyImportPackage.journals.length,created:0,skipped:0,lines:0,pendingReview:0,needsCorrection:0});
   try{
    const live=await api("?resource=bootstrap"),liveChart=live.chartOfAccounts||{};
@@ -6386,7 +6670,7 @@ const submitStockIssueDraft=async(issueId)=>{
    let done=0,created=0,skipped=0,lines=0,pendingReview=0,needsCorrection=0,batch=[];
    const flush=async()=>{
     if(!batch.length)return;
-    const result=await api("","POST",{action:"bulkImportJournals",batchId:"PEST-LEGACY-20261122-V1",journals:batch});
+    const result=await api("","POST",{action:"bulkImportJournals",batchId:importBatchId,journals:batch});
     if(!result.success)throw new Error("لم تنجح دفعة من استيراد القيود.");
     created+=Number(result.created||0);skipped+=Number(result.skipped||0);lines+=Number(result.totalLines||0);
     pendingReview+=Number(result.pendingReview||0);needsCorrection+=Number(result.needsCorrection||0);
@@ -6425,10 +6709,11 @@ const submitStockIssueDraft=async(issueId)=>{
    ))
   ));
   return h("div",{className:"space-y-4"},
-   panel("استيراد أرشيف القيود اليومية","ارفع ملف الحزمة الذي تم تجهيزه بعد مطابقة الإكسل مع نسخة قاعدة البيانات. هذه العملية تنشئ الحسابات ثم تحفظ القيود للمراجعة فقط؛ لا يتم ترحيل أي قيد.",h("div",{className:"space-y-3"},
+   panel("استيراد أرشيف القيود اليومية","ارفع ملف Excel يحتوي على ورقة القيود، ويمكن إرفاق ورقة دليل الحسابات لإضافة الحسابات الناقصة، أو ارفع حزمة JSON القديمة. تحفظ القيود للمراجعة فقط ولا تُرحّل تلقائيًا.",h("div",{className:"space-y-3"},
     h("div",{className:"rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"},"تنبيه سلامة: لا يتم استبدال حساب موجود إذا اختلف اسمه أو طبيعته، ولا يتم ربط التحليل بعميل أو موظف غير معروف. تكرار تشغيل الحزمة آمن؛ القيود المستوردة سابقًا سيتم تجاوزها بالمعرّف المرجعي نفسه."),
     h("div",{className:"flex flex-wrap items-end gap-3"},
-     h("label",{className:"block text-sm font-bold"},"ملف حزمة الاستيراد JSON",h("input",{type:"file",accept:".json,application/json",onChange:readLegacyImportFile,className:"block mt-1 w-full rounded-lg border p-2 font-normal bg-white"})),
+     h("label",{className:"block text-sm font-bold"},"رفع ملف Excel أو حزمة JSON",h("input",{type:"file",accept:".xlsx,.xls,.json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/json",onChange:readLegacyImportFile,className:"block mt-1 w-full rounded-lg border p-2 font-normal bg-white"})),
+     button("تنزيل نموذج Excel",downloadLegacyImportTemplate,"muted",busy),
      button("تنفيذ التكويد ورفع القيود",importLegacyArchive,"primary",busy||!legacyImportPackage||!currentUser||currentUser.role!=="admin"),
      button("تحديث السجلات المستوردة",()=>loadLegacyImportDocuments(),"muted",busy||legacyImportDocumentsLoading)
     ),
@@ -9186,5 +9471,5 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
    if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',schedule); else schedule();
  })();
  window.PEST_FINANCE_MODULE=FinanceModule;
- window.PEST_FINANCE_MODULE_VERSION="20261216-account-statement-party-filter-v2";
+ window.PEST_FINANCE_MODULE_VERSION="20261217-legacy-journal-excel-upload-v1";
 })();
