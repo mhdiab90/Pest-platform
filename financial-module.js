@@ -6541,6 +6541,7 @@ const submitStockIssueDraft=async(issueId)=>{
   const journals=[];
   let groupIndex=0;
   for(const [sourceKey,group] of groups.entries()){
+   if(group.lines.length>450)throw new Error("القيد "+group.sourceJournalNumber+" يحتوي على "+group.lines.length+" سطرًا؛ الحد المدعوم في استيراد Excel هو 450 سطرًا للقيد الواحد.");
    if(group.lines.length<2)group.needsCorrectionReasons.push("القيد يحتوي على أقل من سطرين؛ راجع تفاصيل القيد قبل الاستيراد.");
    const debit=group.lines.reduce((sum,line)=>sum+line.debit,0),credit=group.lines.reduce((sum,line)=>sum+line.credit,0),difference=Math.round((debit-credit)*100)/100;
    if(Math.abs(difference)>0.01)group.needsCorrectionReasons.push("القيد غير متوازن في ملف Excel؛ الفرق بين المدين والدائن "+difference.toFixed(2)+".");
@@ -6637,6 +6638,7 @@ const submitStockIssueDraft=async(issueId)=>{
   if(!currentUser||currentUser.role!=="admin"){setError("استيراد الأرشيف متاح لمدير النظام فقط.");return;}
   if(!legacyImportPackage||!Array.isArray(legacyImportPackage.journals)||!legacyImportPackage.journals.length){setError("اختر ملف حزمة الأرشيف الصحيح أولاً.");return;}
   if(!window.confirm("سيتم إنشاء الحسابات الناقصة ثم حفظ جميع قيود الأرشيف كمسودات أو قيود بانتظار المراجعة. لن يتم ترحيل أي قيد تلقائيًا. القيود المتداخلة مع الفواتير والملاحظات غير المحسومة ستظل بحاجة إلى تصحيح. هل تبدأ النقل؟"))return;
+  const importBatchId=String(legacyImportPackage.batchId||"PEST-LEGACY-20261122-V1");
   setBusy(true);setError("");setNotice("");setLegacyImportProgress({phase:"masters",done:0,total:legacyImportPackage.journals.length,created:0,skipped:0,lines:0,pendingReview:0,needsCorrection:0});
   try{
    const live=await api("?resource=bootstrap"),liveChart=live.chartOfAccounts||{};
@@ -6668,7 +6670,7 @@ const submitStockIssueDraft=async(issueId)=>{
    let done=0,created=0,skipped=0,lines=0,pendingReview=0,needsCorrection=0,batch=[];
    const flush=async()=>{
     if(!batch.length)return;
-    const result=await api("","POST",{action:"bulkImportJournals",batchId:"PEST-LEGACY-20261122-V1",journals:batch});
+    const result=await api("","POST",{action:"bulkImportJournals",batchId:importBatchId,journals:batch});
     if(!result.success)throw new Error("لم تنجح دفعة من استيراد القيود.");
     created+=Number(result.created||0);skipped+=Number(result.skipped||0);lines+=Number(result.totalLines||0);
     pendingReview+=Number(result.pendingReview||0);needsCorrection+=Number(result.needsCorrection||0);
