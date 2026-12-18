@@ -437,6 +437,52 @@ test("transferred invoice actions support edit, reassignment, deletion and perso
 });
 
 
+test("unified financial statements show final totals in their tables and keep them visible during filtering", () => {
+  const tableStart = source.indexOf("const table=(headers,data,scrollStyle,options)=>{");
+  const tableEnd = source.indexOf("const noticeElement=", tableStart);
+  const tableRenderer = source.slice(tableStart, tableEnd);
+  assert.match(tableRenderer, /data-pest-statement-summary/);
+  assert.match(tableRenderer, /if\(row&&row\.props&&row\.props\['data-pest-statement-summary'\]==='true'\)return true/);
+
+  const trialStart = source.indexOf("const trialBalanceRows=");
+  const incomeStart = source.indexOf("const incomeStatementContent=()=>", trialStart);
+  const trial = source.slice(trialStart, incomeStart);
+  assert.match(trial, /trialBalanceGrandTotalRow/);
+  assert.match(trial, /الإجمالي العام/);
+  assert.match(trial, /openingDebit/);
+  assert.match(trial, /periodDebit/);
+  assert.match(trial, /endingDebit/);
+
+  const incomeEnd = source.indexOf("const invoicePostingReconciliationPanel", source.indexOf("const incomeStatementContent=()=>"));
+  const income = source.slice(source.indexOf("const incomeStatementContent=()=>"), incomeEnd);
+  assert.match(income, /summaryRow\('صافي الربح \/ الخسارة',profit,true\)/);
+  assert.match(income, /data-pest-statement-summary/);
+
+  const balanceStart = source.indexOf("const balanceSheetContent=()=>");
+  const balanceEnd = source.indexOf("const cashFlowCategoryRows=", balanceStart);
+  const balance = source.slice(balanceStart, balanceEnd);
+  assert.match(balance, /ملخص إجماليات قائمة المركز المالي/);
+  assert.match(balance, /totalRow\('إجمالي الأصول',assets,true\)/);
+  assert.match(balance, /totalRow\('إجمالي الالتزامات',liabilities,true,'credit'\)/);
+  assert.match(balance, /totalRow\('إجمالي حقوق الملكية',equity,true,'credit'\)/);
+  assert.match(balance, /totalRow\('إجمالي الالتزامات وحقوق الملكية'/);
+  assert.match(balance, /data-pest-statement-summary/);
+
+  const cashEnd = source.indexOf("const ledgerRows=", source.indexOf("const cashFlowCategoryRows="));
+  const cash = source.slice(source.indexOf("const cashFlowCategoryRows="), cashEnd);
+  assert.match(cash, /index===4\?'true'/);
+  assert.match(cash, /الرصيد الختامي المتوقع/);
+
+  const ledgerStart = source.indexOf("const ledgerRows=");
+  const ledgerEnd = source.indexOf("const fullStatementsExportNode=", ledgerStart);
+  const ledger = source.slice(ledgerStart, ledgerEnd);
+  assert.match(ledger, /ledgerSummaryRow/);
+  assert.match(ledger, /إجمالي حركة الأستاذ خلال الفترة/);
+  assert.match(ledger, /ledgerRows\.concat\(\[ledgerSummaryRow\]\)/);
+
+  assert.match(source.slice(source.indexOf("const fullStatementsExportNode="), source.indexOf("React.useEffect(()=>{", source.indexOf("const fullStatementsExportNode="))), /trialBalanceRows\.concat\(\[trialBalanceGrandTotalRow\]\)/);
+});
+
 test("financial report summary totals appear directly below report filters and duplicate diagnostics are hidden", () => {
   const filters=reportsSource.indexOf("field('من شهر'");
   const summary=reportsSource.indexOf("trialBalanceTotals");
