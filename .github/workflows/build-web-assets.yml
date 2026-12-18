@@ -39,7 +39,10 @@ jobs:
         with:
           node-version: "24"
       - name: Install build dependencies
-        run: npm install --no-save --no-audit --no-fund esbuild@^0.25.0
+        run: |
+          mkdir -p "$RUNNER_TEMP/pest-web-build"
+          npm install --prefix "$RUNNER_TEMP/pest-web-build" --no-save --no-audit --no-fund esbuild@^0.25.0
+          ln -s "$RUNNER_TEMP/pest-web-build/node_modules" node_modules
       - name: Compile application for production
         run: npm run build:web
       - name: Commit deploy-ready static assets
