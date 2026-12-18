@@ -39,7 +39,7 @@ jobs:
         with:
           node-version: "24"
       - name: Install build dependencies
-        run: npm install --no-audit --no-fund
+        run: npm install --no-save --no-audit --no-fund esbuild@^0.25.0
       - name: Compile application for production
         run: npm run build:web
       - name: Commit deploy-ready static assets
