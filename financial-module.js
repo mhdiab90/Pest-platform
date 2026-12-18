@@ -7672,9 +7672,9 @@ const submitStockIssueDraft=async(issueId)=>{
   metric('إجمالي الحركة المدينة',fmt(selectedDebit)),
   metric('إجمالي الحركة الدائنة',fmt(selectedCredit)),
   metric('فرق الحركة',fmt(selectedDebit-selectedCredit)),
-  metric('الرصيد الختامي المدين',fmt(balanceTrial.reduce((sum,x)=>sum+x.ending.debit,0))),
-  metric('الرصيد الختامي الدائن',fmt(balanceTrial.reduce((sum,x)=>sum+x.ending.credit,0))),
-  metric('فرق ميزان المراجعة',fmt(balanceTrial.reduce((sum,x)=>sum+x.ending.debit-x.ending.credit,0)))
+  metric('الرصيد الختامي المدين',fmt(trialBalanceSummaryTotals.endingDebit)),
+  metric('الرصيد الختامي الدائن',fmt(trialBalanceSummaryTotals.endingCredit)),
+  metric('فرق ميزان المراجعة',fmt(trialBalanceSummaryTotals.endingDebit-trialBalanceSummaryTotals.endingCredit))
  );
  const trialIntegrityNote=h('div',{className:'rounded-xl border p-3 text-sm '+(Math.abs(selectedDebit-selectedCredit)>0.01||unbalancedJournalCount?'border-rose-200 bg-rose-50 text-rose-800':'border-emerald-200 bg-emerald-50 text-emerald-800')},
   h('b',null,unbalancedJournalCount?'توجد قيود غير متوازنة داخل الفترة':'فحص توازن القيود المرحّلة'),
