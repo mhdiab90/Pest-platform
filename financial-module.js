@@ -8150,10 +8150,10 @@ const criticalAccountConfiguration=[
  const ledgerDebitTotal=flat.reduce((sum,line)=>sum+n(line.debit),0);
  const ledgerCreditTotal=flat.reduce((sum,line)=>sum+n(line.credit),0);
  const ledgerSummaryRow=h('tr',{key:'ledger-grand-total',className:'pest-statement-final-total','data-pest-statement-summary':'true'},
-  h('td',{colSpan:4,className:'p-2 font-extrabold'},'إجمالي حركة الأستاذ خلال الفترة'),
+  h('td',{colSpan:4,className:'p-2 font-extrabold'},'إجمالي حركة الأستاذ خلال الفترة — صافي الحركة: '+fmt(ledgerDebitTotal-ledgerCreditTotal)),
   h('td',{className:'p-2 text-end font-extrabold'},fmt(ledgerDebitTotal)),
   h('td',{className:'p-2 text-end font-extrabold'},fmt(ledgerCreditTotal)),
-  h('td',{className:'p-2 text-end font-extrabold'},fmt(ledgerDebitTotal-ledgerCreditTotal))
+  h('td',{className:'p-2 text-end'},'—')
  );
  const ledgerContent=()=>h('div',{className:'space-y-2'},
   field('بحث في رقم القيد أو الحساب أو البيان',search,setSearch),
