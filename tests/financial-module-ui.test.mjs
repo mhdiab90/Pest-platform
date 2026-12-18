@@ -276,6 +276,18 @@ test("daily journal entry combines header, lines and attachments in one editor p
   assert.match(source, /uploadJournalAttachments\(selectedFiles/);
 });
 
+test("daily journal add-line button appears after journal rows and before attachments", () => {
+  const linesStart = source.indexOf("const linesSection =");
+  const linesEnd = source.indexOf("const headerSection =", linesStart);
+  const attachmentsStart = source.indexOf("const attachmentsSection =", linesEnd);
+  const linesMarkup = source.slice(linesStart, linesEnd);
+  const rowsPosition = linesMarkup.indexOf("...lineCards");
+  const addLinePosition = linesMarkup.indexOf("addLine");
+  assert.ok(linesStart >= 0 && linesEnd > linesStart, "daily journal lines section must exist");
+  assert.ok(rowsPosition >= 0 && addLinePosition > rowsPosition, "Add Line must appear after the rendered journal rows");
+  assert.ok(attachmentsStart > linesEnd, "attachments must remain after the journal lines section");
+});
+
 test("review journal details group header, source, lines and attachments in one collapsible panel", () => {
   const start=source.indexOf("const renderReviewJournalDetails=()=>{");
   const end=source.indexOf("const renderIntegrityFindingModal=",start);
