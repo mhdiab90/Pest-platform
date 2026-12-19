@@ -1075,6 +1075,83 @@
 .app-workspace .pest-journal-total-value.is-unbalanced strong{color:#b91c1c}
 .app-workspace .pest-journal-totals-bar>button{margin-inline-start:auto}
 @media(max-width:640px){.app-workspace .pest-finance-table{min-width:640px}.app-workspace .pest-finance-table thead th{padding:10px 9px!important}.app-workspace .pest-finance-table tbody td{padding:8px 9px!important}.app-workspace .pest-journal-subsection-heading{align-items:flex-start;flex-direction:column}.app-workspace .pest-journal-totals-bar>button{width:100%;margin-inline-start:0}.app-workspace .pest-journal-total-value{flex:1;justify-content:space-between}}
+
+/* Financial statements: theme-aware headings, larger type and clear accounting rules. */
+.app-workspace .pest-finance-table.pest-statement-table{font-size:13px!important;min-width:0!important}
+.app-workspace .pest-finance-table.pest-statement-table thead th{
+  padding:14px 14px!important;
+  color:#fff!important;
+  background:linear-gradient(112deg,var(--brand-hover,var(--brand,#234a78)),var(--brand,#234a78))!important;
+  border:0!important;
+  border-bottom:2px solid color-mix(in srgb,var(--brand) 62%,#172b43)!important;
+  font-size:13px!important;
+  font-weight:900!important;
+  line-height:1.55!important;
+  white-space:normal!important;
+}
+.app-workspace .pest-finance-table.pest-statement-table tbody td{
+  padding:11px 14px!important;
+  border-bottom:1px solid color-mix(in srgb,var(--brand-soft,#edf3fa) 58%,#cbd5e1)!important;
+  font-size:13px!important;
+  line-height:1.65!important;
+}
+.app-workspace .pest-finance-table.pest-statement-table .pest-statement-section-main>td{
+  background:linear-gradient(112deg,var(--brand-hover,var(--brand,#234a78)),color-mix(in srgb,var(--brand) 78%,#172b43))!important;
+  color:#fff!important;
+  border-top:1px solid color-mix(in srgb,var(--brand) 68%,#172b43)!important;
+  border-bottom:1px solid color-mix(in srgb,var(--brand) 68%,#172b43)!important;
+  font-size:13px!important;
+  font-weight:900!important;
+  padding:13px 15px!important;
+}
+.app-workspace .pest-finance-table.pest-statement-table .pest-statement-section>td{
+  background:color-mix(in srgb,var(--brand-soft,#edf3fa) 76%,#fff)!important;
+  color:color-mix(in srgb,var(--brand) 68%,#172b43)!important;
+  border-top:1px solid color-mix(in srgb,var(--brand) 28%,#cbd5e1)!important;
+  border-bottom:1px solid color-mix(in srgb,var(--brand) 28%,#cbd5e1)!important;
+  font-size:13px!important;
+  font-weight:900!important;
+}
+.app-workspace .pest-finance-table.pest-statement-table tbody tr.pest-statement-subtotal>td{
+  background:color-mix(in srgb,var(--brand-soft,#edf3fa) 58%,#fff)!important;
+  color:#26384b!important;
+  font-weight:900!important;
+  border-top:0!important;
+  border-bottom:2px solid color-mix(in srgb,var(--brand) 58%,#63758a)!important;
+}
+.app-workspace .pest-finance-table.pest-statement-table tbody tr.pest-statement-total>td{
+  background:color-mix(in srgb,var(--brand-soft,#edf3fa) 68%,#fff)!important;
+  color:color-mix(in srgb,var(--brand) 62%,#172b43)!important;
+  font-weight:900!important;
+  border-top:1px solid color-mix(in srgb,var(--brand) 54%,#8192a5)!important;
+  border-bottom:2px solid color-mix(in srgb,var(--brand) 64%,#52657a)!important;
+}
+.app-workspace .pest-finance-table.pest-statement-table tbody tr.pest-statement-final-total>td{
+  background:linear-gradient(112deg,var(--brand-hover,var(--brand,#234a78)),color-mix(in srgb,var(--brand) 78%,#172b43))!important;
+  color:#fff!important;
+  font-weight:900!important;
+  font-size:13px!important;
+  border-top:2px solid color-mix(in srgb,var(--brand) 72%,#172b43)!important;
+  border-bottom:4px double color-mix(in srgb,var(--brand) 48%,#b8c6d8)!important;
+  padding-top:13px!important;
+  padding-bottom:13px!important;
+}
+.app-workspace .pest-finance-table.pest-statement-table tbody tr.pest-statement-difference-ok>td,
+.app-workspace .pest-finance-table.pest-statement-table tbody tr.pest-statement-difference-warning>td{
+  font-weight:900!important;
+  border-bottom:2px solid color-mix(in srgb,var(--brand) 52%,#63758a)!important;
+  font-size:13px!important;
+}
+.app-workspace .pest-finance-table.pest-statement-table tbody tr:not(.pest-statement-section):not(.pest-statement-section-main):not(.pest-statement-total):not(.pest-statement-subtotal):not(.pest-statement-final-total):not(.pest-statement-difference-ok):not(.pest-statement-difference-warning)>td{
+  border-bottom:1px solid color-mix(in srgb,var(--brand-soft,#edf3fa) 48%,#d4deea)!important;
+}
+.app-workspace .pest-finance-table.pest-statement-table tbody tr:last-child.pest-statement-final-total>td{
+  border-bottom:4px double color-mix(in srgb,var(--brand) 48%,#b8c6d8)!important;
+}
+@media(max-width:640px){
+  .app-workspace .pest-finance-table.pest-statement-table thead th,
+  .app-workspace .pest-finance-table.pest-statement-table tbody td{font-size:12px!important;padding:9px 8px!important}
+}
 </style>
 </head>
 <body class="bg-gray-100 min-h-screen">

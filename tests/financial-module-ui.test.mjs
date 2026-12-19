@@ -2144,3 +2144,26 @@ test("inventory reconciliation always explains when reversal repair candidates a
   assert.match(source,/لم يرصد الفحص حاليًا حركة تسوية نشطة مرتبطة بطلب عكس يمكن تشخيصه/);
   assert.match(source,/لا يتاح زر المزامنة إلا بعد اجتياز التحقق/);
 });
+
+
+test("financial statements keep final totals in the visible page flow and use the selected theme", () => {
+  const tableStart = source.indexOf("const table=(headers,data,scrollStyle,options)=>{");
+  const tableEnd = source.indexOf("const noticeElement=", tableStart);
+  const tableRenderer = source.slice(tableStart, tableEnd);
+  assert.match(tableRenderer, /options&&options\.fullHeight\?\{maxHeight:'none'/);
+  assert.match(tableRenderer, /options&&options\.statementStyle\?' pest-statement-table'/);
+  assert.match(source, /const statementTableOptions=\{statementStyle:true,fullHeight:true\}/);
+
+  assert.match(source, /incomeRows,null,statementTableOptions/);
+  assert.match(source, /tableRows,null,statementTableOptions/);
+  assert.match(source, /trialBalanceGrandTotalRow\]\),null,statementTableOptions/);
+  assert.match(source, /cashFlowCategoryRows,null,statementTableOptions/);
+  assert.match(source, /cashFlowReconciliationRows,null,statementTableOptions/);
+
+  assert.match(indexHtml, /\.pest-finance-table\.pest-statement-table thead th/);
+  assert.match(indexHtml, /background:linear-gradient\(112deg,var\(--brand-hover/);
+  assert.match(indexHtml, /font-size:13px!important/);
+  assert.match(indexHtml, /border-bottom:4px double/);
+  assert.match(indexHtml, /pest-statement-subtotal>td/);
+  assert.match(indexHtml, /pest-statement-total>td/);
+});
