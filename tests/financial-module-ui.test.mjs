@@ -78,9 +78,9 @@ test("financial tables align RTL amounts below matching headers", () => {
 
 test("all shared financial sections have individual collapse and expand buttons", () => {
   assert.match(source, /const \[collapsedPanels,setCollapsedPanels\]=React\.useState\(\{\}\)/);
-  assert.match(source, /const panel=\(title,sub,child\)=>\{/);
+  assert.match(source, /const panel=\(title,sub,child,options\)=>\{/);
   assert.match(source, /aria-expanded':!collapsed/);
-  assert.match(source, /collapsedPanels\[panelKey\]===undefined\?true:Boolean\(collapsedPanels\[panelKey\]\)/);
+  assert.match(source, /expandedByDefault=Boolean\(options&&options\.expandedByDefault\),collapsed=forceExpandAllFinancialPanels\?false:\(collapsedPanels\[panelKey\]===undefined\?\!expandedByDefault:Boolean\(collapsedPanels\[panelKey\]\)/);
   assert.match(source, /setCollapsedPanels\(previous=>Object\.assign\(\{\},previous,\{\[panelKey\]:!collapsed\}\)\)/);
   assert.match(source, /collapsed\?null:h\('div',\{className:'mt-3 min-w-0'\},child\)/);
   assert.match(source, /collapsed\?t\('إظهار القسم','Show section'\):t\('إخفاء القسم','Hide section'\)/);
@@ -2147,43 +2147,56 @@ test("inventory reconciliation always explains when reversal repair candidates a
 });
 
 
-test("financial statements keep final totals in the visible page flow and use the selected theme", () => {
+test("financial statements use visible full-height tables and the shared selected-theme stylesheet", () => {
   const tableStart = source.indexOf("const table=(headers,data,scrollStyle,options)=>{");
-  const tableEnd = source.indexOf("const noticeElement=", tableStart);
+  const tableEnd = source.indexOf("const statementTableOptions=", tableStart);
   const tableRenderer = source.slice(tableStart, tableEnd);
   assert.match(tableRenderer, /options&&options\.fullHeight\?\{maxHeight:'none'/);
   assert.match(tableRenderer, /options&&options\.statementStyle\?' pest-statement-table'/);
+  assert.match(tableRenderer, /options&&options\.fullHeight\?' pest-statement-table-wrap'/);
   assert.match(source, /const statementTableOptions=\{statementStyle:true,fullHeight:true\}/);
 
-  assert.match(source, /incomeRows,null,statementTableOptions/);
   assert.match(source, /tableRows,null,statementTableOptions/);
   assert.match(source, /trialBalanceGrandTotalRow\]\),null,statementTableOptions/);
   assert.match(source, /cashFlowCategoryRows,null,statementTableOptions/);
   assert.match(source, /cashFlowReconciliationRows,null,statementTableOptions/);
 
-  assert.match(indexHtml, /\.pest-finance-table\.pest-statement-table thead th/);
-  assert.match(indexHtml, /background:linear-gradient\(112deg,var\(--brand-hover/);
-  assert.match(indexHtml, /font-size:13px!important/);
-  assert.match(indexHtml, /border-bottom:4px double/);
-  assert.match(indexHtml, /pest-statement-subtotal>td/);
-  assert.match(indexHtml, /pest-statement-total>td/);
+  assert.match(themeCss, /\.pest-finance-table\.pest-statement-table thead th/);
+  assert.match(themeCss, /background:linear-gradient\(115deg,var\(--brand-hover/);
+  assert.match(themeCss, /font-size:14px!important/);
+  assert.match(themeCss, /border-bottom:4px double var\(--brand-hover/);
+  assert.match(themeCss, /pest-statement-subtotal>td/);
+  assert.match(themeCss, /pest-statement-total>td/);
 });
 
 
-test("income statement exposes net income as the last row and statement styling overrides the shared theme", () => {
+test("income statement keeps net income in a dedicated always-visible table footer", () => {
   const incomeStart = source.indexOf("const incomeStatementContent=()=>");
   const incomeEnd = source.indexOf("const invoicePostingReconciliationPanel", incomeStart);
   const income = source.slice(incomeStart, incomeEnd);
-  assert.match(income, /summaryRow\('صافي الدخل \(الربح \/ الخسارة\)',profit,true\)\s*\n\s*\];/);
-  assert.match(income, /const final=label\.includes\('صافي الدخل'\)\|\|label\.includes\('صافي الربح'\)/);
-  assert.match(income, /data-pest-statement-summary/);
-  assert.match(income, /صافي الدخل/);
+  assert.match(income, /const incomeNetIncomeRow=summaryRow\('صافي الدخل \(الربح \/ الخسارة\)',profit,true\)/);
+  assert.match(income, /finalSummaryRow:incomeNetIncomeRow/);
+  assert.match(income, /expandedByDefault:true/);
+  const rowsStart=income.indexOf("const incomeRows=[");
+  const rowsEnd=income.indexOf("\n  ];",rowsStart);
+  const incomeRowsSource=income.slice(rowsStart,rowsEnd);
+  assert.doesNotMatch(incomeRowsSource, /صافي الدخل/);
+
+  const reportsStart = source.indexOf("const renderReports=()=>");
+  const reportsEnd = source.indexOf("const accountAnalysisLabelForParty", reportsStart);
+  const reports = source.slice(reportsStart, reportsEnd);
+  assert.match(reports, /expandedByDefault:true/);
 
   const tableStart = source.indexOf("const table=(headers,data,scrollStyle,options)=>{");
-  const tableEnd = source.indexOf("const noticeElement=", tableStart);
+  const tableEnd = source.indexOf("const statementTableOptions=", tableStart);
   const tableRenderer = source.slice(tableStart, tableEnd);
-  assert.match(tableRenderer, /options&&options\.fullHeight\?\{maxHeight:'none'/);
+  assert.match(tableRenderer, /options&&options\.finalSummaryRow\?h\('tfoot',\{className:'pest-finance-table-summary'\},options\.finalSummaryRow\):null/);
   assert.match(tableRenderer, /options&&options\.fullHeight\?' pest-statement-table-wrap'/);
+
+  const panelStart = source.indexOf("const panel=(title,sub,child,options)=>");
+  const panelEnd = source.indexOf("const metric=", panelStart);
+  const panelRenderer = source.slice(panelStart, panelEnd);
+  assert.match(panelRenderer, /expandedByDefault=Boolean\(options&&options\.expandedByDefault\)/);
 
   assert.match(themeCss, /pest-finance-table-wrap\.pest-statement-table-wrap/);
   assert.match(themeCss, /max-height:none!important/);
@@ -2192,4 +2205,5 @@ test("income statement exposes net income as the last row and statement styling 
   assert.match(themeCss, /background:linear-gradient\(115deg,var\(--brand-hover/);
   assert.match(themeCss, /pest-statement-subtotal>td/);
   assert.match(themeCss, /border-bottom:4px double var\(--brand-hover/);
+  assert.match(themeCss, /tfoot\.pest-finance-table-summary tr\.pest-statement-final-total>td/);
 });

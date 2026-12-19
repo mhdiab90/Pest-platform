@@ -2431,8 +2431,8 @@ const panelNode=tableNode&&tableNode.closest("section[data-pest-export-scope='pa
   h("button",{type:"button",title:"تصدير الجزء المحدد إلى PDF",onClick:event=>{const node=event.currentTarget.closest("[data-pest-export-scope]");exportSectionContent(node,"pdf");},className:"rounded-md border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-800 hover:bg-rose-100"},"PDF")
  );
  const nodeHasExportTable=node=>{ if(!node||typeof node!=="object")return false; if(Array.isArray(node))return node.some(nodeHasExportTable); const props=node.props; if(!props)return false; if(props['data-pest-export-scope']==='table')return true; return nodeHasExportTable(props.children); };
-const panel=(title,sub,child)=>{
-  const panelKey=String(tab)+'::'+String(title),collapsed=forceExpandAllFinancialPanels?false:(collapsedPanels[panelKey]===undefined?true:Boolean(collapsedPanels[panelKey]));
+const panel=(title,sub,child,options)=>{
+  const panelKey=String(tab)+'::'+String(title),expandedByDefault=Boolean(options&&options.expandedByDefault),collapsed=forceExpandAllFinancialPanels?false:(collapsedPanels[panelKey]===undefined?!expandedByDefault:Boolean(collapsedPanels[panelKey]));
   return h('section',{key:panelKey,'data-pest-export-scope':'panel','data-pest-export-title':String(title),className:'rounded-2xl border bg-white p-4 shadow-sm min-w-0'},
    h('div',{className:'mb-2 flex w-full flex-col gap-2'},
     !collapsed&&canExportFinancialReport()&&!nodeHasExportTable(child)?h('div',{className:'flex justify-end'},exportToolbar(null,title)):null,
@@ -2545,7 +2545,8 @@ const panel=(title,sub,child)=>{
    h('div',{role:'region','aria-label':'جدول '+exportTitle+' — مساحة تمرير مستقلة',tabIndex:0,className:'overflow-auto border border-slate-200 rounded-xl max-w-full bg-white shadow-sm pest-finance-table-wrap'+(options&&options.fullHeight?' pest-statement-table-wrap':''),style:tableScrollStyle},
     h('table',{dir:rtl?'rtl':'ltr','data-pest-grid-journal-filters':options&&options.journalLineFilters?'true':undefined,className:'w-full '+(options&&options.compact?'text-xs':'text-sm')+' text-right pest-finance-table'+(options&&options.compact?' pest-finance-table-compact':'')+(options&&options.statementStyle?' pest-statement-table':'')},
      h('thead',{className:'bg-slate-50'},h('tr',null,headers.map(x=>h('th',{key:x,className:'sticky top-0 z-10 bg-slate-50 '+(options&&options.compact?'px-2 py-2 text-xs':'p-3')+' whitespace-nowrap text-right align-middle font-extrabold text-slate-600 border-b border-slate-200'},x)))),
-     h('tbody',{className:'pest-finance-table-body'},filtered.length?filtered:h('tr',null,h('td',{colSpan:headers.length,className:'p-4 text-center text-slate-400'},query?'لا توجد نتائج مطابقة للبحث':'لا توجد بيانات')))
+     h('tbody',{className:'pest-finance-table-body'},filtered.length?filtered:h('tr',null,h('td',{colSpan:headers.length,className:'p-4 text-center text-slate-400'},query?'لا توجد نتائج مطابقة للبحث':'لا توجد بيانات'))),
+     options&&options.finalSummaryRow?h('tfoot',{className:'pest-finance-table-summary'},options.finalSummaryRow):null
     )
    )
   );
@@ -7798,8 +7799,9 @@ const submitStockIssueDraft=async(issueId)=>{
    sectionRow('المصروفات الإدارية والعمومية'),...incomeAdministrativeExpenseRows,summaryRow('إجمالي المصروفات الإدارية والعمومية',administrativeExpenses,false),
    sectionRow('المصروفات التمويلية والبنكية'),...incomeFinanceExpenseRows,summaryRow('إجمالي المصروفات التمويلية',financeExpenses,false),
    sectionRow('المصروفات غير المصنفة — للمراجعة'),...incomeUnclassifiedExpenseRows,summaryRow('إجمالي المصروفات غير المصنفة',unclassifiedExpenses,false),
-   summaryRow('إجمالي المصروفات بخلاف تكلفة المبيعات',otherExpenses,true),summaryRow('صافي الدخل (الربح / الخسارة)',profit,true)
+   summaryRow('إجمالي المصروفات بخلاف تكلفة المبيعات',otherExpenses,true)
   ];
+  const incomeNetIncomeRow=summaryRow('صافي الدخل (الربح / الخسارة)',profit,true);
   const partnerNotice=partnerCurrentCorrectionCounts.needed||partnerCurrentCorrectionCounts.pending
    ?h('div',{className:'rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 space-y-1'},
      h('div',{className:'font-bold'},'مراجعة سحوبات الشركاء قبل اعتماد نتيجة الفترة'),
@@ -7818,7 +7820,7 @@ const submitStockIssueDraft=async(issueId)=>{
   return h('div',{className:'space-y-3'},
    h('div',{className:'grid grid-cols-2 md:grid-cols-4 gap-2 pest-statement-kpis'},metric('إجمالي الإيرادات',fmt(revenue)),metric('تكلفة المبيعات',fmt(costOfSales)),metric('مجمل الربح',fmt(grossProfit)),metric('صافي الدخل',fmt(profit))),
    partnerNotice,
-   panel('قائمة الدخل — جدول موحد','جدول متصل يعرض الإيرادات وتكلفة المبيعات والمصروفات والنتيجة النهائية دون تفكيك القائمة إلى لوحات منفصلة.',table(['البيان / الحساب','القيمة'],incomeRows,null,statementTableOptions)),
+   panel('قائمة الدخل — جدول موحد','جدول متصل يعرض الإيرادات وتكلفة المبيعات والمصروفات والنتيجة النهائية دون تفكيك القائمة إلى لوحات منفصلة.',table(['البيان / الحساب','القيمة'],incomeRows,null,Object.assign({},statementTableOptions,{finalSummaryRow:incomeNetIncomeRow})),{expandedByDefault:true}),
    panel('إيضاحات ومراجعة قائمة الدخل','هذه التفاصيل للتفسير والمطابقة ولا تكرر مبالغ القائمة ولا تغيّر نتيجة الأعمال.',h('div',{className:'space-y-3'},
     panel("موقف الضرائب — إيضاح مستقل داخل قائمة الدخل","إيضاح رقابي مفصل لحركة الضريبة من القيود المرحلة. هذه الأرصدة ضريبية/ميزانية ولا تُضاف إلى الإيرادات أو المصروفات ولا تغيّر صافي الربح.",h("div",{className:"space-y-3"},
      h("div",{className:"grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2"},
@@ -8494,7 +8496,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   report==='creditNotes'?creditNoteContent():null,
   button('تصدير ميزان المراجعة CSV',()=>dl('financial-trial-balance.csv',[['Code','Account','Opening Debit','Opening Credit','Period Debit','Period Credit','Closing Debit','Closing Credit'],...balanceTrial.map(x=>[x.account.code,x.account.name,x.opening.debit,x.opening.credit,x.activity.debit,x.activity.credit,x.ending.debit,x.ending.credit])].map(row=>row.map(value=>'"'+String(value==null?'':value).replace(/"/g,'""')+'"').join(',')).join('\n'))),
   null
- ));
+  ),{expandedByDefault:true});
 
  const accountAnalysisLabelForParty=(type,partyId)=>{
   const key=String(partyId||'');
