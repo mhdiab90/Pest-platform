@@ -456,7 +456,7 @@ test("unified financial statements show final totals in their tables and keep th
 
   const incomeEnd = source.indexOf("const invoicePostingReconciliationPanel", source.indexOf("const incomeStatementContent=()=>"));
   const income = source.slice(source.indexOf("const incomeStatementContent=()=>"), incomeEnd);
-  assert.match(income, /summaryRow\('صافي الربح \/ الخسارة',profit,true\)/);
+  assert.match(income, /summaryRow\('صافي الدخل \(الربح \/ الخسارة\)',profit,true\)/);
   assert.match(income, /data-pest-statement-summary/);
 
   const balanceStart = source.indexOf("const balanceSheetContent=()=>");
