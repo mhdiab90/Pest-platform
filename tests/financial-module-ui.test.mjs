@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 const source = readFileSync(new URL("../financial-module.js", import.meta.url), "utf8");
 const indexHtml = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+const themeCss = readFileSync(new URL("../assets/pest-ui-theme.css", import.meta.url), "utf8");
 const apiSource = readFileSync(new URL("../financial-api.js", import.meta.url), "utf8");
 const crmSource = readFileSync(new URL("../pest-crm-module.js", import.meta.url), "utf8");
 const reportsSource = source.slice(source.indexOf("const renderReports=()=>"), source.indexOf("const accountAnalysisLabelForParty"));
@@ -2166,4 +2167,29 @@ test("financial statements keep final totals in the visible page flow and use th
   assert.match(indexHtml, /border-bottom:4px double/);
   assert.match(indexHtml, /pest-statement-subtotal>td/);
   assert.match(indexHtml, /pest-statement-total>td/);
+});
+
+
+test("income statement exposes net income as the last row and statement styling overrides the shared theme", () => {
+  const incomeStart = source.indexOf("const incomeStatementContent=()=>");
+  const incomeEnd = source.indexOf("const invoicePostingReconciliationPanel", incomeStart);
+  const income = source.slice(incomeStart, incomeEnd);
+  assert.match(income, /summaryRow\('صافي الدخل \(الربح \/ الخسارة\)',profit,true\)\s*\n\s*\];/);
+  assert.match(income, /const final=label\.includes\('صافي الدخل'\)\|\|label\.includes\('صافي الربح'\)/);
+  assert.match(income, /data-pest-statement-summary/);
+  assert.match(income, /صافي الدخل/);
+
+  const tableStart = source.indexOf("const table=(headers,data,scrollStyle,options)=>{");
+  const tableEnd = source.indexOf("const noticeElement=", tableStart);
+  const tableRenderer = source.slice(tableStart, tableEnd);
+  assert.match(tableRenderer, /options&&options\.fullHeight\?\{maxHeight:'none'/);
+  assert.match(tableRenderer, /options&&options\.fullHeight\?' pest-statement-table-wrap'/);
+
+  assert.match(themeCss, /pest-finance-table-wrap\.pest-statement-table-wrap/);
+  assert.match(themeCss, /max-height:none!important/);
+  assert.match(themeCss, /overflow:visible!important/);
+  assert.match(themeCss, /pest-finance-table\.pest-statement-table thead th/);
+  assert.match(themeCss, /background:linear-gradient\(115deg,var\(--brand-hover/);
+  assert.match(themeCss, /pest-statement-subtotal>td/);
+  assert.match(themeCss, /border-bottom:4px double var\(--brand-hover/);
 });
