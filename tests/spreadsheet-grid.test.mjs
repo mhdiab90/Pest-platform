@@ -204,7 +204,13 @@ test("spreadsheet grid batches DOM observation and ignores its own row and contr
   assert.match(app, /const scheduleGridRefresh=table=>/);
   assert.match(app, /const isGridOnlyMutation=\(record,table\)=>/);
   assert.match(app, /state\.baseRows\.includes\(node\)/);
-  assert.match(app, /if\(!newTable&&!newHeaders&&!newData\)return/);
+  assert.match(app, /if\(!newTable&&!newHeaders&&!newData\)\{ensureSelectionColumn\(state\);return;\}/);
+  const selectionStart=app.indexOf("const ensureSelectionColumn=state=>{");
+  const selectionEnd=app.indexOf("const getValue=",selectionStart);
+  const selection=app.slice(selectionStart,selectionEnd);
+  assert.match(selection, /table\.tFoot&&table\.tFoot\.rows\.length/);
+  assert.match(selection, /pest-grid-select-footer-spacer/);
+  assert.match(selection, /row\.insertBefore\(td,row\.firstChild\)/);
   assert.doesNotMatch(app, /activeStates\.forEach\(state=>\{if\(!state\.host\.isConnected\)activeStates\.delete\(state\);\}\);/);
 });
 
