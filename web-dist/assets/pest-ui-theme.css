@@ -321,3 +321,35 @@
   box-shadow:none!important;
   padding:13px 14px!important;
 }
+
+
+/* Keep financial statement footer cells aligned with the grid's selector column. */
+.app-workspace .pest-finance-workspace .pest-finance-table.pest-statement-table tfoot.pest-finance-table-summary td.pest-grid-select-footer-spacer{
+  display:table-cell!important;
+  width:38px!important;
+  min-width:38px!important;
+  max-width:38px!important;
+  padding:5px!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  border-inline:0!important;
+}
+.app-workspace .pest-finance-workspace .pest-finance-table.pest-statement-table tfoot.pest-finance-table-summary tr.pest-statement-final-total>td:not(.pest-grid-select-footer-spacer){
+  writing-mode:horizontal-tb!important;
+  text-orientation:mixed!important;
+  overflow-wrap:normal!important;
+  word-break:normal!important;
+  vertical-align:middle!important;
+  line-height:1.6!important;
+}
+.app-workspace .pest-finance-workspace .pest-finance-table.pest-statement-table tfoot.pest-finance-table-summary tr.pest-statement-final-total>td:nth-child(2){
+  direction:rtl!important;
+  text-align:right!important;
+  white-space:normal!important;
+}
+.app-workspace .pest-finance-workspace .pest-finance-table.pest-statement-table tfoot.pest-finance-table-summary tr.pest-statement-final-total>td:last-child{
+  direction:ltr!important;
+  text-align:right!important;
+  white-space:nowrap!important;
+  font-variant-numeric:tabular-nums!important;
+}
