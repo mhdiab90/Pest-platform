@@ -1978,6 +1978,21 @@ function installPestSpreadsheetGrid(root){
       }
       const k=rowKey(row,index),check=row.querySelector("[data-pest-grid-select-cell] input");if(check)check.checked=state.selected.has(k);
     });
+    // The grid adds a selector column to the header and every body row. Add
+    // the matching spacer to footer rows too, otherwise footer cells shift
+    // into the 38px selector column and Arabic labels wrap vertically.
+    if(table.tFoot&&table.tFoot.rows.length){
+      Array.from(table.tFoot.rows).forEach(row=>{
+        if(row.cells.length===1&&Number(row.cells[0].colSpan||1)>1)return;
+        if(!row.querySelector("[data-pest-grid-select-cell]")){
+          const td=el("td","pest-grid-select-cell pest-grid-select-footer-spacer");
+          td.setAttribute("data-pest-grid-select-cell","true");
+          td.setAttribute("data-pest-export-actions","true");
+          td.setAttribute("aria-hidden","true");
+          row.insertBefore(td,row.firstChild);
+        }
+      });
+    }
   };
   const getValue=(row,index)=>cellText(rowCells(row)[index]);
   const matches=(text,filter)=>{
@@ -2133,7 +2148,7 @@ function installPestSpreadsheetGrid(root){
         });
       }
     });
-    if(!newTable&&!newHeaders&&!newData)return;
+    if(!newTable&&!newHeaders&&!newData){ensureSelectionColumn(state);return;}
     ensureSelectionColumn(state);apply(state,state.prefKey);
   };
   const style=el("style");style.id="pest-spreadsheet-grid-style";
