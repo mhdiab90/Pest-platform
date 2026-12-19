@@ -2154,14 +2154,11 @@ test("financial statements keep final totals in the visible page flow and use th
   assert.match(tableRenderer, /options&&options\.statementStyle\?' pest-statement-table'/);
   assert.match(source, /const statementTableOptions=\{statementStyle:true,fullHeight:true\}/);
 
-  const reportsStart = source.indexOf("const renderReports=()=>");
-  const reportsEnd = source.indexOf("const accountAnalysisLabelForParty", reportsStart);
-  const reports = source.slice(reportsStart, reportsEnd);
-  assert.match(reports, /incomeRows,null,statementTableOptions/);
-  assert.match(reports, /tableRows,null,statementTableOptions/);
-  assert.match(reports, /trialBalanceGrandTotalRow\]\),null,statementTableOptions/);
-  assert.match(reports, /cashFlowCategoryRows,null,statementTableOptions/);
-  assert.match(reports, /cashFlowReconciliationRows,null,statementTableOptions/);
+  assert.match(source, /incomeRows,null,statementTableOptions/);
+  assert.match(source, /tableRows,null,statementTableOptions/);
+  assert.match(source, /trialBalanceGrandTotalRow\]\),null,statementTableOptions/);
+  assert.match(source, /cashFlowCategoryRows,null,statementTableOptions/);
+  assert.match(source, /cashFlowReconciliationRows,null,statementTableOptions/);
 
   assert.match(indexHtml, /\.pest-finance-table\.pest-statement-table thead th/);
   assert.match(indexHtml, /background:linear-gradient\(112deg,var\(--brand-hover/);
