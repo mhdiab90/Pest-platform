@@ -2542,7 +2542,7 @@ const panel=(title,sub,child)=>{
     h('div',{key:'gridslot','data-pest-grid-slot':'true',style:{display:'contents'}}),
     canExportFinancialReport()?h('div',{className:'flex justify-end'},exportToolbar(null,exportTitle)):null
    ),
-   h('div',{role:'region','aria-label':'جدول '+exportTitle+' — مساحة تمرير مستقلة',tabIndex:0,className:'overflow-auto border border-slate-200 rounded-xl max-w-full bg-white shadow-sm pest-finance-table-wrap'+(options&&options.statementStyle?' pest-statement-table-wrap':''),style:tableScrollStyle},
+   h('div',{role:'region','aria-label':'جدول '+exportTitle+' — مساحة تمرير مستقلة',tabIndex:0,className:'overflow-auto border border-slate-200 rounded-xl max-w-full bg-white shadow-sm pest-finance-table-wrap'+(options&&options.fullHeight?' pest-statement-table-wrap':''),style:tableScrollStyle},
     h('table',{dir:rtl?'rtl':'ltr','data-pest-grid-journal-filters':options&&options.journalLineFilters?'true':undefined,className:'w-full '+(options&&options.compact?'text-xs':'text-sm')+' text-right pest-finance-table'+(options&&options.compact?' pest-finance-table-compact':'')+(options&&options.statementStyle?' pest-statement-table':'')},
      h('thead',{className:'bg-slate-50'},h('tr',null,headers.map(x=>h('th',{key:x,className:'sticky top-0 z-10 bg-slate-50 '+(options&&options.compact?'px-2 py-2 text-xs':'p-3')+' whitespace-nowrap text-right align-middle font-extrabold text-slate-600 border-b border-slate-200'},x)))),
      h('tbody',{className:'pest-finance-table-body'},filtered.length?filtered:h('tr',null,h('td',{colSpan:headers.length,className:'p-4 text-center text-slate-400'},query?'لا توجد نتائج مطابقة للبحث':'لا توجد بيانات')))
@@ -7788,7 +7788,7 @@ const submitStockIssueDraft=async(issueId)=>{
  const incomeStatementContent=()=> {
   const sectionRow=label=>h('tr',{className:'pest-statement-section-main'},h('td',{colSpan:2,className:'p-3'},h('span',{className:'pest-statement-section-label'},label)));
   const summaryRow=(label,value,emphasis)=>{
-   const final=label.includes('صافي الربح'),major=label==='إجمالي الإيرادات'||label==='إجمالي المصروفات بخلاف تكلفة المبيعات';
+   const final=label.includes('صافي الدخل')||label.includes('صافي الربح'),major=label==='إجمالي الإيرادات'||label==='إجمالي المصروفات بخلاف تكلفة المبيعات';
    return h('tr',{className:final?'pest-statement-final-total':major?'pest-statement-total':emphasis?'pest-statement-total':'pest-statement-subtotal','data-pest-statement-summary':'true'},h('td',{className:'p-2'},label),h('td',{className:'p-2 text-end tabular-nums'},fmt(value)));
   };
   const incomeRows=[
@@ -7798,7 +7798,7 @@ const submitStockIssueDraft=async(issueId)=>{
    sectionRow('المصروفات الإدارية والعمومية'),...incomeAdministrativeExpenseRows,summaryRow('إجمالي المصروفات الإدارية والعمومية',administrativeExpenses,false),
    sectionRow('المصروفات التمويلية والبنكية'),...incomeFinanceExpenseRows,summaryRow('إجمالي المصروفات التمويلية',financeExpenses,false),
    sectionRow('المصروفات غير المصنفة — للمراجعة'),...incomeUnclassifiedExpenseRows,summaryRow('إجمالي المصروفات غير المصنفة',unclassifiedExpenses,false),
-   summaryRow('إجمالي المصروفات بخلاف تكلفة المبيعات',otherExpenses,true),summaryRow('صافي الربح / الخسارة',profit,true)
+   summaryRow('إجمالي المصروفات بخلاف تكلفة المبيعات',otherExpenses,true),summaryRow('صافي الدخل (الربح / الخسارة)',profit,true)
   ];
   const partnerNotice=partnerCurrentCorrectionCounts.needed||partnerCurrentCorrectionCounts.pending
    ?h('div',{className:'rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 space-y-1'},
@@ -7816,7 +7816,7 @@ const submitStockIssueDraft=async(issueId)=>{
    ['صافي موقف القيمة المضافة — كل الأكواد المرتبطة',incomeVatClosing]
   ].map((row,index)=>h('tr',{key:'tax-summary-'+index},h('td',{className:'p-2'},row[0]),h('td',{className:'p-2 text-end'},fmt(row[1]))));
   return h('div',{className:'space-y-3'},
-   h('div',{className:'grid grid-cols-2 md:grid-cols-4 gap-2 pest-statement-kpis'},metric('إجمالي الإيرادات',fmt(revenue)),metric('تكلفة المبيعات',fmt(costOfSales)),metric('مجمل الربح',fmt(grossProfit)),metric('صافي الربح / الخسارة',fmt(profit))),
+   h('div',{className:'grid grid-cols-2 md:grid-cols-4 gap-2 pest-statement-kpis'},metric('إجمالي الإيرادات',fmt(revenue)),metric('تكلفة المبيعات',fmt(costOfSales)),metric('مجمل الربح',fmt(grossProfit)),metric('صافي الدخل',fmt(profit))),
    partnerNotice,
    panel('قائمة الدخل — جدول موحد','جدول متصل يعرض الإيرادات وتكلفة المبيعات والمصروفات والنتيجة النهائية دون تفكيك القائمة إلى لوحات منفصلة.',table(['البيان / الحساب','القيمة'],incomeRows,null,statementTableOptions)),
    panel('إيضاحات ومراجعة قائمة الدخل','هذه التفاصيل للتفسير والمطابقة ولا تكرر مبالغ القائمة ولا تغيّر نتيجة الأعمال.',h('div',{className:'space-y-3'},
