@@ -2529,7 +2529,7 @@ const panel=(title,sub,child)=>{
    overflowX:'auto',
    overscrollBehavior:'contain',
    scrollbarGutter:'stable'
-  },scrollStyle||{});
+  },options&&options.fullHeight?{maxHeight:'none',overscrollBehavior:'auto',scrollbarGutter:'auto'}:{},scrollStyle||{});
   return h('div',{'data-pest-export-scope':'table','data-pest-export-title':exportTitle,className:'min-w-0 pest-finance-table-container'},
    h('div',{className:'pest-finance-table-controls flex flex-wrap items-end justify-between gap-2 mb-2 no-print'},
     showSearch?h('div',{className:'min-w-[220px] flex-1 max-w-xl'},field(t('بحث شامل','Comprehensive search'),screenTableSearch,setScreenTableSearch,'search')):null,
@@ -2542,14 +2542,15 @@ const panel=(title,sub,child)=>{
     h('div',{key:'gridslot','data-pest-grid-slot':'true',style:{display:'contents'}}),
     canExportFinancialReport()?h('div',{className:'flex justify-end'},exportToolbar(null,exportTitle)):null
    ),
-   h('div',{role:'region','aria-label':'جدول '+exportTitle+' — مساحة تمرير مستقلة',tabIndex:0,className:'overflow-auto border border-slate-200 rounded-xl max-w-full bg-white shadow-sm pest-finance-table-wrap',style:tableScrollStyle},
-    h('table',{dir:rtl?'rtl':'ltr','data-pest-grid-journal-filters':options&&options.journalLineFilters?'true':undefined,className:'w-full '+(options&&options.compact?'text-xs':'text-sm')+' text-right pest-finance-table'+(options&&options.compact?' pest-finance-table-compact':'')},
+   h('div',{role:'region','aria-label':'جدول '+exportTitle+' — مساحة تمرير مستقلة',tabIndex:0,className:'overflow-auto border border-slate-200 rounded-xl max-w-full bg-white shadow-sm pest-finance-table-wrap'+(options&&options.statementStyle?' pest-statement-table-wrap':''),style:tableScrollStyle},
+    h('table',{dir:rtl?'rtl':'ltr','data-pest-grid-journal-filters':options&&options.journalLineFilters?'true':undefined,className:'w-full '+(options&&options.compact?'text-xs':'text-sm')+' text-right pest-finance-table'+(options&&options.compact?' pest-finance-table-compact':'')+(options&&options.statementStyle?' pest-statement-table':'')},
      h('thead',{className:'bg-slate-50'},h('tr',null,headers.map(x=>h('th',{key:x,className:'sticky top-0 z-10 bg-slate-50 '+(options&&options.compact?'px-2 py-2 text-xs':'p-3')+' whitespace-nowrap text-right align-middle font-extrabold text-slate-600 border-b border-slate-200'},x)))),
      h('tbody',{className:'pest-finance-table-body'},filtered.length?filtered:h('tr',null,h('td',{colSpan:headers.length,className:'p-4 text-center text-slate-400'},query?'لا توجد نتائج مطابقة للبحث':'لا توجد بيانات')))
     )
    )
   );
  };
+ const statementTableOptions={statementStyle:true,fullHeight:true};
  const noticeElement=error?h('div',{className:'rounded-xl bg-rose-50 text-rose-800 border border-rose-200 p-3 text-sm'},error):notice?h('div',{className:'rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 p-3 text-sm'},notice):null;
  const saveMaster=async()=>{
   if(!canFinance(masterForm.kind==="chartOfAccounts"?"accounts":financeAreaForMaster(masterForm.kind),masterForm.code&&masterForm.originalCode?"edit":"add")&&!canFinance(masterForm.kind==="chartOfAccounts"?"accounts":financeAreaForMaster(masterForm.kind),"add")){setError("ليس لديك صلاحية إضافة هذا الكود.");return;}
@@ -7817,7 +7818,7 @@ const submitStockIssueDraft=async(issueId)=>{
   return h('div',{className:'space-y-3'},
    h('div',{className:'grid grid-cols-2 md:grid-cols-4 gap-2 pest-statement-kpis'},metric('إجمالي الإيرادات',fmt(revenue)),metric('تكلفة المبيعات',fmt(costOfSales)),metric('مجمل الربح',fmt(grossProfit)),metric('صافي الربح / الخسارة',fmt(profit))),
    partnerNotice,
-   panel('قائمة الدخل — جدول موحد','جدول متصل يعرض الإيرادات وتكلفة المبيعات والمصروفات والنتيجة النهائية دون تفكيك القائمة إلى لوحات منفصلة.',table(['البيان / الحساب','القيمة'],incomeRows)),
+   panel('قائمة الدخل — جدول موحد','جدول متصل يعرض الإيرادات وتكلفة المبيعات والمصروفات والنتيجة النهائية دون تفكيك القائمة إلى لوحات منفصلة.',table(['البيان / الحساب','القيمة'],incomeRows,null,statementTableOptions)),
    panel('إيضاحات ومراجعة قائمة الدخل','هذه التفاصيل للتفسير والمطابقة ولا تكرر مبالغ القائمة ولا تغيّر نتيجة الأعمال.',h('div',{className:'space-y-3'},
     panel("موقف الضرائب — إيضاح مستقل داخل قائمة الدخل","إيضاح رقابي مفصل لحركة الضريبة من القيود المرحلة. هذه الأرصدة ضريبية/ميزانية ولا تُضاف إلى الإيرادات أو المصروفات ولا تغيّر صافي الربح.",h("div",{className:"space-y-3"},
      h("div",{className:"grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2"},
@@ -8089,7 +8090,7 @@ const criticalAccountConfiguration=[
   return h('div',{className:'space-y-3'},
    h('div',{className:'grid grid-cols-2 md:grid-cols-4 gap-2 pest-statement-kpis'},metric('إجمالي الأصول',fmt(assets)),metric('إجمالي الالتزامات',fmt(liabilities)),metric('إجمالي حقوق الملكية',fmt(equity)),metric('فرق المركز المالي',fmt(assets-liabilities-equity))),
    Math.abs(ledgerBalanceDifference)>0.01?h('div',{className:'rounded-xl border border-rose-300 bg-rose-50 p-3 text-sm text-rose-900'},'تحذير: ميزان المراجعة غير متوازن. المدين '+fmt(ledgerBalanceDebit)+'، الدائن '+fmt(ledgerBalanceCredit)+'، الفرق '+fmt(ledgerBalanceDifference)+'.'):h('div',{className:'rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900'},'إجمالي ميزان المراجعة متوازن.'),
-   panel('قائمة المركز المالي — جدول موحد','يتم عرض كل الأصول والالتزامات وحقوق الملكية في جدول واحد. التصنيف حسب الحقل المحدد بالحساب أو مجموعة الحسابات، وتبقى الحسابات غير المصنفة ظاهرة للمراجعة.',table(['الحساب / البند','مدين','دائن','الرصيد الطبيعي'],tableRows)),
+   panel('قائمة المركز المالي — جدول موحد','يتم عرض كل الأصول والالتزامات وحقوق الملكية في جدول واحد. التصنيف حسب الحقل المحدد بالحساب أو مجموعة الحسابات، وتبقى الحسابات غير المصنفة ظاهرة للمراجعة.',table(['الحساب / البند','مدين','دائن','الرصيد الطبيعي'],tableRows,null,statementTableOptions)),
    panel('إيضاحات ومراجعة القوائم','هذه المطابقات الرقابية لا يتم دمج فروقها أو تغيير الأرصدة تلقائيًا. اضغط الحساب غير المرتبط لعرض حركات الأستاذ المتاحة.',h('div',{className:'space-y-3'},
     unmappedBalanceRows.length?table(['حسابات غير مرتبطة بالدليل','مدين','دائن','الرصيد'],unmappedRows):h('p',{className:'text-sm text-slate-500'},'جميع أرصدة الأستاذ مرتبطة بحسابات موجودة في الدليل.'),
     invoicePostingReconciliationPanel(),inventoryStatementReconciliationPanel()
@@ -8131,8 +8132,8 @@ const criticalAccountConfiguration=[
   );
  });
  const cashflowContent=()=>h('div',{className:'space-y-3'},
-  panel('ملخص التدفقات النقدية','مبني على الحركات النقدية والبنكية للقيود المرحلة بالفترة. التحويلات بين الخزينة والبنوك مستبعدة لمنع ازدواج احتساب النقدية.',table(['النشاط','تدفقات داخلة','تدفقات خارجة','صافي التدفق'],cashFlowCategoryRows)),
-  panel('مطابقة النقدية والبنوك','الرصيد الافتتاحي + صافي الحركة = الرصيد الختامي وفق القيود المرحلة.',table(['البيان','القيمة'],cashFlowReconciliationRows)),
+  panel('ملخص التدفقات النقدية','مبني على الحركات النقدية والبنكية للقيود المرحلة بالفترة. التحويلات بين الخزينة والبنوك مستبعدة لمنع ازدواج احتساب النقدية.',table(['النشاط','تدفقات داخلة','تدفقات خارجة','صافي التدفق'],cashFlowCategoryRows,null,statementTableOptions)),
+  panel('مطابقة النقدية والبنوك','الرصيد الافتتاحي + صافي الحركة = الرصيد الختامي وفق القيود المرحلة.',table(['البيان','القيمة'],cashFlowReconciliationRows,null,statementTableOptions)),
   panel('تفاصيل الحركات النقدية والبنكية','اضغط رقم القيد لعرض القيد بالكامل، ثم اضغط أي حساب داخله لفتح كشفه.',table(['التاريخ','رقم القيد','الحساب','البيان','مدين','دائن'],cashMovementRows))
  );
  const ledgerRows=flat.filter(line=>!search||[line.accountCode,line.description,line.journalId,line.journalNumber,line.reference].join(' ').toLowerCase().includes(search.toLowerCase())).slice().sort((a,b)=>String(a.date).localeCompare(String(b.date))).map((line,index)=>{
@@ -8157,13 +8158,13 @@ const criticalAccountConfiguration=[
  );
  const ledgerContent=()=>h('div',{className:'space-y-2'},
   field('بحث في رقم القيد أو الحساب أو البيان',search,setSearch),
-  table(['التاريخ','رقم القيد','الحساب','البيان','مدين','دائن','مركز التكلفة / المشروع'],ledgerRows.concat([ledgerSummaryRow]))
+  table(['التاريخ','رقم القيد','الحساب','البيان','مدين','دائن','مركز التكلفة / المشروع'],ledgerRows.concat([ledgerSummaryRow]),null,{statementStyle:true})
  );
 const fullStatementsExportNode=()=>{
   forceExpandAllFinancialPanels=true;
   const node=h('div',{'data-pest-export-scope':'all-statements','data-pest-export-title':'القوائم المالية كاملة','aria-hidden':'true',style:{position:'fixed',left:'-10000px',top:'0',width:'1600px',opacity:0,pointerEvents:'none',zIndex:-1}},
    h('div',{className:'p-3'},h('h2',{className:'text-xl font-extrabold'},'القوائم المالية كاملة'),h('p',{className:'text-xs'},'الفترة: '+period.from+' إلى '+period.to+' — عملة العرض: جنيه مصري')),
-   h('section',{'data-pest-export-scope':'panel','data-pest-export-title':'ميزان المراجعة'},h('h3',{className:'font-bold'},'ميزان المراجعة'),trialIntegrityNote,table(['كود','الحساب','افتتاحي مدين','افتتاحي دائن','حركة مدين','حركة دائنة','ختامي مدين','ختامي دائن'],trialBalanceRows.concat([trialBalanceGrandTotalRow])),trialBalanceTotals),
+   h('section',{'data-pest-export-scope':'panel','data-pest-export-title':'ميزان المراجعة'},h('h3',{className:'font-bold'},'ميزان المراجعة'),trialIntegrityNote,table(['كود','الحساب','افتتاحي مدين','افتتاحي دائن','حركة مدين','حركة دائنة','ختامي مدين','ختامي دائن'],trialBalanceRows.concat([trialBalanceGrandTotalRow]),null,statementTableOptions),trialBalanceTotals),
    incomeStatementContent(),
    balanceSheetContent(),
    cashflowContent()
@@ -8482,7 +8483,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
    h('div',{className:'grid md:grid-cols-4 gap-3'},field('من شهر',period.from,v=>setPeriod(o=>Object.assign({},o,{from:v})),'month'),field('إلى شهر',period.to,v=>setPeriod(o=>Object.assign({},o,{to:v})),'month'),select('القائمة المالية',report,v=>setReport(v),[{value:'trial',label:'ميزان المراجعة التفصيلي'},{value:'income',label:'قائمة الدخل التفصيلية'},{value:'balance',label:'قائمة المركز المالي التفصيلية'},{value:'cashflow',label:'قائمة التدفقات النقدية'},{value:'ledger',label:'دفتر الأستاذ العام'},{value:'aging',label:'أعمار أرصدة العملاء'},{value:'salesRegister',label:'سجل فواتير المبيعات'},{value:'yearClose',label:'إقفال السنة المالية'},{value:'creditNotes',label:'الإشعارات الدائنة والمرتجعات'}]),button('تحديث البيانات',loadPeriod,'primary'))),
   trialBalanceTotals,
   fullStatementsExportNode(),
-  report==='trial'?h('div',{className:'space-y-3'},panel('ميزان المراجعة — حسابات تفصيلية وتجميعية','الافتتاحي + حركة الفترة = الختامي. الأرصدة التجميعية تتضمن الأرصدة التابعة ولا تدخل مرتين في الإجماليات.',table(['كود','الحساب (اضغط لفتح الكشف)','افتتاحي مدين','افتتاحي دائن','حركة مدين','حركة دائن','ختامي مدين','ختامي دائن'],trialBalanceRows.concat([trialBalanceGrandTotalRow])))):null,
+  report==='trial'?h('div',{className:'space-y-3'},panel('ميزان المراجعة — حسابات تفصيلية وتجميعية','الافتتاحي + حركة الفترة = الختامي. الأرصدة التجميعية تتضمن الأرصدة التابعة ولا تدخل مرتين في الإجماليات.',table(['كود','الحساب (اضغط لفتح الكشف)','افتتاحي مدين','افتتاحي دائن','حركة مدين','حركة دائن','ختامي مدين','ختامي دائن'],trialBalanceRows.concat([trialBalanceGrandTotalRow]),null,statementTableOptions))):null,
   report==='income'?incomeStatementContent():null,
   report==='balance'?balanceSheetContent():null,
   report==='cashflow'?cashflowContent():null,
