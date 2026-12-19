@@ -2207,3 +2207,18 @@ test("income statement keeps net income in a dedicated always-visible table foot
   assert.match(themeCss, /border-bottom:4px double var\(--brand-hover/);
   assert.match(themeCss, /tfoot\.pest-finance-table-summary tr\.pest-statement-final-total>td/);
 });
+
+
+test("spreadsheet selection column keeps financial statement footer cells aligned", () => {
+  const selectorStart = indexHtml.indexOf("const ensureSelectionColumn=state=>{");
+  const selectorEnd = indexHtml.indexOf("const getValue=", selectorStart);
+  const selector = indexHtml.slice(selectorStart, selectorEnd);
+  assert.match(selector, /table\.tFoot&&table\.tFoot\.rows\.length/);
+  assert.match(selector, /pest-grid-select-footer-spacer/);
+  assert.match(selector, /row\.insertBefore\(td,row\.firstChild\)/);
+  assert.match(indexHtml, /if\(!newTable&&!newHeaders&&!newData\)\{ensureSelectionColumn\(state\);return;\}/);
+  assert.match(themeCss, /td\.pest-grid-select-footer-spacer/);
+  assert.match(themeCss, /writing-mode:horizontal-tb!important/);
+  assert.match(themeCss, /direction:rtl!important/);
+  assert.match(themeCss, /direction:ltr!important/);
+});
