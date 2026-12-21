@@ -12,7 +12,7 @@ test("the year close screen previews readiness and submits a separate review dra
   assert.match(moduleSource, /action:'previewFiscalYearClose'/);
   assert.match(moduleSource, /action:'submitFiscalYearClose'/);
   assert.match(moduleSource, /confirmedChecks:manualChecks\.map/);
-  assert.match(moduleSource, /مسودة قيد إقفال السنة/);
+  assert.match(moduleSource, /مسودة قيد الإقفال/);
   assert.match(moduleSource, /inventoryReview/);
   assert.match(moduleSource, /api\('\?resource=closedYears'\)/, "closed years and pending close requests are read back from the server");
 });
