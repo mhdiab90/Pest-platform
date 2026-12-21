@@ -246,3 +246,12 @@ test("fiscal close drafts cannot be approved as duplicates", async () => {
   assert.equal(h.read("journals/"+submission.id),null);
   assert.equal(h.read("documents/"+submission.id+"/status"),"pending_review");
 });
+
+test("fiscal close approval rejects a draft with a changed year-end date", async () => {
+  const h=harness(seededYear());
+  const submission=await h.invoke({action:"submitFiscalYearClose",year:"2025",retainedEarningsCode:"3300",confirmedChecks:manualCloseChecks});
+  h.database.documents[submission.id].date="2025-12-30";
+  await assert.rejects(()=>h.invoke({action:"review",id:submission.id,decision:"approve"}),/مرجع أو تاريخ مسودة إقفال السنة غير مطابق/);
+  assert.equal(h.read("closedYears/2025"),null);
+  assert.equal(h.read("journals/"+submission.id),null);
+});
