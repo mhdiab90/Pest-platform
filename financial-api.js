@@ -5645,6 +5645,8 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
   }
 
   if(doc.type==="journal"&&doc.sourceType==="yearEndClose"){
+   if(decision!=="approve")throw new Error("قيد إقفال السنة لا يقبل إلا قرار اعتماد عادي، ولا يقبل اعتماد التكرار.");
+   if(doc.status!=="pending_review")throw new Error("مسودة إقفال السنة ليست في حالة انتظار المراجعة.");
    const year=String(doc.fiscalYear||doc.sourceId||doc.date||"").slice(0,4),retainedCode=String(doc.retainedEarningsCode||"");
    const request=await adminRead("fiscalCloseRequests/"+year);
    if(!request||String(request.documentId||"")!==String(docId))throw new Error("طلب إقفال السنة لم يعد نشطًا أو لا يطابق مسودة المراجعة.");
