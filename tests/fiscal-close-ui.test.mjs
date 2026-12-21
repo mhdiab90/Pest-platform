@@ -54,3 +54,10 @@ test("the API creates a draft and closes the year only in the explicit review ap
   assert.ok(apiSource.includes('updates["closedYears/"+year]'));
   assert.ok(apiSource.includes('updates["fiscalCloseRequests/"+year]=null'));
 });
+
+test("closed fiscal years show a carry-forward comparison without creating duplicate opening entries", () => {
+  assert.ok(moduleSource.includes("مقارنة الأرصدة الختامية والافتتاحية"));
+  assert.ok(moduleSource.includes("بوصفها أرصدة افتتاحية في 1 يناير"));
+  assert.ok(moduleSource.includes("لا يُنشأ قيد افتتاحي مكرر"));
+  assert.ok(moduleSource.includes("inventoryReview:false"), "changing the selected year resets the inventory confirmation too");
+});
