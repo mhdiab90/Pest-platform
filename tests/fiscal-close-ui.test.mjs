@@ -6,18 +6,22 @@ const moduleSource = fs.readFileSync(new URL("../financial-module.js", import.me
 const apiSource = fs.readFileSync(new URL("../financial-api.js", import.meta.url), "utf8");
 const deployedModuleSource = fs.readFileSync(new URL("../web-dist/financial-module.js", import.meta.url), "utf8");
 
-test("the year close screen is reachable and calls the close action explicitly", () => {
+test("the year close screen previews readiness and submits a separate review draft", () => {
   assert.match(moduleSource, /\{value:'yearClose',label:'إقفال السنة المالية'\}/);
   assert.match(moduleSource, /report==='yearClose'\?yearCloseContent\(\):null/);
-  assert.match(moduleSource, /api\('','POST',\{action:'closeFiscalYear',year:year,retainedEarningsCode:closeRetainedCode\}\)/);
-  assert.match(moduleSource, /window\.confirm\('سيتم إنشاء قيد إقفال واحد للسنة '/, "the close asks before it runs");
-  assert.match(moduleSource, /api\('\?resource=closedYears'\)/, "closed years are read back from the server");
+  assert.match(moduleSource, /action:'previewFiscalYearClose'/);
+  assert.match(moduleSource, /action:'submitFiscalYearClose'/);
+  assert.match(moduleSource, /confirmedChecks:manualChecks\.map/);
+  assert.match(moduleSource, /مسودة قيد الإقفال/);
+  assert.match(moduleSource, /inventoryReview/);
+  assert.match(moduleSource, /api\('\?resource=closedYears'\)/, "closed years and pending close requests are read back from the server");
 });
 
-test("nothing in the app closes a year on its own", () => {
-  const autoCalls = moduleSource.match(/closeFiscalYear/g) || [];
-  assert.equal(autoCalls.length, 1, "closeFiscalYear appears only in the explicit button handler");
-  assert.ok(!/useEffect\([^)]*closeFiscalYear/.test(moduleSource), "no effect closes a year");
+test("nothing in the app posts or closes a year automatically", () => {
+  const submitCalls = moduleSource.match(/submitFiscalYearClose/g) || [];
+  assert.equal(submitCalls.length, 1, "the submit action exists only in the explicit button handler");
+  assert.ok(!/useEffect\([^)]*submitFiscalYearClose/.test(moduleSource), "no effect submits a close");
+  assert.ok(!/action:'closeFiscalYear'/.test(moduleSource), "the UI no longer calls the legacy direct-close action");
 });
 
 test("the server refuses a closed year at every posting entry point", () => {
@@ -39,4 +43,21 @@ test("the retained earnings selector excludes capital and is synchronized to the
   assert.match(moduleSource, retainedFilter);
   assert.match(deployedModuleSource, retainedFilter);
   assert.ok(deployedModuleSource.includes("لا يوجد حساب أرباح مرحلة مستقل"), "the deployed web module contains the retained earnings guidance");
+});
+
+test("the API creates a draft and closes the year only in the explicit review approval path", () => {
+  assert.match(apiSource, /if\(action==="previewFiscalYearClose"\)/);
+  assert.match(apiSource, /if\(action==="submitFiscalYearClose"\|\|action==="closeFiscalYear"\)/);
+  assert.match(apiSource, /status:"pending_review"/);
+  assert.ok(apiSource.includes('updates["reviewQueue/"+journalId]=reviewRecord(draft)'));
+  assert.match(apiSource, /if\(doc\.type==="journal"&&doc\.sourceType==="yearEndClose"\)/);
+  assert.ok(apiSource.includes('updates["closedYears/"+year]'));
+  assert.ok(apiSource.includes('updates["fiscalCloseRequests/"+year]=null'));
+});
+
+test("closed fiscal years show a carry-forward comparison without creating duplicate opening entries", () => {
+  assert.ok(moduleSource.includes("مقارنة الأرصدة الختامية والافتتاحية"));
+  assert.ok(moduleSource.includes("بوصفها أرصدة افتتاحية في 1 يناير"));
+  assert.ok(moduleSource.includes("لا يُنشأ قيد افتتاحي مكرر"));
+  assert.ok(moduleSource.includes("inventoryReview:false"), "changing the selected year resets the inventory confirmation too");
 });

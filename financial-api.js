@@ -1250,6 +1250,148 @@ export async function handleFinancialRequest(ctx){
   const effectiveDate=financialRecordEffectiveDate(record);
   if(effectiveDate&&effectiveDate!==String(record.date||""))await assertYearOpen(effectiveDate);
  };
+
+ const fiscalCloseManualConfirmations=[
+  {key:"bankReconciliation",label:"تمت مراجعة كشوف البنوك والتسويات البنكية والحركات المعلقة."},
+  {key:"taxReview",label:"تمت مراجعة حسابات الضرائب والمدخلات والمخرجات والتسويات."},
+  {key:"inventoryReview",label:"تمت مراجعة حركة وتقييم المخزون كما في 31 ديسمبر ومطابقتها مع حساب المخزون في الأستاذ العام."},
+  {key:"fixedAssetReview",label:"تمت مراجعة الأصول الثابتة والإهلاك والتسويات المتعلقة بها."},
+  {key:"custodyReview",label:"تمت مراجعة أرصدة العهد والسلف والأطراف التحليلية المرتبطة بها."}
+ ];
+ const fiscalCloseLineSignature=lines=>(Array.isArray(lines)?lines:[]).map(line=>({
+  accountCode:String(line.accountCode||""),
+  debit:Math.round(Number(line.debit||0)*100)/100,
+  credit:Math.round(Number(line.credit||0)*100)/100
+ })).sort((a,b)=>a.accountCode.localeCompare(b.accountCode)||a.debit-b.debit||a.credit-b.credit);
+ const buildFiscalYearClosePreview=async(yearValue,retainedCodeValue,excludeDocumentId)=>{
+  const year=String(yearValue||"").slice(0,4),startDate=year+"-01-01",endDate=year+"-12-31",nowYear=new Date().getFullYear();
+  const checks=[],blockers=[];
+  const addCheck=(key,label,status,detail,blocking)=>{
+   const item={key,label,status,detail:String(detail||""),blocking:Boolean(blocking)};
+   checks.push(item);
+   if(item.blocking)blockers.push(item);
+   return item;
+  };
+  const validYear=/^[0-9]{4}$/.test(year);
+  if(!validYear){
+   addCheck("year","السنة المالية","blocked","أدخل سنة مكونة من أربعة أرقام.",true);
+   return {year,period:{from:startDate,to:endDate},ready:false,checks,blockers,lines:[],requiredConfirmations:fiscalCloseManualConfirmations};
+  }
+  addCheck("calendarYear","الفترة المالية","passed","الفترة المعتمدة من "+startDate+" إلى "+endDate+" (1 يناير إلى 31 ديسمبر).",false);
+  if(Number(year)>=nowYear)addCheck("completedYear","اكتمال السنة","blocked","لا يمكن إقفال السنة قبل انتهاء يوم 31 ديسمبر بالكامل.",true);
+  else addCheck("completedYear","اكتمال السنة","passed","السنة مكتملة ويمكن فحصها.",false);
+  const closed=await adminRead("closedYears/"+year);
+  if(closed&&closed.journalId)addCheck("alreadyClosed","حالة الإقفال","blocked","السنة مقفلة بالفعل بقيد "+String(closed.journalNumber||closed.journalId)+".",true);
+  else addCheck("alreadyClosed","حالة الإقفال","passed","السنة غير مقفلة حاليًا.",false);
+  const chart=(await adminRead("chartOfAccounts"))||{};
+  const retainedCode=txt(retainedCodeValue||"",32),retained=chart[retainedCode];
+  let retainedValid=Boolean(retained&&retained.type==="equity"&&!retained.isGroup&&retained.active!==false&&!retained.subledgerType&&!retained.isControl&&retainedCode!=="3100"&&(/أرباح|ارباح|retained\s+earnings/i.test(String(retained.name||""))||retained.isRetainedEarnings===true));
+  if(retainedValid)addCheck("retainedEarnings","حساب الأرباح المحتجزة","passed","الحساب المحدد: "+retainedCode+" — "+String(retained.name||""),false);
+  else addCheck("retainedEarnings","حساب الأرباح المحتجزة","blocked","اختر حساب أرباح مرحلة/محتجزة مستقلًا وقابلًا للترحيل من حقوق الملكية، وليس حساب رأس المال 3100.",true);
+  const documents=(await adminRead("documents"))||{};
+  const unposted=Object.entries(documents).filter(([key,doc])=>{
+   if(!doc||typeof doc!=="object"||String(key)===String(excludeDocumentId||""))return false;
+   if(doc.type==="journal"&&doc.sourceType==="yearEndClose"&&doc.status==="needs_correction")return false;
+   const effective=financialRecordEffectiveDate(doc);
+   if(effective<startDate||effective>endDate)return false;
+   return !["posted","cancelled","rejected"].includes(String(doc.status||""));
+  }).map(([key,doc])=>({id:String(doc.id||key),number:String(doc.number||doc.id||key),status:String(doc.status||"غير محدد"),date:financialRecordEffectiveDate(doc)}));
+  if(unposted.length)addCheck("unpostedDocuments","المستندات والقيود غير المرحلة","blocked","يوجد "+unposted.length+" مستند أو قيد غير مرحّل داخل السنة: "+unposted.slice(0,8).map(item=>item.number+" ("+item.status+")").join("، "),true);
+  else addCheck("unpostedDocuments","المستندات والقيود غير المرحلة","passed","لا توجد مستندات نشطة غير مرحلة داخل السنة.",false);
+  const sourceJournals=(await adminRead("journals"))||{};
+  const postedThroughYear=Object.entries(sourceJournals).filter(([,journal])=>journal&&journal.status==="posted"&&/^\d{4}-\d{2}-\d{2}$/.test(String(journal.date||""))&&String(journal.date)<=endDate).map(([key,journal])=>({...journal,id:String(journal.id||key)}));
+  const yearJournals=postedThroughYear.filter(journal=>String(journal.date)>=startDate&&String(journal.date)<=endDate&&String(journal.sourceType||"")!=="yearEndClose");
+  if(!yearJournals.length)addCheck("yearActivity","الحركات المرحلة خلال السنة","blocked","لا توجد قيود مرحّلة في السنة المختارة؛ لا يوجد نشاط سنوي لإقفاله.",true);
+  else addCheck("yearActivity","الحركات المرحلة خلال السنة","passed","تم العثور على "+yearJournals.length+" قيدًا مرحّلًا خلال السنة.",false);
+  const unbalanced=postedThroughYear.filter(journal=>{
+   const lines=Array.isArray(journal.lines)?journal.lines:[];
+   const debit=lines.reduce((sum,line)=>sum+Number(line.debit||0),0),credit=lines.reduce((sum,line)=>sum+Number(line.credit||0),0);
+   return Math.abs(debit-credit)>0.01;
+  });
+  if(unbalanced.length)addCheck("journalBalance","توازن القيود المرحلة","blocked","يوجد "+unbalanced.length+" قيد غير متوازن حتى نهاية السنة؛ أمثلة: "+unbalanced.slice(0,6).map(j=>String(j.number||j.id)).join("، "),true);
+  else addCheck("journalBalance","توازن القيود المرحلة","passed","جميع القيود المرحلة حتى 31 ديسمبر متوازنة.",false);
+  let cumulativeDebit=0,cumulativeCredit=0;
+  postedThroughYear.forEach(journal=>(journal.lines||[]).forEach(line=>{cumulativeDebit+=Number(line.debit||0);cumulativeCredit+=Number(line.credit||0);}));
+  const trialDifference=Math.round((cumulativeDebit-cumulativeCredit)*100)/100;
+  if(Math.abs(trialDifference)>0.01)addCheck("trialBalance","ميزان المراجعة التراكمي","blocked","فرق المدين والدائن حتى نهاية السنة: "+trialDifference.toFixed(2)+" ج.م.",true);
+  else addCheck("trialBalance","ميزان المراجعة التراكمي","passed","إجمالي المدين يساوي إجمالي الدائن حتى 31 ديسمبر.",false);
+  const controlCodes=Object.values(chart).filter(account=>account&&account.subledgerType&&!account.isGroup).map(account=>String(account.code||"")).filter(Boolean);
+  const controlMismatches=[];
+  controlCodes.forEach(code=>{
+   const account=chart[code],lines=postedThroughYear.flatMap(journal=>(journal.lines||[]).filter(line=>String(line.accountCode||"")===code));
+   if(!lines.length)return;
+   const glDebit=lines.reduce((sum,line)=>sum+Number(line.debit||0),0),glCredit=lines.reduce((sum,line)=>sum+Number(line.credit||0),0);
+   const analytic=lines.filter(line=>String(line.partyId||"").trim()&&String(line.partyType||account.subledgerType)===String(account.subledgerType));
+   const analyticDebit=analytic.reduce((sum,line)=>sum+Number(line.debit||0),0),analyticCredit=analytic.reduce((sum,line)=>sum+Number(line.credit||0),0);
+   if(Math.abs(glDebit-analyticDebit)>0.01||Math.abs(glCredit-analyticCredit)>0.01)controlMismatches.push({code,name:String(account.name||""),debitDifference:Math.round((glDebit-analyticDebit)*100)/100,creditDifference:Math.round((glCredit-analyticCredit)*100)/100});
+  });
+  if(controlMismatches.length)addCheck("subledgerReconciliation","مطابقة الحسابات التحليلية","blocked","يوجد "+controlMismatches.length+" حساب رقابي لا يطابق الأستاذ المساعد: "+controlMismatches.slice(0,6).map(item=>item.code+" ("+item.name+")").join("، "),true);
+  else addCheck("subledgerReconciliation","مطابقة الحسابات التحليلية","passed","الحسابات الرقابية ذات الحركات تطابق مجموع أطرافها التحليلية.",false);
+  const settings=(await adminRead("settings"))||{},inventoryAccountCode=String(settings.inventoryControlAccountCode||"1300");
+  const inventoryBalances=(await adminRead("inventory/balances"))||{};
+  let stockValue=0,stockBalanceCount=0;
+  Object.values(inventoryBalances).forEach(warehouse=>Object.values(warehouse||{}).forEach(item=>{
+   if(!item||typeof item!=="object")return;
+   stockValue+=Number(item.value||0);
+   stockBalanceCount++;
+  }));
+  let inventoryLedgerValue=0,inventoryLedgerLines=0;
+  postedThroughYear.forEach(journal=>(journal.lines||[]).forEach(line=>{
+   if(String(line.accountCode||"")!==inventoryAccountCode)return;
+   inventoryLedgerValue+=Number(line.debit||0)-Number(line.credit||0);
+   inventoryLedgerLines++;
+  }));
+  const inventoryDifference=Math.round((inventoryLedgerValue-stockValue)*100)/100;
+  addCheck("inventoryReconciliation","مطابقة المخزون مع الأستاذ العام","review_required","قيمة أرصدة المخزون الحالية لا تمثل بالضرورة رصيد 31 ديسمبر التاريخي. راجع تقرير حركة وتقييم المخزون بتاريخ "+endDate+" وطابقه مع حساب "+inventoryAccountCode+" (رصيد الأستاذ حتى التاريخ: "+inventoryLedgerValue.toFixed(2)+" ج.م).",false);
+  const totals={};
+  yearJournals.forEach(journal=>(journal.lines||[]).forEach(line=>{
+   const code=String(line.accountCode||""),account=chart[code];
+   if(!account||account.isGroup||account.active===false)return;
+   if(account.type!=="revenue"&&account.type!=="expense")return;
+   const bucket=totals[code]||(totals[code]={account,debit:0,credit:0});
+   bucket.debit+=Number(line.debit||0);bucket.credit+=Number(line.credit||0);
+  }));
+  const closingLines=[];
+  let revenueTotal=0,expenseTotal=0,netIncome=0;
+  Object.keys(totals).sort().forEach(code=>{
+   const bucket=totals[code],isRevenue=bucket.account.type==="revenue";
+   const amountValue=Math.round((isRevenue?bucket.credit-bucket.debit:bucket.debit-bucket.credit)*100)/100;
+   if(Math.abs(amountValue)<0.01)return;
+   const amount=Math.abs(amountValue),label=String(bucket.account.name||code);
+   if(isRevenue){revenueTotal+=amountValue;netIncome+=amountValue;}
+   else{expenseTotal+=amountValue;netIncome-=amountValue;}
+   closingLines.push(amountValue>0
+    ?{accountCode:code,debit:isRevenue?amount:0,credit:isRevenue?0:amount,description:"إقفال "+label+" — السنة المالية "+year}
+    :{accountCode:code,debit:isRevenue?0:amount,credit:isRevenue?amount:0,description:"إقفال "+label+" — السنة المالية "+year});
+  });
+  netIncome=Math.round(netIncome*100)/100;
+  revenueTotal=Math.round(revenueTotal*100)/100;
+  expenseTotal=Math.round(expenseTotal*100)/100;
+  if(!closingLines.length)addCheck("closingAmounts","أرصدة الإيرادات والمصروفات","blocked","لا توجد أرصدة إيرادات أو مصروفات صافية لإنشاء قيد إقفال.",true);
+  else addCheck("closingAmounts","أرصدة الإيرادات والمصروفات","passed","تم احتساب أرصدة "+Object.keys(totals).length+" حسابًا من القيود المرحلة خلال السنة.",false);
+  if(closingLines.length&&retainedValid)closingLines.push({
+   accountCode:retainedCode,debit:netIncome<0?Math.abs(netIncome):0,credit:netIncome>0?netIncome:0,
+   description:"صافي "+(netIncome>=0?"ربح":"خسارة")+" السنة المالية "+year+" إلى "+String(retained.name||retainedCode)
+  });
+  const centers=(await adminRead("costCenters"))||{};
+  let journalValidationErrors=[];
+  if(closingLines.length&&retainedValid){
+   const validation=validateJournal({id:"FISCAL-CLOSE-PREVIEW",number:"PREVIEW-"+year,type:"journal",date:endDate,currency:"EGP",lines:closingLines,status:"draft"},chart,centers);
+   journalValidationErrors=validation.errors||[];
+   if(journalValidationErrors.length)addCheck("closingJournalValidation","صلاحية قيد الإقفال","blocked",journalValidationErrors.join("؛ "),true);
+   else addCheck("closingJournalValidation","صلاحية قيد الإقفال","passed","قيد الإقفال المقترح متوازن وحساباته صالحة للترحيل.",false);
+  }else addCheck("closingJournalValidation","صلاحية قيد الإقفال","blocked","تعذر إنشاء قيد صالح قبل معالجة الحساب أو الأرصدة.",true);
+  fiscalCloseManualConfirmations.forEach(item=>addCheck(item.key,item.label,"review_required","يتطلب تأكيد المراجع إتمام هذا الفحص قبل إرسال قيد الإقفال.",false));
+  const sourceJournalIds=postedThroughYear.map(journal=>String(journal.id||"")).sort();
+  return {
+   year,period:{from:startDate,to:endDate},ready:blockers.length===0,checks,blockers,
+   revenueTotal,expenseTotal,netIncome,inventoryAccountCode,inventoryLedgerValue:Math.round(inventoryLedgerValue*100)/100,
+   inventoryStockValue:Math.round(stockValue*100)/100,inventoryDifference,unpostedCount:unposted.length,
+   postedJournalCount:yearJournals.length,sourceJournalIds,lines:closingLines,
+   lineSignature:JSON.stringify(fiscalCloseLineSignature(closingLines)),
+   requiredConfirmations:fiscalCloseManualConfirmations
+  };
+ };
  const submitCashCustodyJournalRecord=async(ownerUid,transactionId)=>{
   ownerUid=id(ownerUid);transactionId=id(transactionId);
   if(ownerUid!==claims.sub&&!hasPermission(profile,"cashCustody","viewOthers"))throw new Error("ليس لديك صلاحية ربط قيود عهدة مستخدم آخر.");
@@ -1837,9 +1979,10 @@ export async function handleFinancialRequest(ctx){
    return {items:output,sentItems:sentOutput};
   }
   if(res==="closedYears"){
-   const closed=(await adminRead("closedYears"))||{};
+   const closed=(await adminRead("closedYears"))||{},requests=(await adminRead("fiscalCloseRequests"))||{};
    const years=Object.keys(closed).filter(key=>closed[key]&&closed[key].journalId).map(key=>({year:String(key),closedAt:Number(closed[key].closedAt||0),journalId:String(closed[key].journalId||""),journalNumber:String(closed[key].journalNumber||""),retainedEarningsCode:String(closed[key].retainedEarningsCode||""),netIncome:Number(closed[key].netIncome||0)})).sort((a,b)=>a.year.localeCompare(b.year));
-   return {years:years};
+   const pendingRequests=Object.keys(requests).map(key=>requests[key]&&typeof requests[key]==="object"?{...requests[key],year:String(requests[key].year||key)}:null).filter(item=>item&&item.documentId).sort((a,b)=>a.year.localeCompare(b.year));
+   return {years,requests:pendingRequests};
   }
   throw new Error("Unknown financial data resource: "+res+".");
  }
@@ -2770,6 +2913,7 @@ export async function handleFinancialRequest(ctx){
   const now=Date.now();
   const docId=id(body.id),previous=await adminRead("documents/"+docId);
   const stockIssueDraft=Boolean(previous&&previous.type==="journal"&&previous.sourceType==="stockIssue"&&previous.status==="draft");
+  if(previous&&previous.sourceType==="yearEndClose")throw new Error("مسودة إقفال السنة لا تُعدّل يدويًا. أعد إرسال السنة للمعاينة وأنشئ مسودة جديدة بعد إرجاع أو رفض المسودة الحالية.");
   if(stockIssueDraft){if(!hasFinanceArea("inventory","edit")&&!hasFinanceArea("inventory","add"))throw new Error("تعديل مسودة إذن الصرف يتطلب صلاحية تعديل أو إضافة المخزون.");}
   else requireFinanceArea("review","edit");
   if(!previous||previous.type!=="journal"||(!["pending_review","needs_correction"].includes(previous.status)&&!stockIssueDraft))throw new Error("القيد غير متاح للتعديل داخل قائمة المراجعة أو مسودة الصرف.");
@@ -3082,65 +3226,45 @@ export async function handleFinancialRequest(ctx){
   await adminPatch(updates);
   return {success:true,batchId,requested:imported.length,created,skipped,pendingReview,needsCorrection,totalLines,results};
  }
- if(action==="closeFiscalYear"){
+
+ if(action==="previewFiscalYearClose"){
   requireFinanceArea("journal","add");
-  const now=Date.now();
-  const year=String(body.year||"").slice(0,4);
-  if(!/^[0-9]{4}$/.test(year))throw new Error("حدد السنة المالية المطلوب إقفالها بأربعة أرقام.");
-  if(Number(year)>=new Date().getFullYear())throw new Error("لا يمكن إقفال السنة المالية قبل انتهائها بالكامل. اختر سنة سابقة مكتملة.");
-  const retainedCode=txt(body.retainedEarningsCode||"",32);
-  const existingLock=await adminRead("closedYears/"+year);
-  if(existingLock&&existingLock.journalId)throw new Error("السنة المالية "+year+" مقفلة بالفعل بقيد الإقفال "+String(existingLock.journalNumber||existingLock.journalId)+".");
-  const chart=(await adminRead("chartOfAccounts"))||{};
-  const retained=chart[retainedCode];
-  if(!retained)throw new Error("اختر حساب الأرباح المحتجزة من دليل الحسابات.");
-  if(retained.type!=="equity"||retained.isGroup||retained.active===false)throw new Error("حساب الأرباح المحتجزة يجب أن يكون حساب حقوق ملكية قابلًا للترحيل وغير تجميعي.");
-  const retainedName=String(retained.name||"");
-  if(retainedCode==="3100"||(!/أرباح|ارباح|retained\s+earnings/i.test(retainedName)&&!retained.isRetainedEarnings))throw new Error("اختر حساب أرباح مرحلة أو أرباح محتجزة مستقلًا عن رأس المال والأرصدة الافتتاحية.");
-  if(retained.subledgerType||retained.isControl)throw new Error("حساب الأرباح المحتجزة يجب ألا يكون حسابًا رقابيًا مرتبطًا بأطراف تحليلية.");
-  const documents=(await adminRead("documents"))||{};
-  const unposted=Object.values(documents).filter(doc=>doc&&typeof doc==="object"&&financialRecordEffectiveDate(doc).slice(0,4)===year&&!["posted","cancelled"].includes(String(doc.status||"")));
-  if(unposted.length)throw new Error("لا يمكن إقفال "+year+" قبل ترحيل كل مستنداتها: يوجد "+unposted.length+" مستند أو قيد غير مرحّل في هذه السنة ("+unposted.slice(0,5).map(doc=>String(doc.number||doc.id)).join("، ")+").");
-  const periods=(await adminRead("periods"))||{};
-  const entries={};
-  Object.keys(periods).filter(key=>String(key).slice(0,4)===year).forEach(key=>{const bucket=periods[key]&&periods[key].entries||{};Object.keys(bucket).forEach(entryKey=>{entries[entryKey]=bucket[entryKey];});});
-  const postedJournals=Object.values(entries).filter(entry=>entry&&entry.status==="posted"&&String(entry.sourceType||"")!=="yearEndClose");
-  if(!postedJournals.length)throw new Error("لا توجد قيود مرحّلة في "+year+" تستوجب الإقفال.");
-  const totals={};
-  postedJournals.forEach(journal=>{(journal.lines||[]).forEach(line=>{
-   const code=String(line.accountCode||""),account=chart[code];
-   if(!account||account.isGroup||account.active===false)return;
-   if(account.type!=="revenue"&&account.type!=="expense")return;
-   const bucket=totals[code]||(totals[code]={account:account,debit:0,credit:0});
-   bucket.debit+=Number(line.debit||0);bucket.credit+=Number(line.credit||0);
-  });});
-  const closingLines=[];
-  let revenueTotal=0,expenseTotal=0,netIncome=0;
-  Object.keys(totals).sort().forEach(code=>{
-   const bucket=totals[code],isRevenue=bucket.account.type==="revenue";
-   const balanceValue=Math.round((isRevenue?bucket.credit-bucket.debit:bucket.debit-bucket.credit)*100)/100;
-   if(Math.abs(balanceValue)<0.01)return;
-   const amount=Math.abs(balanceValue),label=String(bucket.account.name||code);
-   if(isRevenue){revenueTotal+=balanceValue;netIncome+=balanceValue;}
-   else{expenseTotal+=balanceValue;netIncome-=balanceValue;}
-   closingLines.push(balanceValue>0
-    ?{accountCode:code,debit:isRevenue?amount:0,credit:isRevenue?0:amount,description:"إقفال "+label+" — السنة المالية "+year}
-    :{accountCode:code,debit:isRevenue?0:amount,credit:isRevenue?amount:0,description:"إقفال "+label+" — السنة المالية "+year});
-  });
-  netIncome=Math.round(netIncome*100)/100;
-  if(!closingLines.length)throw new Error("أرصدة الإيرادات والمصروفات في "+year+" كلها صفر؛ لا حاجة إلى قيد إقفال.");
-  closingLines.push({accountCode:retainedCode,debit:netIncome<0?Math.abs(netIncome):0,credit:netIncome>0?netIncome:0,description:"صافي "+(netIncome>=0?"ربح":"خسارة")+" السنة المالية "+year+" إلى "+String(retained.name||retainedCode)});
-  const closeDate=year+"-12-31",journalId=uid("DOC");
-  const closing={id:journalId,number:journalNumberFor(closeDate,journalId),type:"journal",date:closeDate,description:"قيد إقفال السنة المالية "+year+" — ترحيل أرصدة الإيرادات والمصروفات إلى "+String(retained.name||retainedCode),reference:"YEAR-CLOSE-"+year,currency:"EGP",lines:closingLines,status:"posted",sourceType:"yearEndClose",sourceId:year,createdAt:now,createdBy:claims.sub,createdByName:txt(profile.fullName||profile.username||profile.email,120),approvedAt:now,approvedBy:claims.sub,postedAt:now,updatedAt:now,updatedBy:claims.sub,netIncome:netIncome,revenueTotal:Math.round(revenueTotal*100)/100,expenseTotal:Math.round(expenseTotal*100)/100};
-  const validation=validateJournal(closing,chart,(await adminRead("costCenters"))||{});
-  if(validation.errors.length)throw new Error(validation.errors.join("؛ "));
-  const updates=journalUpdates(closing);
-  updates["documents/"+journalId]=closing;
-  updates["reviewQueue/"+journalId]=null;
-  updates["closedYears/"+year]={year:year,closedAt:now,closedBy:claims.sub,journalId:journalId,journalNumber:closing.number,retainedEarningsCode:retainedCode,netIncome:netIncome};
-  updates["audit/"+uid("AUD")]={action:"close_fiscal_year",year:year,journalId:journalId,uid:claims.sub,createdAt:now};
+  const preview=await buildFiscalYearClosePreview(body.year,body.retainedEarningsCode,"");
+  return preview;
+ }
+ if(action==="submitFiscalYearClose"||action==="closeFiscalYear"){
+  requireFinanceArea("journal","add");
+  const year=String(body.year||"").slice(0,4),retainedCode=txt(body.retainedEarningsCode||"",32);
+  const preview=await buildFiscalYearClosePreview(year,retainedCode,"");
+  if(!preview.ready)throw new Error("لا يمكن إنشاء مسودة الإقفال قبل معالجة الموانع: "+preview.blockers.map(item=>item.label+": "+item.detail).join("؛ "));
+  const confirmed=Array.isArray(body.confirmedChecks)?body.confirmedChecks.map(value=>String(value)):[];
+  const missingConfirmations=fiscalCloseManualConfirmations.filter(item=>!confirmed.includes(item.key));
+  if(missingConfirmations.length)throw new Error("يجب تأكيد فحوص المراجعة التالية قبل إرسال قيد الإقفال: "+missingConfirmations.map(item=>item.label).join("؛ "));
+  const existingRequest=await adminRead("fiscalCloseRequests/"+year);
+  if(existingRequest&&existingRequest.documentId){
+   const existingDoc=await adminRead("documents/"+id(existingRequest.documentId));
+   if(existingDoc&&["pending_review","needs_correction"].includes(String(existingDoc.status||"")))throw new Error("يوجد قيد إقفال للسنة "+year+" قيد المراجعة بالفعل برقم "+String(existingDoc.number||existingDoc.id)+".");
+  }
+  const chart=(await adminRead("chartOfAccounts"))||{},centers=(await adminRead("costCenters"))||{};
+  const journalId=uid("DOC"),closeDate=year+"-12-31",now=Date.now();
+  const draft={
+   id:journalId,number:journalNumberFor(closeDate,journalId),type:"journal",date:closeDate,
+   description:"مسودة قيد إقفال السنة المالية "+year+" — إلى حساب "+String(chart[retainedCode].name||retainedCode),
+   reference:"YEAR-CLOSE-"+year,currency:"EGP",lines:preview.lines,status:"pending_review",
+   sourceType:"yearEndClose",sourceId:year,fiscalYear:year,retainedEarningsCode:retainedCode,
+   fiscalCloseSourceJournalIds:preview.sourceJournalIds,fiscalCloseLineSignature:preview.lineSignature,
+   fiscalCloseManualChecks:confirmed, fiscalCloseSummary:{revenueTotal:preview.revenueTotal,expenseTotal:preview.expenseTotal,netIncome:preview.netIncome},
+   createdAt:now,createdBy:claims.sub,createdByName:txt(profile.fullName||profile.username||profile.email,120)
+  };
+  const validation=validateJournal(draft,chart,centers);
+  if(validation.errors.length)throw new Error("مسودة قيد الإقفال غير صالحة: "+validation.errors.join("؛ "));
+  const updates={};
+  updates["documents/"+journalId]=draft;
+  updates["reviewQueue/"+journalId]=reviewRecord(draft);
+  updates["fiscalCloseRequests/"+year]={year,documentId:journalId,journalNumber:draft.number,status:"pending_review",submittedAt:now,submittedBy:claims.sub,netIncome:preview.netIncome};
+  updates["audit/"+uid("AUD")]={action:"submit_fiscal_year_close_for_review",year,documentId:journalId,confirmedChecks:confirmed,uid:claims.sub,createdAt:now};
   await adminPatch(updates);
-  return {success:true,year:year,journalId:journalId,journalNumber:closing.number,netIncome:netIncome,revenueTotal:closing.revenueTotal,expenseTotal:closing.expenseTotal,lines:closingLines.length,retainedEarningsCode:retainedCode};
+  return {success:true,year,id:journalId,number:draft.number,status:"pending_review",netIncome:preview.netIncome,revenueTotal:preview.revenueTotal,expenseTotal:preview.expenseTotal,lineCount:draft.lines.length};
  }
  if(action==="submitCreditNote"){
   requireFinanceArea("invoices","add");
@@ -3375,6 +3499,7 @@ export async function handleFinancialRequest(ctx){
    requireFinanceArea("journal","edit");
    const journalId=id(body.id),document=await adminRead("documents/"+journalId),posted=await adminRead("journals/"+journalId),target=document||posted;
    if(!target||target.type!=="journal")throw new Error("قيد اليومية المطلوب إلغاؤه غير موجود.");
+   if(target.sourceType==="yearEndClose")throw new Error("لا يمكن إلغاء مسودة إقفال السنة من شاشة القيود. استخدم إجراء الإرجاع أو الرفض من قائمة المراجعة.");
     await assertFinancialRecordYearOpen(target);
    if(target.status==="posted"||posted&&posted.status==="posted")throw new Error("القيد مرحّل بالفعل. استخدم قيدًا عكسيًا بدل الإلغاء.");
    if(!["draft","pending_review","needs_correction"].includes(target.status))throw new Error("القيد ليس في حالة تسمح بالإلغاء.");
@@ -3408,6 +3533,7 @@ export async function handleFinancialRequest(ctx){
    requireFinanceArea("journal","add");
    const originalId=id(body.id),original=await adminRead("journals/"+originalId);
    if(!original||original.type!=="journal"||original.status!=="posted")throw new Error("لا يمكن إنشاء قيد عكسي إلا لقيد مرحّل.");
+   if(original.sourceType==="yearEndClose")throw new Error("لا يمكن عكس قيد إقفال السنة من شاشة القيود. يلزم إجراء إعادة فتح سنة مالية بصلاحية مستقلة وسجل تدقيق.");
    if(original.reversalJournalId||original.reversedByJournalId||original.revisedByJournalId)throw new Error("هذا القيد سبق عكسه أو تعديله؛ راجع القيود المرتبطة قبل إنشاء قيد عكسي جديد.");
     if(original.pendingRevisionId)throw new Error("يوجد إصدار تعديل لهذا القيد بانتظار المراجعة.");
    const reversalId=uid("REV-JRN"),reversalDate=date(body.date||new Date().toISOString().slice(0,10));
@@ -3757,6 +3883,7 @@ export async function handleFinancialRequest(ctx){
    ]);
    const firstTarget=firstPosted&&typeof firstPosted==="object"?{...firstPosted,type:"journal"}:firstDocument;
    if(!firstTarget||firstTarget.type!=="journal")throw new Error("القيد المطلوب فك ترحيله غير موجود.");
+   if(firstTarget.sourceType==="yearEndClose")throw new Error("لا يمكن فك ترحيل قيد إقفال السنة من شاشة القيود. يلزم إجراء إعادة فتح سنة مالية بصلاحية مستقلة وسجل تدقيق.");
     await assertFinancialRecordYearOpen(firstTarget);
    if(firstTarget.inventoryMovementChange)throw new Error("هذا القيد مرتبط بتعديل حركة مخزون. عدّل أو صفّر الحركة من شاشة حركة المخزن بدل فك ترحيل القيد مباشرة.");
    if(firstTarget.inventoryMovementReversal)throw new Error("هذا القيد عكس تسوية مخزنية ومرتبط بحركة صنف. لا تفك ترحيله منفردًا؛ يلزم معالجة ربط العكس من شاشة المخزون أولًا.");
@@ -4035,6 +4162,7 @@ export async function handleFinancialRequest(ctx){
     ]);
     const firstTarget=firstPosted&&typeof firstPosted==="object"?{...firstPosted,type:"journal"}:firstDocument;
     if(!firstTarget||firstTarget.type!=="journal")throw new Error("قيد اليومية المطلوب حذفه غير موجود.");
+    if(firstTarget.sourceType==="yearEndClose")throw new Error("لا يمكن حذف قيد إقفال السنة من شاشة القيود. استخدم إجراء الإرجاع أو الرفض من قائمة المراجعة.");
     await assertFinancialRecordYearOpen(firstTarget);
     if(firstTarget.inventoryMovementChange)throw new Error("هذا القيد مرتبط بتعديل حركة مخزون. عدّل أو صفّر الحركة من شاشة حركة المخزن بدل حذف قيد التسوية مباشرة.");
     if(firstTarget.inventoryMovementReversal)throw new Error("هذا القيد عكس تسوية مخزنية ومرتبط بحركة صنف. لا تحذف القيد منفردًا؛ يلزم معالجة ربط العكس من شاشة المخزون أولًا.");
@@ -5340,6 +5468,7 @@ if(action==="submitStockIssue"){
     u["documents/"+docId+"/reviewedBy"]=claims.sub;
     u["documents/"+docId+"/reviewReason"]=txt(body.reason,1000);
     u["reviewQueue/"+docId]=null;
+   if(doc.type==="journal"&&doc.sourceType==="yearEndClose"){const closeYear=String(doc.fiscalYear||doc.sourceId||doc.date||"").slice(0,4);u["fiscalCloseRequests/"+closeYear]=null;}
     u["audit/"+uid("AUD")]={action:"review_credit_note",documentId:docId,status:statusValue,uid:claims.sub,createdAt:now};
     await adminPatch(u);
     return {success:true,id:docId,status:statusValue};
@@ -5416,6 +5545,7 @@ if(action==="submitStockIssue"){
   if(decision==="reject"||decision==="return"){
    const status=decision==="reject"?"rejected":"needs_correction",u={};let sourceRootUpdate=null,secondaryRootUpdate=null;
    u["documents/"+docId+"/status"]=status;u["documents/"+docId+"/reviewReason"]=txt(body.reason,1000);u["documents/"+docId+"/reviewedBy"]=claims.sub;u["documents/"+docId+"/reviewedAt"]=now;u["reviewQueue/"+docId]=null;
+   if(doc.type==="journal"&&doc.sourceType==="yearEndClose"){const closeYear=String(doc.fiscalYear||doc.sourceId||doc.date||"").slice(0,4);u["fiscalCloseRequests/"+closeYear]=null;}
    u["audit/"+uid("AUD")]={action:status,documentId:docId,uid:claims.sub,createdAt:now};
    if(doc.sourceType==="journalRevision"&&doc.revisionOf&&decision==="reject"){
     u["journals/"+id(doc.revisionOf)+"/pendingRevisionId"]=null;
@@ -5512,6 +5642,36 @@ if(action==="submitStockIssue"){
    }
 await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,adminPatch,adminPatchRoot,adminPatchRootAt);
    return {success:true,status};
+  }
+
+  if(doc.type==="journal"&&doc.sourceType==="yearEndClose"){
+   if(decision!=="approve")throw new Error("قيد إقفال السنة لا يقبل إلا قرار اعتماد عادي، ولا يقبل اعتماد التكرار.");
+   if(doc.status!=="pending_review")throw new Error("مسودة إقفال السنة ليست في حالة انتظار المراجعة.");
+   const year=String(doc.fiscalYear||doc.sourceId||doc.date||"").slice(0,4),retainedCode=String(doc.retainedEarningsCode||"");
+   if(String(doc.sourceId||"")!==year||String(doc.date||"")!==year+"-12-31")throw new Error("مرجع أو تاريخ مسودة إقفال السنة غير مطابق للسنة المالية المحددة.");
+   const request=await adminRead("fiscalCloseRequests/"+year);
+   if(!request||String(request.documentId||"")!==String(docId))throw new Error("طلب إقفال السنة لم يعد نشطًا أو لا يطابق مسودة المراجعة.");
+   const confirmed=Array.isArray(doc.fiscalCloseManualChecks)?doc.fiscalCloseManualChecks.map(value=>String(value)):[];
+   const missing=fiscalCloseManualConfirmations.filter(item=>!confirmed.includes(item.key));
+   if(missing.length)throw new Error("لا يمكن اعتماد قيد الإقفال قبل استكمال فحوص المراجعة: "+missing.map(item=>item.label).join("؛ "));
+   const preview=await buildFiscalYearClosePreview(year,retainedCode,docId);
+   if(!preview.ready)throw new Error("توقّف اعتماد الإقفال؛ ظهرت موانع جديدة أو تغيّرت بيانات السنة: "+preview.blockers.map(item=>item.label+": "+item.detail).join("؛ "));
+   if(String(doc.fiscalCloseLineSignature||"")!==String(preview.lineSignature||""))throw new Error("تغيرت أرصدة الإيرادات أو المصروفات بعد إنشاء مسودة الإقفال. أعد المعاينة وأنشئ قيدًا جديدًا قبل الاعتماد.");
+   if(String(doc.date||"")!==year+"-12-31"||String(doc.currency||"")!=="EGP"||JSON.stringify(fiscalCloseLineSignature(doc.lines))!==String(preview.lineSignature||""))throw new Error("تم تعديل تاريخ أو عملة أو أسطر قيد الإقفال بعد المعاينة. أعد إنشاء مسودة جديدة قبل الاعتماد.");
+   const savedSourceIds=(Array.isArray(doc.fiscalCloseSourceJournalIds)?doc.fiscalCloseSourceJournalIds:[]).map(String).sort();
+   if(JSON.stringify(savedSourceIds)!==JSON.stringify(preview.sourceJournalIds))throw new Error("تغيرت القيود المرحلة خلال السنة بعد إنشاء المسودة. أعد معاينة الإقفال قبل الاعتماد.");
+   const chart=(await adminRead("chartOfAccounts"))||{},centers=(await adminRead("costCenters"))||{};
+   const journal={...doc,status:"posted",approvedAt:now,approvedBy:claims.sub,postedAt:now,updatedAt:now,updatedBy:claims.sub};
+   const validation=validateJournal(journal,chart,centers);
+   if(validation.errors.length)throw new Error("تعذر اعتماد قيد الإقفال: "+validation.errors.join("؛ "));
+   const updates=journalUpdates(journal);
+   updates["documents/"+docId]=journal;
+   updates["reviewQueue/"+docId]=null;
+   updates["fiscalCloseRequests/"+year]=null;
+   updates["closedYears/"+year]={year,closedAt:now,closedBy:claims.sub,journalId:docId,journalNumber:journal.number,retainedEarningsCode:retainedCode,netIncome:preview.netIncome,revenueTotal:preview.revenueTotal,expenseTotal:preview.expenseTotal,sourceJournalCount:preview.postedJournalCount};
+   updates["audit/"+uid("AUD")]={action:"approve_and_close_fiscal_year",year,journalId:docId,uid:claims.sub,createdAt:now};
+   await adminPatch(updates);
+   return {success:true,id:docId,status:"posted",year,journalId:docId,journalNumber:journal.number,netIncome:preview.netIncome,revenueTotal:preview.revenueTotal,expenseTotal:preview.expenseTotal,closed:true};
   }
   if(decision!=="approve"&&decision!=="approveDuplicate")throw new Error("قرار المراجعة غير صحيح");const updates={};let j,sourceRootUpdate=null,secondaryRootUpdate=null;
   if(doc.type==="journal"){

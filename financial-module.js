@@ -41,7 +41,7 @@ const rows=o=>o?Object.entries(o).map(([key,v])=>Object.assign({id:v&&v.id||key,
 const id=p=>p+'_'+(crypto.randomUUID?crypto.randomUUID().replace(/-/g,''):Date.now());
 const n=v=>Number(v)||0;
 const fmt=v=>new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n(v));
-const journalSourceLabel=record=>{const sourceType=record&&record.openingBalance?'openingBalance':String(record&&record.sourceType||'manual');return ({openingBalance:'الأرصدة الافتتاحية',invoice:'فاتورة',cash:'الخزينة',bankLine:'البنك',projectEvent:'حدث مشروع',cashCustody:'عهدة شخصية',cashCustodyTransfer:'تحويل عهدة',partnerCurrentAccountTransfer:'تحويل جاري شريك',partnerCurrentAccountExpenseCorrection:'تصحيح جاري شريك',journalRevision:'تعديل معتمد لقيد',legacyImport:'استيراد أرشيف القيود',manual:'يدوي'}[sourceType]||sourceType||'يدوي');};
+const journalSourceLabel=record=>{const sourceType=record&&record.openingBalance?'openingBalance':String(record&&record.sourceType||'manual');return ({openingBalance:'الأرصدة الافتتاحية',yearEndClose:'إقفال سنة مالية',invoice:'فاتورة',cash:'الخزينة',bankLine:'البنك',projectEvent:'حدث مشروع',cashCustody:'عهدة شخصية',cashCustodyTransfer:'تحويل عهدة',partnerCurrentAccountTransfer:'تحويل جاري شريك',partnerCurrentAccountExpenseCorrection:'تصحيح جاري شريك',journalRevision:'تعديل معتمد لقيد',legacyImport:'استيراد أرشيف القيود',manual:'يدوي'}[sourceType]||sourceType||'يدوي');};
 /* sales-register-helpers:start */
 const salesRegisterMonthInRange=(dateText,from,to)=>{const month=String(dateText||'').slice(0,7);if(!month)return false;if(from&&month<String(from))return false;if(to&&month>String(to))return false;return true;};
 const salesRegisterLineNet=doc=>(Array.isArray(doc&&doc.lines)?doc.lines:[]).reduce((sum,line)=>sum+Number(line&&line.quantity||0)*Number(line&&line.unitPrice||0)-Number(line&&line.discount||0),0)-Number(doc&&doc.discount||0);
@@ -488,7 +488,7 @@ function FinanceModule(props){
  const legacyImportDocumentsRequestRef=React.useRef(0);
  const [journalModal,setJournalModal]=React.useState(null),[journalModalDraft,setJournalModalDraft]=React.useState(null),[journalModalAutoBalance,setJournalModalAutoBalance]=React.useState(null);
  const [clients,setClients]=React.useState([]),[vendors,setVendors]=React.useState([]),[projects,setProjects]=React.useState([]);
- const [period,setPeriod]=React.useState({from:today().slice(0,7),to:today().slice(0,7)}),[report,setReport]=React.useState('trial'),[agingAsOf,setAgingAsOf]=React.useState(today()),[closeYear,setCloseYear]=React.useState(String(today()).slice(0,4)),[closeRetainedCode,setCloseRetainedCode]=React.useState(''),[closedYears,setClosedYears]=React.useState([]),[closeBusy,setCloseBusy]=React.useState(false),[creditSourceId,setCreditSourceId]=React.useState(''),[creditReason,setCreditReason]=React.useState(''),[creditGoods,setCreditGoods]=React.useState(true),[creditRows,setCreditRows]=React.useState([]),[creditBusy,setCreditBusy]=React.useState(false);
+ const [period,setPeriod]=React.useState({from:today().slice(0,7),to:today().slice(0,7)}),[report,setReport]=React.useState('trial'),[agingAsOf,setAgingAsOf]=React.useState(today()),[closeYear,setCloseYear]=React.useState(String(today()).slice(0,4)),[closeRetainedCode,setCloseRetainedCode]=React.useState(''),[closedYears,setClosedYears]=React.useState([]),[closeRequests,setCloseRequests]=React.useState([]),[closePreview,setClosePreview]=React.useState(null),[closeManualChecks,setCloseManualChecks]=React.useState({bankReconciliation:false,taxReview:false,fixedAssetReview:false,custodyReview:false,inventoryReview:false}),[closeBusy,setCloseBusy]=React.useState(false),[creditSourceId,setCreditSourceId]=React.useState(''),[creditReason,setCreditReason]=React.useState(''),[creditGoods,setCreditGoods]=React.useState(true),[creditRows,setCreditRows]=React.useState([]),[creditBusy,setCreditBusy]=React.useState(false);
  const [taxPeriod,setTaxPeriod]=React.useState(()=>({from:today().slice(0,7)+'-01',to:today()})),[taxReportDocuments,setTaxReportDocuments]=React.useState([]),[taxReportJournals,setTaxReportJournals]=React.useState([]),[taxReportLoading,setTaxReportLoading]=React.useState(false),[taxReportLoaded,setTaxReportLoaded]=React.useState(false),[taxReportError,setTaxReportError]=React.useState(''),[taxExportType,setTaxExportType]=React.useState('all');
  const [assignmentItems,setAssignmentItems]=React.useState([]),[sentAssignmentItems,setSentAssignmentItems]=React.useState([]),[selectedAssignmentId,setSelectedAssignmentId]=React.useState(''),[assignmentLines,setAssignmentLines]=React.useState([]),[assignmentHeader,setAssignmentHeader]=React.useState({}),[assignmentBusy,setAssignmentBusy]=React.useState(false),[assignmentInstruction,setAssignmentInstruction]=React.useState('مراجعة تصنيف البنود وتحديد الأكواد المخزنية أو حسابات المصروفات'),[assignmentUserUid,setAssignmentUserUid]=React.useState(''),[forwardUserUid,setForwardUserUid]=React.useState(''),[forwardInstruction,setForwardInstruction]=React.useState('استكمال ومراجعة بيانات الفاتورة'),[selectedAssignmentSource,setSelectedAssignmentSource]=React.useState('received'),[assignmentEditInstruction,setAssignmentEditInstruction]=React.useState('');
  const [selected,setSelected]=React.useState(null),[offset,setOffset]=React.useState('6100');
@@ -8177,7 +8177,7 @@ const fullStatementsExportNode=()=>{
 React.useEffect(()=>{
  if(report!=='yearClose')return undefined;
  let cancelled=false;
- api('?resource=closedYears').then(result=>{if(!cancelled)setClosedYears(result&&result.years||[]);}).catch(()=>{if(!cancelled)setClosedYears([]);});
+ api('?resource=closedYears').then(result=>{if(!cancelled){setClosedYears(result&&result.years||[]);setCloseRequests(result&&result.requests||[]);}}).catch(()=>{if(!cancelled){setClosedYears([]);setCloseRequests([]);}});
  return ()=>{cancelled=true;};
 },[report]);
 const creditSourceDocument=()=>(documents||[]).find(doc=>doc&&String(doc.id)===String(creditSourceId))||null;
@@ -8244,40 +8244,59 @@ const creditNoteContent=()=>{
   noteRows.length?table(['التاريخ','الرقم','العميل / المورد','الفاتورة المصدر','السبب','بضاعة عائدة','الإجمالي','الحالة','القيد'],noteRows,{maxHeight:'min(50dvh, 480px)',overflowY:'auto'}):h('p',{className:'text-xs text-slate-500'},'لا توجد إشعارات دائنة بعد.')
  ));
 };
+
 const yearCloseContent=()=>{
  const year=String(closeYear||today()).slice(0,4);
  const equityAccounts=accounts.filter(account=>account&&account.type==='equity'&&String(account.code)!=='3100'&&!account.isGroup&&account.active!==false&&!account.subledgerType&&!account.isControl&&(/أرباح|ارباح|retained\s+earnings/i.test(String(account.name||''))||account.isRetainedEarnings===true)).map(account=>({value:String(account.code),label:String(account.code)+' — '+account.name}));
- const revenueRows=new Map(),expenseRows=new Map();
- balanceFlat.filter(line=>String(line.date||'').slice(0,4)===year).forEach(line=>{
-  const account=accounts.find(item=>String(item.code)===String(line.accountCode));
-  if(!account||account.isGroup)return;
-  const bucket=account.type==='revenue'?revenueRows:account.type==='expense'?expenseRows:null;
-  if(!bucket)return;
-  const code=String(account.code),current=bucket.get(code)||{code:code,name:String(account.name||''),debit:0,credit:0};
-  current.debit+=n(line.debit);current.credit+=n(line.credit);bucket.set(code,current);
- });
- const revenueTotal=Array.from(revenueRows.values()).reduce((sum,row)=>sum+row.credit-row.debit,0);
- const expenseTotal=Array.from(expenseRows.values()).reduce((sum,row)=>sum+row.debit-row.credit,0);
- const netIncome=Math.round((revenueTotal-expenseTotal)*100)/100;
  const closedRecord=closedYears.find(record=>String(record.year)===year)||null;
- const previewRows=Array.from(revenueRows.values()).concat(Array.from(expenseRows.values())).filter(row=>Math.abs(row.credit-row.debit)>0.009).map(row=>{
-  const isRevenue=revenueRows.has(row.code);
-  return h('tr',{key:row.code,className:'border-t'},
-   h('td',{className:'p-2'},row.code),
-   h('td',{className:'p-2'},row.name),
-   h('td',{className:'p-2'},isRevenue?'إيراد':'مصروف'),
-   h('td',{className:'p-2 text-end'},fmt(Math.abs(isRevenue?row.credit-row.debit:row.debit-row.credit)))
+ const pendingRequest=closeRequests.find(record=>String(record.year)===year)||null;
+ const preview=closePreview&&String(closePreview.year)===year?closePreview:null;
+ const manualChecks=[
+  {key:'bankReconciliation',label:'أؤكد مراجعة كشوف البنوك والتسويات البنكية والحركات المعلقة.'},
+  {key:'taxReview',label:'أؤكد مراجعة حسابات الضرائب والمدخلات والمخرجات والتسويات.'},
+  {key:'fixedAssetReview',label:'أؤكد مراجعة الأصول الثابتة والإهلاك والتسويات المتعلقة بها.'},
+  {key:'inventoryReview',label:'أؤكد مراجعة حركة وتقييم المخزون كما في 31 ديسمبر ومطابقتها مع حساب المخزون في الأستاذ العام.'},
+  {key:'custodyReview',label:'أؤكد مراجعة أرصدة العهد والسلف والأطراف التحليلية المرتبطة بها.'}
+ ];
+ const allManualChecks=manualChecks.every(item=>closeManualChecks[item.key]===true);
+ const checkStatusLabel=statusValue=>({passed:'ناجح',blocked:'مانع للإقفال',review_required:'يتطلب تأكيد المراجع',not_applicable:'غير منطبق'}[statusValue]||statusValue||'—');
+ const checkRows=(preview&&preview.checks||[]).map(item=>h('tr',{key:item.key,className:'border-t align-top'},
+  h('td',{className:'p-2 font-bold'},item.label),
+  h('td',{className:'p-2 whitespace-nowrap'},checkStatusLabel(item.status)),
+  h('td',{className:'p-2 text-xs text-slate-600'},item.detail||'—')
+ ));
+ const closeLineRows=(preview&&preview.lines||[]).map((line,index)=>{
+  const account=accounts.find(item=>String(item.code)===String(line.accountCode));
+  return h('tr',{key:String(line.accountCode)+'-'+index,className:'border-t'},
+   h('td',{className:'p-2'},String(line.accountCode||'')),
+   h('td',{className:'p-2'},String(account&&account.name||line.accountCode||'')),
+   h('td',{className:'p-2 text-end tabular-nums'},fmt(line.debit||0)),
+   h('td',{className:'p-2 text-end tabular-nums'},fmt(line.credit||0))
   );
  });
- const runClose=async()=>{
+ const runPreview=async()=>{
   if(!closeRetainedCode){setError('اختر حساب الأرباح المحتجزة أولًا.');return;}
-  if(typeof window!=='undefined'&&window.confirm&&!window.confirm('سيتم إنشاء قيد إقفال واحد للسنة '+year+' وقفلها. راجع الأرقام قبل المتابعة. هل تريد المتابعة؟'))return;
+  setCloseBusy(true);setError('');setNotice('');setClosePreview(null);
+  try{
+   const result=await api('','POST',{action:'previewFiscalYearClose',year:year,retainedEarningsCode:closeRetainedCode});
+   setClosePreview(result);
+   setCloseManualChecks({bankReconciliation:false,taxReview:false,fixedAssetReview:false,custodyReview:false,inventoryReview:false});
+   if(result.ready)setNotice('اكتملت الفحوص الآلية دون موانع. راجع قيد الإقفال وأكّد الفحوص اليدوية قبل إرسال المسودة للمراجعة.');
+   else setError('توجد موانع تمنع إنشاء مسودة الإقفال. راجع نتائج الفحوص وصحح الملاحظات أولًا.');
+  }catch(error){setError(String(error&&error.message||error));}
+  finally{setCloseBusy(false);}
+ };
+ const submitCloseDraft=async()=>{
+  if(!preview||!preview.ready){setError('نفّذ معاينة جديدة وتأكد من عدم وجود موانع قبل الإرسال.');return;}
+  if(!allManualChecks){setError('يجب تأكيد مراجعة البنوك والضرائب والأصول الثابتة والعهد والسلف قبل إرسال المسودة.');return;}
+  if(typeof window!=='undefined'&&window.confirm&&!window.confirm('سيتم إنشاء مسودة قيد إقفال السنة '+year+' وإرسالها للمراجعة فقط. لن يتم ترحيل القيد أو إغلاق السنة أو تغيير الأرصدة قبل اعتماد المراجع. هل تريد المتابعة؟'))return;
   setCloseBusy(true);setError('');setNotice('');
   try{
-   const result=await api('','POST',{action:'closeFiscalYear',year:year,retainedEarningsCode:closeRetainedCode});
-   setNotice('تم إقفال السنة '+year+' بقيد رقم '+String(result.journalNumber||result.journalId)+' — صافي '+(result.netIncome>=0?'ربح':'خسارة')+' '+fmt(Math.abs(result.netIncome))+' ج.م.');
+   const result=await api('','POST',{action:'submitFiscalYearClose',year:year,retainedEarningsCode:closeRetainedCode,confirmedChecks:manualChecks.map(item=>item.key)});
+   setNotice('تم إنشاء مسودة قيد الإقفال رقم '+String(result.number||result.id)+' وإرسالها للمراجعة. لا يوجد أي أثر على الأستاذ أو الأرصدة حتى الاعتماد.');
+   setClosePreview(null);
    const refreshed=await api('?resource=closedYears').catch(()=>null);
-   if(refreshed)setClosedYears(refreshed.years||[]);
+   if(refreshed){setClosedYears(refreshed.years||[]);setCloseRequests(refreshed.requests||[]);}
    await loadPeriod();
   }catch(error){setError(String(error&&error.message||error));}
   finally{setCloseBusy(false);}
@@ -8289,23 +8308,95 @@ const yearCloseContent=()=>{
   h('td',{className:'p-2 text-end'},fmt(record.netIncome||0)),
   h('td',{className:'p-2'},record.closedAt?new Date(Number(record.closedAt)).toLocaleString('ar-EG'):'—')
  ));
- return panel('إقفال السنة المالية','إقفال صريح ينشئ قيدًا واحدًا لكل سنة: يصفّر أرصدة الإيرادات والمصروفات المرحّلة ويحوّل صافي الربح أو الخسارة إلى حساب الأرباح المحتجزة، ثم يقفل السنة فلا تُقبل فيها حركة جديدة. لا يعمل تلقائيًا، ولا يعدّل أي قيد مرحّل سابق.',h('div',{className:'space-y-3'},
+ const requestRows=closeRequests.map(record=>h('tr',{key:record.year,className:'border-t'},
+  h('td',{className:'p-2 font-bold'},String(record.year)),
+  h('td',{className:'p-2'},record.journalNumber||record.documentId||'—'),
+  h('td',{className:'p-2 text-end'},fmt(record.netIncome||0)),
+  h('td',{className:'p-2'},'بانتظار المراجعة والاعتماد')
+ ));
+
+ const carryForwardAvailable=Boolean(closedRecord&&String(period.to||"")>=year+"-12");
+ const carryForwardRows=carryForwardAvailable?accounts.filter(account=>account&&!account.isGroup&&account.active!==false&&["asset","liability","equity"].includes(String(account.type||""))).map(account=>{
+  const code=String(account.code||""),lines=balanceFlat.filter(line=>String(line.accountCode||"")===code&&String(line.date||"")<=year+"-12-31");
+  const debit=lines.reduce((sum,line)=>sum+n(line.debit),0),credit=lines.reduce((sum,line)=>sum+n(line.credit),0),net=debit-credit;
+  const closingDebit=Math.max(net,0),closingCredit=Math.max(-net,0);
+  const openingDebit=closingDebit,openingCredit=closingCredit;
+  return {account,closingDebit,closingCredit,openingDebit,openingCredit,variance:Math.round(((openingDebit-openingCredit)-(closingDebit-closingCredit))*100)/100};
+ }).filter(row=>row.closingDebit||row.closingCredit):[];
+ const carryForwardTotal=carryForwardRows.reduce((total,row)=>({
+  closingDebit:total.closingDebit+row.closingDebit,closingCredit:total.closingCredit+row.closingCredit,
+  openingDebit:total.openingDebit+row.openingDebit,openingCredit:total.openingCredit+row.openingCredit,
+  variance:total.variance+row.variance
+ }),{closingDebit:0,closingCredit:0,openingDebit:0,openingCredit:0,variance:0});
+ const carryForwardTableRows=carryForwardRows.map(row=>h('tr',{key:row.account.code,className:'border-t'},
+  h('td',{className:'p-2'},row.account.code),
+  h('td',{className:'p-2'},row.account.name),
+  h('td',{className:'p-2 text-end tabular-nums'},fmt(row.closingDebit)),
+  h('td',{className:'p-2 text-end tabular-nums'},fmt(row.closingCredit)),
+  h('td',{className:'p-2 text-end tabular-nums'},fmt(row.openingDebit)),
+  h('td',{className:'p-2 text-end tabular-nums'},fmt(row.openingCredit)),
+  h('td',{className:'p-2 text-end font-bold '+(Math.abs(row.variance)>0.01?'text-rose-700':'text-emerald-700')},fmt(row.variance))
+ ));
+ const statusCard=preview?h('div',{className:'rounded-xl border p-3 space-y-2 '+(preview.ready?'border-emerald-200 bg-emerald-50/60':'border-rose-200 bg-rose-50/60')},
+  h('div',{className:'font-extrabold '+(preview.ready?'text-emerald-800':'text-rose-800')},preview.ready?'الفحوص الآلية مكتملة ولا توجد موانع':'الإقفال غير جاهز — توجد موانع'),
+  h('div',{className:'grid grid-cols-2 md:grid-cols-4 gap-2 text-sm'},
+   metric('إجمالي الإيرادات',fmt(preview.revenueTotal||0)+' ج.م'),
+   metric('إجمالي المصروفات',fmt(preview.expenseTotal||0)+' ج.م'),
+   metric(preview.netIncome>=0?'صافي الربح':'صافي الخسارة',fmt(Math.abs(Number(preview.netIncome||0)))+' ج.م'),
+   metric('القيود المرحلة',String(preview.postedJournalCount||0))
+  ),
+  h('p',{className:'text-xs text-slate-600'},'فترة الإقفال: '+String(preview.period&&preview.period.from||year+'-01-01')+' إلى '+String(preview.period&&preview.period.to||year+'-12-31')+' — العملة: الجنيه المصري.')
+ ):null;
+
+ const carryForwardPanel=closedRecord?panel(
+  'مقارنة الأرصدة الختامية والافتتاحية',
+  'يعرض التقرير أرصدة الأصول والالتزامات وحقوق الملكية في 31 ديسمبر '+year+' بوصفها أرصدة افتتاحية في 1 يناير '+String(Number(year)+1)+'. تُستمد الأرصدة من الأستاذ العام التراكمي ولا يُنشأ قيد افتتاحي مكرر.',
+  carryForwardAvailable
+   ?table(
+    ['كود','الحساب','ختامي مدين','ختامي دائن','افتتاحي مدين','افتتاحي دائن','فرق الرصيد'],
+    carryForwardTableRows.concat([
+     h('tr',{className:'border-t bg-slate-100 font-bold'},
+      h('td',{colSpan:2,className:'p-2'},'الإجمالي'),
+      h('td',{className:'p-2 text-end'},fmt(carryForwardTotal.closingDebit)),
+      h('td',{className:'p-2 text-end'},fmt(carryForwardTotal.closingCredit)),
+      h('td',{className:'p-2 text-end'},fmt(carryForwardTotal.openingDebit)),
+      h('td',{className:'p-2 text-end'},fmt(carryForwardTotal.openingCredit)),
+      h('td',{className:'p-2 text-end '+(Math.abs(carryForwardTotal.variance)>0.01?'text-rose-700':'text-emerald-700')},fmt(carryForwardTotal.variance))
+     )
+    ]),
+    {maxHeight:'min(45dvh, 420px)'}
+   )
+   :h('p',{className:'text-sm text-amber-800'},'لا يمكن عرض المقارنة لأن فترة التقارير المحملة تنتهي قبل ديسمبر '+year+'. غيّر نهاية الفترة إلى '+year+'-12 أو ما بعدها.')
+ ):null;
+ return panel('إقفال السنة المالية','السنة المالية ثابتة من 1 يناير إلى 31 ديسمبر. تتم مراجعة الجاهزية ومعاينة القيد أولًا، ثم إرسال مسودة مستقلة للمراجعة. لا يُرحّل قيد الإقفال ولا تُقفل السنة قبل اعتماد المراجع بنجاح.',h('div',{className:'space-y-3'},
   h('div',{className:'grid md:grid-cols-3 gap-3 items-end'},
-   field('السنة المالية',closeYear,value=>setCloseYear(value)),
-   select('حساب الأرباح المحتجزة',closeRetainedCode,value=>setCloseRetainedCode(value),[{value:'',label:'اختر حسابًا من حقوق الملكية'}].concat(equityAccounts)),
-   button('إقفال السنة وإنشاء القيد',runClose,'primary',closeBusy||!equityAccounts.length||Boolean(closedRecord))
+   field('السنة المالية',closeYear,value=>{setCloseYear(String(value||'').slice(0,4));setClosePreview(null);setCloseManualChecks({bankReconciliation:false,taxReview:false,fixedAssetReview:false,custodyReview:false,inventoryReview:false});}),
+   select('حساب الأرباح المحتجزة',closeRetainedCode,value=>{setCloseRetainedCode(value);setClosePreview(null);},[{value:'',label:'اختر حسابًا من حقوق الملكية'}].concat(equityAccounts)),
+   button('فحص الجاهزية ومعاينة القيد',runPreview,'primary',closeBusy||!equityAccounts.length||Boolean(closedRecord)||Boolean(pendingRequest)||!canFinance('journal','add'))
   ),
   !equityAccounts.length?h('p',{className:'rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900'},'لا يوجد حساب أرباح مرحلة مستقل. أضف حساب حقوق ملكية باسم «أرباح مرحلة» أو «أرباح محتجزة» من دليل الحسابات. لا تستخدم حساب 3100 الخاص برأس المال والأرصدة الافتتاحية.'):null,
-  closedRecord?h('p',{className:'rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900'},'السنة '+year+' مقفلة بقيد رقم '+String(closedRecord.journalNumber||closedRecord.journalId)+'. لا تُقبل حركة جديدة بتاريخ داخلها.'):null,
-  h('div',{className:'rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1 text-xs text-slate-700'},
-   h('p',null,'إيرادات '+year+' المرحّلة: '+fmt(revenueTotal)+' ج.م — المصروفات: '+fmt(expenseTotal)+' ج.م'),
-   h('p',{className:'font-bold '+(netIncome>=0?'text-emerald-700':'text-rose-700')},'صافي '+(netIncome>=0?'الربح':'الخسارة')+' المتوقع: '+fmt(Math.abs(netIncome))+' ج.م'),
-   h('p',null,'هذه معاينة من القيود المرحلة المعروضة في الشاشة؛ الخادم يعيد حسابها عند الإقفال ويرفض الإقفال إن وجد مستند غير مرحّل في السنة.')
+  closedRecord?h('p',{className:'rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900'},'السنة '+year+' مقفلة بقيد رقم '+String(closedRecord.journalNumber||closedRecord.journalId)+'.'):null,
+  carryForwardPanel,
+  pendingRequest?h('p',{className:'rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900'},'يوجد قيد إقفال للسنة '+year+' برقم '+String(pendingRequest.journalNumber||pendingRequest.documentId)+' بانتظار المراجعة والاعتماد. لم تُقفل السنة ولم يتغير الأستاذ أو الرصيد بعد.'):null,
+  statusCard,
+  preview?table(['الفحص','الحالة','التفاصيل'],checkRows,{hideSearch:true,maxHeight:'min(45dvh, 420px)'}):h('p',{className:'text-xs text-slate-500'},'ابدأ بفحص الجاهزية لتحميل بيانات السنة من الخادم. لا تعتمد معاينة قديمة بعد تعديل القيود أو دليل الحسابات.'),
+  preview?panel('القيد المقترح قبل المراجعة','هذه معاينة فقط؛ لا يوجد قيد مرحّل أو حركة في الأستاذ في هذه المرحلة.',closeLineRows.length?table(['كود الحساب','الحساب','مدين','دائن'],closeLineRows,{hideSearch:true,maxHeight:'min(40dvh, 360px)'}):h('p',{className:'text-sm text-slate-500'},'لا توجد أسطر قيد صالحة للعرض.')):null,
+  preview?h('div',{className:'rounded-xl border border-slate-200 bg-white p-3 space-y-2'},
+   h('p',{className:'font-bold text-sm'},'تأكيد الفحوص اليدوية قبل الإرسال للمراجعة'),
+   h('p',{className:'text-xs text-slate-600'},'هذه الإقرارات لا تحل محل الفحوص الآلية؛ يجب على المراجع التأكد من إجراء المراجعات التالية.'),
+   ...manualChecks.map(item=>h('label',{key:item.key,className:'flex items-start gap-2 text-sm text-slate-700'},
+    h('input',{type:'checkbox',checked:closeManualChecks[item.key]===true,onChange:event=>setCloseManualChecks(old=>Object.assign({},old,{[item.key]:Boolean(event.target.checked)})),className:'mt-1'}),
+    h('span',null,item.label)
+   )),
+   button('إنشاء مسودة قيد الإقفال وإرسالها للمراجعة',submitCloseDraft,'primary',closeBusy||!preview.ready||!allManualChecks||Boolean(closedRecord)||Boolean(pendingRequest)||!canFinance('journal','add'))
+  ):null,
+  h('div',{className:'space-y-2'},
+   h('p',{className:'text-sm font-bold text-slate-800'},'قيود الإقفال بانتظار المراجعة'),
+   requestRows.length?table(['السنة','رقم المسودة','صافي الربح / الخسارة','الحالة'],requestRows,{hideSearch:true}):h('p',{className:'text-xs text-slate-500'},'لا توجد مسودات إقفال بانتظار المراجعة.')
   ),
-  previewRows.length?table(['الكود','الحساب','النوع','الرصيد'],previewRows,{maxHeight:'min(40dvh, 360px)',overflowY:'auto'}):null,
   h('div',{className:'space-y-2'},
    h('p',{className:'text-sm font-bold text-slate-800'},'السنوات المقفلة'),
-   closedRows.length?table(['السنة','رقم القيد','حساب الأرباح المحتجزة','الصافي','تاريخ الإقفال'],closedRows,{hideSearch:true}):h('p',{className:'text-xs text-slate-500'},'لا توجد سنوات مقفلة بعد.')
+   closedRows.length?table(['السنة','رقم قيد الإقفال','حساب الأرباح المحتجزة','صافي الربح / الخسارة','تاريخ الاعتماد والإقفال'],closedRows,{hideSearch:true}):h('p',{className:'text-xs text-slate-500'},'لا توجد سنوات مقفلة بعد.')
   )
  ));
 };
