@@ -3499,6 +3499,7 @@ export async function handleFinancialRequest(ctx){
    requireFinanceArea("journal","edit");
    const journalId=id(body.id),document=await adminRead("documents/"+journalId),posted=await adminRead("journals/"+journalId),target=document||posted;
    if(!target||target.type!=="journal")throw new Error("قيد اليومية المطلوب إلغاؤه غير موجود.");
+   if(target.sourceType==="yearEndClose")throw new Error("لا يمكن إلغاء مسودة إقفال السنة من شاشة القيود. استخدم إجراء الإرجاع أو الرفض من قائمة المراجعة.");
     await assertFinancialRecordYearOpen(target);
    if(target.status==="posted"||posted&&posted.status==="posted")throw new Error("القيد مرحّل بالفعل. استخدم قيدًا عكسيًا بدل الإلغاء.");
    if(!["draft","pending_review","needs_correction"].includes(target.status))throw new Error("القيد ليس في حالة تسمح بالإلغاء.");
@@ -4161,6 +4162,7 @@ export async function handleFinancialRequest(ctx){
     ]);
     const firstTarget=firstPosted&&typeof firstPosted==="object"?{...firstPosted,type:"journal"}:firstDocument;
     if(!firstTarget||firstTarget.type!=="journal")throw new Error("قيد اليومية المطلوب حذفه غير موجود.");
+    if(firstTarget.sourceType==="yearEndClose")throw new Error("لا يمكن حذف قيد إقفال السنة من شاشة القيود. استخدم إجراء الإرجاع أو الرفض من قائمة المراجعة.");
     await assertFinancialRecordYearOpen(firstTarget);
     if(firstTarget.inventoryMovementChange)throw new Error("هذا القيد مرتبط بتعديل حركة مخزون. عدّل أو صفّر الحركة من شاشة حركة المخزن بدل حذف قيد التسوية مباشرة.");
     if(firstTarget.inventoryMovementReversal)throw new Error("هذا القيد عكس تسوية مخزنية ومرتبط بحركة صنف. لا تحذف القيد منفردًا؛ يلزم معالجة ربط العكس من شاشة المخزون أولًا.");
