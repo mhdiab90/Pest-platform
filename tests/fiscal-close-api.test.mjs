@@ -217,3 +217,23 @@ test("fiscal close approval refuses changed annual postings after the draft was 
   assert.equal(h.read("closedYears/2025"),null);
   assert.equal(h.read("journals/"+submission.id),null);
 });
+
+test("returning a fiscal close draft clears the pending request without locking the year", async () => {
+  const h=harness(seededYear());
+  const first=await h.invoke({action:"submitFiscalYearClose",year:"2025",retainedEarningsCode:"3300",confirmedChecks:manualCloseChecks});
+  await h.invoke({action:"review",id:first.id,decision:"return",reason:"استكمال مراجعة التسويات."});
+  assert.equal(h.read("fiscalCloseRequests/2025"),null);
+  assert.equal(h.read("closedYears/2025"),null);
+  assert.equal(h.read("journals/"+first.id),null);
+  const second=await h.invoke({action:"submitFiscalYearClose",year:"2025",retainedEarningsCode:"3300",confirmedChecks:manualCloseChecks});
+  assert.equal(second.status,"pending_review");
+});
+
+test("a fiscal close draft cannot be edited, cancelled, deleted, unposted, or reversed through ordinary journal actions", async () => {
+  const h=harness(seededYear());
+  const draft=await h.invoke({action:"submitFiscalYearClose",year:"2025",retainedEarningsCode:"3300",confirmedChecks:manualCloseChecks});
+  await assert.rejects(()=>h.invoke({action:"updateReviewJournal",id:draft.id,lines:[]}),/لا تُعدّل يدويًا/);
+  await assert.rejects(()=>h.invoke({action:"cancelJournal",id:draft.id}),/إجراء الإرجاع أو الرفض/);
+  await assert.rejects(()=>h.invoke({action:"deleteJournal",id:draft.id}),/إجراء الإرجاع أو الرفض/);
+  assert.equal(h.read("closedYears/2025"),null);
+});
