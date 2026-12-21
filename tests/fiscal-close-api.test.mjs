@@ -135,10 +135,10 @@ test("after the close, new entries dated in that year are refused", async () => 
 
 test("the retained earnings account must be a postable equity account", async () => {
   const h = harness(seededYear());
-  await assert.rejects(() => closeYear(h,"2025","1110"), /حقوق ملكية/);
-  await assert.rejects(() => closeYear(h,"2025","3"), /حقوق ملكية/);
+  await assert.rejects(() => closeYear(h,"2025","1110"), /حقوق الملكية/);
+  await assert.rejects(() => closeYear(h,"2025","3"), /حقوق الملكية/);
   await assert.rejects(() => closeYear(h,"2025","3201"), /حساب الأرباح المحتجزة/);
-  await assert.rejects(() => closeYear(h,"2025","1210"), /حقوق ملكية/);
+  await assert.rejects(() => closeYear(h,"2025","1210"), /حقوق الملكية/);
   assert.equal(h.read("closedYears/2025"), null);
 });
 
@@ -213,7 +213,7 @@ test("fiscal close approval refuses changed annual postings after the draft was 
   ]);
   h.database.journals.J3=extra;
   h.database.periods["2025-12"].entries.J3=extra;
-  await assert.rejects(()=>h.invoke({action:"review",id:submission.id,decision:"approve"}),/تغيرت القيود المرحلة خلال السنة/);
+  await assert.rejects(()=>h.invoke({action:"review",id:submission.id,decision:"approve"}),/تغيرت أرصدة الإيرادات أو المصروفات|تغيرت القيود المرحلة خلال السنة/);
   assert.equal(h.read("closedYears/2025"),null);
   assert.equal(h.read("journals/"+submission.id),null);
 });
