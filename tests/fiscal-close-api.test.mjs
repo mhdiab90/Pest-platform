@@ -237,3 +237,12 @@ test("a fiscal close draft cannot be edited, cancelled, deleted, unposted, or re
   await assert.rejects(()=>h.invoke({action:"deleteJournal",id:draft.id}),/إجراء الإرجاع أو الرفض/);
   assert.equal(h.read("closedYears/2025"),null);
 });
+
+test("fiscal close drafts cannot be approved as duplicates", async () => {
+  const h=harness(seededYear());
+  const submission=await h.invoke({action:"submitFiscalYearClose",year:"2025",retainedEarningsCode:"3300",confirmedChecks:manualCloseChecks});
+  await assert.rejects(()=>h.invoke({action:"review",id:submission.id,decision:"approveDuplicate"}),/لا يقبل اعتماد التكرار/);
+  assert.equal(h.read("closedYears/2025"),null);
+  assert.equal(h.read("journals/"+submission.id),null);
+  assert.equal(h.read("documents/"+submission.id+"/status"),"pending_review");
+});
