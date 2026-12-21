@@ -8314,6 +8314,29 @@ const yearCloseContent=()=>{
   h('td',{className:'p-2 text-end'},fmt(record.netIncome||0)),
   h('td',{className:'p-2'},'بانتظار المراجعة والاعتماد')
  ));
+
+ const carryForwardAvailable=Boolean(closedRecord&&String(period.to||"")>=year+"-12");
+ const carryForwardRows=carryForwardAvailable?accounts.filter(account=>account&&!account.isGroup&&account.active!==false&&["asset","liability","equity"].includes(String(account.type||""))).map(account=>{
+  const code=String(account.code||""),lines=balanceFlat.filter(line=>String(line.accountCode||"")===code&&String(line.date||"")<=year+"-12-31");
+  const debit=lines.reduce((sum,line)=>sum+n(line.debit),0),credit=lines.reduce((sum,line)=>sum+n(line.credit),0),net=debit-credit;
+  const closingDebit=Math.max(net,0),closingCredit=Math.max(-net,0);
+  const openingDebit=closingDebit,openingCredit=closingCredit;
+  return {account,closingDebit,closingCredit,openingDebit,openingCredit,variance:Math.round(((openingDebit-openingCredit)-(closingDebit-closingCredit))*100)/100};
+ }).filter(row=>row.closingDebit||row.closingCredit):[];
+ const carryForwardTotal=carryForwardRows.reduce((total,row)=>({
+  closingDebit:total.closingDebit+row.closingDebit,closingCredit:total.closingCredit+row.closingCredit,
+  openingDebit:total.openingDebit+row.openingDebit,openingCredit:total.openingCredit+row.openingCredit,
+  variance:total.variance+row.variance
+ }),{closingDebit:0,closingCredit:0,openingDebit:0,openingCredit:0,variance:0});
+ const carryForwardTableRows=carryForwardRows.map(row=>h('tr',{key:row.account.code,className:'border-t'},
+  h('td',{className:'p-2'},row.account.code),
+  h('td',{className:'p-2'},row.account.name),
+  h('td',{className:'p-2 text-end tabular-nums'},fmt(row.closingDebit)),
+  h('td',{className:'p-2 text-end tabular-nums'},fmt(row.closingCredit)),
+  h('td',{className:'p-2 text-end tabular-nums'},fmt(row.openingDebit)),
+  h('td',{className:'p-2 text-end tabular-nums'},fmt(row.openingCredit)),
+  h('td',{className:'p-2 text-end font-bold '+(Math.abs(row.variance)>0.01?'text-rose-700':'text-emerald-700')},fmt(row.variance))
+ ));
  const statusCard=preview?h('div',{className:'rounded-xl border p-3 space-y-2 '+(preview.ready?'border-emerald-200 bg-emerald-50/60':'border-rose-200 bg-rose-50/60')},
   h('div',{className:'font-extrabold '+(preview.ready?'text-emerald-800':'text-rose-800')},preview.ready?'الفحوص الآلية مكتملة ولا توجد موانع':'الإقفال غير جاهز — توجد موانع'),
   h('div',{className:'grid grid-cols-2 md:grid-cols-4 gap-2 text-sm'},
@@ -8326,12 +8349,13 @@ const yearCloseContent=()=>{
  ):null;
  return panel('إقفال السنة المالية','السنة المالية ثابتة من 1 يناير إلى 31 ديسمبر. تتم مراجعة الجاهزية ومعاينة القيد أولًا، ثم إرسال مسودة مستقلة للمراجعة. لا يُرحّل قيد الإقفال ولا تُقفل السنة قبل اعتماد المراجع بنجاح.',h('div',{className:'space-y-3'},
   h('div',{className:'grid md:grid-cols-3 gap-3 items-end'},
-   field('السنة المالية',closeYear,value=>{setCloseYear(String(value||'').slice(0,4));setClosePreview(null);setCloseManualChecks({bankReconciliation:false,taxReview:false,fixedAssetReview:false,custodyReview:false});}),
+   field('السنة المالية',closeYear,value=>{setCloseYear(String(value||'').slice(0,4));setClosePreview(null);setCloseManualChecks({bankReconciliation:false,taxReview:false,fixedAssetReview:false,custodyReview:false,inventoryReview:false});}),
    select('حساب الأرباح المحتجزة',closeRetainedCode,value=>{setCloseRetainedCode(value);setClosePreview(null);},[{value:'',label:'اختر حسابًا من حقوق الملكية'}].concat(equityAccounts)),
    button('فحص الجاهزية ومعاينة القيد',runPreview,'primary',closeBusy||!equityAccounts.length||Boolean(closedRecord)||Boolean(pendingRequest)||!canFinance('journal','add'))
   ),
   !equityAccounts.length?h('p',{className:'rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900'},'لا يوجد حساب أرباح مرحلة مستقل. أضف حساب حقوق ملكية باسم «أرباح مرحلة» أو «أرباح محتجزة» من دليل الحسابات. لا تستخدم حساب 3100 الخاص برأس المال والأرصدة الافتتاحية.'):null,
   closedRecord?h('p',{className:'rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900'},'السنة '+year+' مقفلة بقيد رقم '+String(closedRecord.journalNumber||closedRecord.journalId)+'.'):null,
+  closedRecord?panel('مقارنة الأرصدة الختامية والافتتاحية','يعرض التقرير أرصدة الأصول والالتزامات وحقوق الملكية في 31 ديسمبر '+year+' بوصفها أرصدة افتتاحية في 1 يناير '+String(Number(year)+1)+'. تُستمد الأرصدة من الأستاذ العام التراكمي ولا يُنشأ قيد افتتاحي مكرر.',carryForwardAvailable?table(['كود','الحساب','ختامي مدين','ختامي دائن','افتتاحي مدين','افتتاحي دائن','فرق الرصيد'],carryForwardTableRows.concat([h('tr',{className:'border-t bg-slate-100 font-bold'},h('td',{colSpan:2,className:'p-2'},'الإجمالي'),h('td',{className:'p-2 text-end'},fmt(carryForwardTotal.closingDebit)),h('td',{className:'p-2 text-end'},fmt(carryForwardTotal.closingCredit)),h('td',{className:'p-2 text-end'},fmt(carryForwardTotal.openingDebit)),h('td',{className:'p-2 text-end'},fmt(carryForwardTotal.openingCredit)),h('td',{className:'p-2 text-end '+(Math.abs(carryForwardTotal.variance)>0.01?'text-rose-700':'text-emerald-700')},fmt(carryForwardTotal.variance)))],{maxHeight:'min(45dvh, 420px)'}):h('p',{className:'text-sm text-amber-800'},'لا يمكن عرض المقارنة لأن فترة التقارير المحملة تنتهي قبل ديسمبر '+year+'. غيّر نهاية الفترة إلى '+year+'-12 أو ما بعدها.')):null,
   pendingRequest?h('p',{className:'rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900'},'يوجد قيد إقفال للسنة '+year+' برقم '+String(pendingRequest.journalNumber||pendingRequest.documentId)+' بانتظار المراجعة والاعتماد. لم تُقفل السنة ولم يتغير الأستاذ أو الرصيد بعد.'):null,
   statusCard,
   preview?table(['الفحص','الحالة','التفاصيل'],checkRows,{hideSearch:true,maxHeight:'min(45dvh, 420px)'}):h('p',{className:'text-xs text-slate-500'},'ابدأ بفحص الجاهزية لتحميل بيانات السنة من الخادم. لا تعتمد معاينة قديمة بعد تعديل القيود أو دليل الحسابات.'),
