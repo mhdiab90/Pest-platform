@@ -1254,6 +1254,7 @@ export async function handleFinancialRequest(ctx){
  const fiscalCloseManualConfirmations=[
   {key:"bankReconciliation",label:"تمت مراجعة كشوف البنوك والتسويات البنكية والحركات المعلقة."},
   {key:"taxReview",label:"تمت مراجعة حسابات الضرائب والمدخلات والمخرجات والتسويات."},
+  {key:"inventoryReview",label:"تمت مراجعة حركة وتقييم المخزون كما في 31 ديسمبر ومطابقتها مع حساب المخزون في الأستاذ العام."},
   {key:"fixedAssetReview",label:"تمت مراجعة الأصول الثابتة والإهلاك والتسويات المتعلقة بها."},
   {key:"custodyReview",label:"تمت مراجعة أرصدة العهد والسلف والأطراف التحليلية المرتبطة بها."}
  ];
@@ -1340,10 +1341,7 @@ export async function handleFinancialRequest(ctx){
    inventoryLedgerLines++;
   }));
   const inventoryDifference=Math.round((inventoryLedgerValue-stockValue)*100)/100;
-  if(stockBalanceCount||inventoryLedgerLines){
-   if(Math.abs(inventoryDifference)>0.01)addCheck("inventoryReconciliation","مطابقة المخزون مع الأستاذ العام","blocked","قيمة حساب "+inventoryAccountCode+": "+inventoryLedgerValue.toFixed(2)+" ج.م، مقابل قيمة أرصدة المخازن: "+stockValue.toFixed(2)+" ج.م، والفرق: "+inventoryDifference.toFixed(2)+" ج.م.",true);
-   else addCheck("inventoryReconciliation","مطابقة المخزون مع الأستاذ العام","passed","قيمة حساب المخزون تطابق مجموع أرصدة المخازن حتى نهاية السنة.",false);
-  }else addCheck("inventoryReconciliation","مطابقة المخزون مع الأستاذ العام","review_required","لم توجد بيانات مخزون كافية لإثبات المطابقة آليًا؛ يلزم مراجعة تقرير المخزون يدويًا.",false);
+  addCheck("inventoryReconciliation","مطابقة المخزون مع الأستاذ العام","review_required","قيمة أرصدة المخزون الحالية لا تمثل بالضرورة رصيد 31 ديسمبر التاريخي. راجع تقرير حركة وتقييم المخزون بتاريخ "+endDate+" وطابقه مع حساب "+inventoryAccountCode+" (رصيد الأستاذ حتى التاريخ: "+inventoryLedgerValue.toFixed(2)+" ج.م).",false);
   const totals={};
   yearJournals.forEach(journal=>(journal.lines||[]).forEach(line=>{
    const code=String(line.accountCode||""),account=chart[code];
@@ -1383,7 +1381,7 @@ export async function handleFinancialRequest(ctx){
    else addCheck("closingJournalValidation","صلاحية قيد الإقفال","passed","قيد الإقفال المقترح متوازن وحساباته صالحة للترحيل.",false);
   }else addCheck("closingJournalValidation","صلاحية قيد الإقفال","blocked","تعذر إنشاء قيد صالح قبل معالجة الحساب أو الأرصدة.",true);
   fiscalCloseManualConfirmations.forEach(item=>addCheck(item.key,item.label,"review_required","يتطلب تأكيد المراجع إتمام هذا الفحص قبل إرسال قيد الإقفال.",false));
-  const sourceJournalIds=yearJournals.map(journal=>String(journal.id||"")).sort();
+  const sourceJournalIds=postedThroughYear.map(journal=>String(journal.id||"")).sort();
   return {
    year,period:{from:startDate,to:endDate},ready:blockers.length===0,checks,blockers,
    revenueTotal,expenseTotal,netIncome,inventoryAccountCode,inventoryLedgerValue:Math.round(inventoryLedgerValue*100)/100,
@@ -5541,6 +5539,7 @@ if(action==="submitStockIssue"){
   if(decision==="reject"||decision==="return"){
    const status=decision==="reject"?"rejected":"needs_correction",u={};let sourceRootUpdate=null,secondaryRootUpdate=null;
    u["documents/"+docId+"/status"]=status;u["documents/"+docId+"/reviewReason"]=txt(body.reason,1000);u["documents/"+docId+"/reviewedBy"]=claims.sub;u["documents/"+docId+"/reviewedAt"]=now;u["reviewQueue/"+docId]=null;
+   if(doc.type==="journal"&&doc.sourceType==="yearEndClose"){const closeYear=String(doc.fiscalYear||doc.sourceId||doc.date||"").slice(0,4);u["fiscalCloseRequests/"+closeYear]=null;}
    u["audit/"+uid("AUD")]={action:status,documentId:docId,uid:claims.sub,createdAt:now};
    if(doc.sourceType==="journalRevision"&&doc.revisionOf&&decision==="reject"){
     u["journals/"+id(doc.revisionOf)+"/pendingRevisionId"]=null;
@@ -5662,7 +5661,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
    updates["closedYears/"+year]={year,closedAt:now,closedBy:claims.sub,journalId:docId,journalNumber:journal.number,retainedEarningsCode:retainedCode,netIncome:preview.netIncome,revenueTotal:preview.revenueTotal,expenseTotal:preview.expenseTotal,sourceJournalCount:preview.postedJournalCount};
    updates["audit/"+uid("AUD")]={action:"approve_and_close_fiscal_year",year,journalId:docId,uid:claims.sub,createdAt:now};
    await adminPatch(updates);
-   return {success:true,id:docId,status:"posted",year,journalId:docId,journalNumber:journal.number,netIncome:preview.netIncome,closed:true};
+   return {success:true,id:docId,status:"posted",year,journalId:docId,journalNumber:journal.number,netIncome:preview.netIncome,revenueTotal:preview.revenueTotal,expenseTotal:preview.expenseTotal,closed:true};
   }
   if(decision!=="approve"&&decision!=="approveDuplicate")throw new Error("قرار المراجعة غير صحيح");const updates={};let j,sourceRootUpdate=null,secondaryRootUpdate=null;
   if(doc.type==="journal"){
