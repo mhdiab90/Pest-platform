@@ -35,7 +35,7 @@ function harness(seed = {}) {
 
 const postedJournal = (id, date, lines) => ({ id, number: "JE-" + id, type: "journal", date, status: "posted", currency: "EGP", lines, postedAt: 1 });
 
-const manualCloseChecks=["bankReconciliation","taxReview","fixedAssetReview","custodyReview"];
+const manualCloseChecks=["bankReconciliation","taxReview","fixedAssetReview","custodyReview","inventoryReview"];
 async function closeYear(h, year, retainedEarningsCode="3300") {
   const submission=await h.invoke({action:"submitFiscalYearClose",year,retainedEarningsCode,confirmedChecks:manualCloseChecks});
   assert.equal(submission.status,"pending_review");
@@ -91,14 +91,12 @@ test("closing a year posts one closing journal that zeroes revenue and expense i
 });
 
 test("a loss is debited to retained earnings", async () => {
-  const h = harness({
-    journals: {}, documents: {},
-    periods: { "2025-03": { entries: { L1: postedJournal("L1", "2025-03-05", [
-      { accountCode: "6100", debit: 9000, credit: 0 },
-      { accountCode: "4100", debit: 0, credit: 3000 },
-      { accountCode: "1110", debit: 0, credit: 6000 },
-    ]) } } },
-  });
+  const loss=postedJournal("L1","2025-03-05",[
+    {accountCode:"6100",debit:9000,credit:0},
+    {accountCode:"4100",debit:0,credit:3000},
+    {accountCode:"1110",debit:0,credit:6000}
+  ]);
+  const h = harness({journals:{L1:loss},documents:{L1:loss},periods:{"2025-03":{entries:{L1:loss}}}});
   const result = await closeYear(h,"2025","3300");
   assert.equal(result.netIncome, -6000);
   const closing = h.read("journals/" + result.journalId);
@@ -117,13 +115,13 @@ test("a year with an unposted document refuses to close and writes nothing", asy
 
 test("the same year cannot be closed twice", async () => {
   const h = harness(seededYear());
-  await h.invoke({ action: "closeFiscalYear", year: "2025", retainedEarningsCode: "3300" });
-  await assert.rejects(() => h.invoke({ action: "closeFiscalYear", year: "2025", retainedEarningsCode: "3300" }), /مقفلة بالفعل/);
+  await closeYear(h,"2025","3300");
+  await assert.rejects(() => closeYear(h,"2025","3300"), /مقفلة بالفعل/);
 });
 
 test("after the close, new entries dated in that year are refused", async () => {
   const h = harness(seededYear());
-  await h.invoke({ action: "closeFiscalYear", year: "2025", retainedEarningsCode: "3300" });
+  await closeYear(h,"2025","3300");
   await assert.rejects(() => h.invoke({
     action: "submitJournal", date: "2025-06-01", description: "Late entry",
     lines: [{ accountCode: "1110", debit: 100, credit: 0 }, { accountCode: "4100", debit: 0, credit: 100 }],
@@ -154,7 +152,7 @@ test("the current financial year cannot be closed before its final day", async (
 
 test("capital and opening balances account 3100 cannot be used as retained earnings", async () => {
   const h=harness(seededYear("2025"));
-  await assert.rejects(() => h.invoke({action:"closeFiscalYear",year:"2025",retainedEarningsCode:"3100"}), /مستقلًا عن رأس المال/);
+  await assert.rejects(() => closeYear(h,"2025","3100"), /رأس المال 3100/);
   assert.equal(h.read("closedYears/2025"), null);
 });
 
