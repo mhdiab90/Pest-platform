@@ -49,7 +49,7 @@ test("the API creates a draft and closes the year only in the explicit review ap
   assert.match(apiSource, /if\(action==="previewFiscalYearClose"\)/);
   assert.match(apiSource, /if\(action==="submitFiscalYearClose"\|\|action==="closeFiscalYear"\)/);
   assert.match(apiSource, /status:"pending_review"/);
-  assert.match(apiSource, /updates\["reviewQueue\/"+journalId\]=reviewRecord\(draft\)/);
+  assert.ok(apiSource.includes('updates["reviewQueue/"+journalId]=reviewRecord(draft)'));
   assert.match(apiSource, /if\(doc\.type==="journal"&&doc\.sourceType==="yearEndClose"\)/);
   assert.match(apiSource, /updates\["closedYears\/"+year\]/);
   assert.match(apiSource, /updates\["fiscalCloseRequests\/"+year\]=null/);
