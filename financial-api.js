@@ -1291,6 +1291,7 @@ export async function handleFinancialRequest(ctx){
   const documents=(await adminRead("documents"))||{};
   const unposted=Object.entries(documents).filter(([key,doc])=>{
    if(!doc||typeof doc!=="object"||String(key)===String(excludeDocumentId||""))return false;
+   if(doc.type==="journal"&&doc.sourceType==="yearEndClose"&&doc.status==="needs_correction")return false;
    const effective=financialRecordEffectiveDate(doc);
    if(effective<startDate||effective>endDate)return false;
    return !["posted","cancelled","rejected"].includes(String(doc.status||""));
@@ -2912,6 +2913,7 @@ export async function handleFinancialRequest(ctx){
   const now=Date.now();
   const docId=id(body.id),previous=await adminRead("documents/"+docId);
   const stockIssueDraft=Boolean(previous&&previous.type==="journal"&&previous.sourceType==="stockIssue"&&previous.status==="draft");
+  if(previous&&previous.sourceType==="yearEndClose")throw new Error("مسودة إقفال السنة لا تُعدّل يدويًا. أعد إرسال السنة للمعاينة وأنشئ مسودة جديدة بعد إرجاع أو رفض المسودة الحالية.");
   if(stockIssueDraft){if(!hasFinanceArea("inventory","edit")&&!hasFinanceArea("inventory","add"))throw new Error("تعديل مسودة إذن الصرف يتطلب صلاحية تعديل أو إضافة المخزون.");}
   else requireFinanceArea("review","edit");
   if(!previous||previous.type!=="journal"||(!["pending_review","needs_correction"].includes(previous.status)&&!stockIssueDraft))throw new Error("القيد غير متاح للتعديل داخل قائمة المراجعة أو مسودة الصرف.");
@@ -3530,6 +3532,7 @@ export async function handleFinancialRequest(ctx){
    requireFinanceArea("journal","add");
    const originalId=id(body.id),original=await adminRead("journals/"+originalId);
    if(!original||original.type!=="journal"||original.status!=="posted")throw new Error("لا يمكن إنشاء قيد عكسي إلا لقيد مرحّل.");
+   if(original.sourceType==="yearEndClose")throw new Error("لا يمكن عكس قيد إقفال السنة من شاشة القيود. يلزم إجراء إعادة فتح سنة مالية بصلاحية مستقلة وسجل تدقيق.");
    if(original.reversalJournalId||original.reversedByJournalId||original.revisedByJournalId)throw new Error("هذا القيد سبق عكسه أو تعديله؛ راجع القيود المرتبطة قبل إنشاء قيد عكسي جديد.");
     if(original.pendingRevisionId)throw new Error("يوجد إصدار تعديل لهذا القيد بانتظار المراجعة.");
    const reversalId=uid("REV-JRN"),reversalDate=date(body.date||new Date().toISOString().slice(0,10));
@@ -3879,6 +3882,7 @@ export async function handleFinancialRequest(ctx){
    ]);
    const firstTarget=firstPosted&&typeof firstPosted==="object"?{...firstPosted,type:"journal"}:firstDocument;
    if(!firstTarget||firstTarget.type!=="journal")throw new Error("القيد المطلوب فك ترحيله غير موجود.");
+   if(firstTarget.sourceType==="yearEndClose")throw new Error("لا يمكن فك ترحيل قيد إقفال السنة من شاشة القيود. يلزم إجراء إعادة فتح سنة مالية بصلاحية مستقلة وسجل تدقيق.");
     await assertFinancialRecordYearOpen(firstTarget);
    if(firstTarget.inventoryMovementChange)throw new Error("هذا القيد مرتبط بتعديل حركة مخزون. عدّل أو صفّر الحركة من شاشة حركة المخزن بدل فك ترحيل القيد مباشرة.");
    if(firstTarget.inventoryMovementReversal)throw new Error("هذا القيد عكس تسوية مخزنية ومرتبط بحركة صنف. لا تفك ترحيله منفردًا؛ يلزم معالجة ربط العكس من شاشة المخزون أولًا.");
@@ -5648,6 +5652,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
    const preview=await buildFiscalYearClosePreview(year,retainedCode,docId);
    if(!preview.ready)throw new Error("توقّف اعتماد الإقفال؛ ظهرت موانع جديدة أو تغيّرت بيانات السنة: "+preview.blockers.map(item=>item.label+": "+item.detail).join("؛ "));
    if(String(doc.fiscalCloseLineSignature||"")!==String(preview.lineSignature||""))throw new Error("تغيرت أرصدة الإيرادات أو المصروفات بعد إنشاء مسودة الإقفال. أعد المعاينة وأنشئ قيدًا جديدًا قبل الاعتماد.");
+   if(String(doc.date||"")!==year+"-12-31"||String(doc.currency||"")!=="EGP"||JSON.stringify(fiscalCloseLineSignature(doc.lines))!==String(preview.lineSignature||""))throw new Error("تم تعديل تاريخ أو عملة أو أسطر قيد الإقفال بعد المعاينة. أعد إنشاء مسودة جديدة قبل الاعتماد.");
    const savedSourceIds=(Array.isArray(doc.fiscalCloseSourceJournalIds)?doc.fiscalCloseSourceJournalIds:[]).map(String).sort();
    if(JSON.stringify(savedSourceIds)!==JSON.stringify(preview.sourceJournalIds))throw new Error("تغيرت القيود المرحلة خلال السنة بعد إنشاء المسودة. أعد معاينة الإقفال قبل الاعتماد.");
    const chart=(await adminRead("chartOfAccounts"))||{},centers=(await adminRead("costCenters"))||{};
