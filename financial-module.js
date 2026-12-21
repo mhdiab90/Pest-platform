@@ -8347,6 +8347,27 @@ const yearCloseContent=()=>{
   ),
   h('p',{className:'text-xs text-slate-600'},'فترة الإقفال: '+String(preview.period&&preview.period.from||year+'-01-01')+' إلى '+String(preview.period&&preview.period.to||year+'-12-31')+' — العملة: الجنيه المصري.')
  ):null;
+
+ const carryForwardPanel=closedRecord?panel(
+  'مقارنة الأرصدة الختامية والافتتاحية',
+  'يعرض التقرير أرصدة الأصول والالتزامات وحقوق الملكية في 31 ديسمبر '+year+' بوصفها أرصدة افتتاحية في 1 يناير '+String(Number(year)+1)+'. تُستمد الأرصدة من الأستاذ العام التراكمي ولا يُنشأ قيد افتتاحي مكرر.',
+  carryForwardAvailable
+   ?table(
+    ['كود','الحساب','ختامي مدين','ختامي دائن','افتتاحي مدين','افتتاحي دائن','فرق الرصيد'],
+    carryForwardTableRows.concat([
+     h('tr',{className:'border-t bg-slate-100 font-bold'},
+      h('td',{colSpan:2,className:'p-2'},'الإجمالي'),
+      h('td',{className:'p-2 text-end'},fmt(carryForwardTotal.closingDebit)),
+      h('td',{className:'p-2 text-end'},fmt(carryForwardTotal.closingCredit)),
+      h('td',{className:'p-2 text-end'},fmt(carryForwardTotal.openingDebit)),
+      h('td',{className:'p-2 text-end'},fmt(carryForwardTotal.openingCredit)),
+      h('td',{className:'p-2 text-end '+(Math.abs(carryForwardTotal.variance)>0.01?'text-rose-700':'text-emerald-700')},fmt(carryForwardTotal.variance))
+     )
+    ]),
+    {maxHeight:'min(45dvh, 420px)'}
+   )
+   :h('p',{className:'text-sm text-amber-800'},'لا يمكن عرض المقارنة لأن فترة التقارير المحملة تنتهي قبل ديسمبر '+year+'. غيّر نهاية الفترة إلى '+year+'-12 أو ما بعدها.')
+ ):null;
  return panel('إقفال السنة المالية','السنة المالية ثابتة من 1 يناير إلى 31 ديسمبر. تتم مراجعة الجاهزية ومعاينة القيد أولًا، ثم إرسال مسودة مستقلة للمراجعة. لا يُرحّل قيد الإقفال ولا تُقفل السنة قبل اعتماد المراجع بنجاح.',h('div',{className:'space-y-3'},
   h('div',{className:'grid md:grid-cols-3 gap-3 items-end'},
    field('السنة المالية',closeYear,value=>{setCloseYear(String(value||'').slice(0,4));setClosePreview(null);setCloseManualChecks({bankReconciliation:false,taxReview:false,fixedAssetReview:false,custodyReview:false,inventoryReview:false});}),
@@ -8355,7 +8376,7 @@ const yearCloseContent=()=>{
   ),
   !equityAccounts.length?h('p',{className:'rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900'},'لا يوجد حساب أرباح مرحلة مستقل. أضف حساب حقوق ملكية باسم «أرباح مرحلة» أو «أرباح محتجزة» من دليل الحسابات. لا تستخدم حساب 3100 الخاص برأس المال والأرصدة الافتتاحية.'):null,
   closedRecord?h('p',{className:'rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900'},'السنة '+year+' مقفلة بقيد رقم '+String(closedRecord.journalNumber||closedRecord.journalId)+'.'):null,
-  closedRecord?panel('مقارنة الأرصدة الختامية والافتتاحية','يعرض التقرير أرصدة الأصول والالتزامات وحقوق الملكية في 31 ديسمبر '+year+' بوصفها أرصدة افتتاحية في 1 يناير '+String(Number(year)+1)+'. تُستمد الأرصدة من الأستاذ العام التراكمي ولا يُنشأ قيد افتتاحي مكرر.',carryForwardAvailable?table(['كود','الحساب','ختامي مدين','ختامي دائن','افتتاحي مدين','افتتاحي دائن','فرق الرصيد'],carryForwardTableRows.concat([h('tr',{className:'border-t bg-slate-100 font-bold'},h('td',{colSpan:2,className:'p-2'},'الإجمالي'),h('td',{className:'p-2 text-end'},fmt(carryForwardTotal.closingDebit)),h('td',{className:'p-2 text-end'},fmt(carryForwardTotal.closingCredit)),h('td',{className:'p-2 text-end'},fmt(carryForwardTotal.openingDebit)),h('td',{className:'p-2 text-end'},fmt(carryForwardTotal.openingCredit)),h('td',{className:'p-2 text-end '+(Math.abs(carryForwardTotal.variance)>0.01?'text-rose-700':'text-emerald-700')},fmt(carryForwardTotal.variance)))],{maxHeight:'min(45dvh, 420px)'}):h('p',{className:'text-sm text-amber-800'},'لا يمكن عرض المقارنة لأن فترة التقارير المحملة تنتهي قبل ديسمبر '+year+'. غيّر نهاية الفترة إلى '+year+'-12 أو ما بعدها.')):null,
+  carryForwardPanel,
   pendingRequest?h('p',{className:'rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900'},'يوجد قيد إقفال للسنة '+year+' برقم '+String(pendingRequest.journalNumber||pendingRequest.documentId)+' بانتظار المراجعة والاعتماد. لم تُقفل السنة ولم يتغير الأستاذ أو الرصيد بعد.'):null,
   statusCard,
   preview?table(['الفحص','الحالة','التفاصيل'],checkRows,{hideSearch:true,maxHeight:'min(45dvh, 420px)'}):h('p',{className:'text-xs text-slate-500'},'ابدأ بفحص الجاهزية لتحميل بيانات السنة من الخادم. لا تعتمد معاينة قديمة بعد تعديل القيود أو دليل الحسابات.'),
