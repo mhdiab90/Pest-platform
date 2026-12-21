@@ -488,7 +488,7 @@ function FinanceModule(props){
  const legacyImportDocumentsRequestRef=React.useRef(0);
  const [journalModal,setJournalModal]=React.useState(null),[journalModalDraft,setJournalModalDraft]=React.useState(null),[journalModalAutoBalance,setJournalModalAutoBalance]=React.useState(null);
  const [clients,setClients]=React.useState([]),[vendors,setVendors]=React.useState([]),[projects,setProjects]=React.useState([]);
- const [period,setPeriod]=React.useState({from:today().slice(0,7),to:today().slice(0,7)}),[report,setReport]=React.useState('trial'),[agingAsOf,setAgingAsOf]=React.useState(today()),[closeYear,setCloseYear]=React.useState(String(today()).slice(0,4)),[closeRetainedCode,setCloseRetainedCode]=React.useState(''),[closedYears,setClosedYears]=React.useState([]),[closeRequests,setCloseRequests]=React.useState([]),[closePreview,setClosePreview]=React.useState(null),[closeManualChecks,setCloseManualChecks]=React.useState({bankReconciliation:false,taxReview:false,fixedAssetReview:false,custodyReview:false}),[closeBusy,setCloseBusy]=React.useState(false),[creditSourceId,setCreditSourceId]=React.useState(''),[creditReason,setCreditReason]=React.useState(''),[creditGoods,setCreditGoods]=React.useState(true),[creditRows,setCreditRows]=React.useState([]),[creditBusy,setCreditBusy]=React.useState(false);
+ const [period,setPeriod]=React.useState({from:today().slice(0,7),to:today().slice(0,7)}),[report,setReport]=React.useState('trial'),[agingAsOf,setAgingAsOf]=React.useState(today()),[closeYear,setCloseYear]=React.useState(String(today()).slice(0,4)),[closeRetainedCode,setCloseRetainedCode]=React.useState(''),[closedYears,setClosedYears]=React.useState([]),[closeRequests,setCloseRequests]=React.useState([]),[closePreview,setClosePreview]=React.useState(null),[closeManualChecks,setCloseManualChecks]=React.useState({bankReconciliation:false,taxReview:false,fixedAssetReview:false,custodyReview:false,inventoryReview:false}),[closeBusy,setCloseBusy]=React.useState(false),[creditSourceId,setCreditSourceId]=React.useState(''),[creditReason,setCreditReason]=React.useState(''),[creditGoods,setCreditGoods]=React.useState(true),[creditRows,setCreditRows]=React.useState([]),[creditBusy,setCreditBusy]=React.useState(false);
  const [taxPeriod,setTaxPeriod]=React.useState(()=>({from:today().slice(0,7)+'-01',to:today()})),[taxReportDocuments,setTaxReportDocuments]=React.useState([]),[taxReportJournals,setTaxReportJournals]=React.useState([]),[taxReportLoading,setTaxReportLoading]=React.useState(false),[taxReportLoaded,setTaxReportLoaded]=React.useState(false),[taxReportError,setTaxReportError]=React.useState(''),[taxExportType,setTaxExportType]=React.useState('all');
  const [assignmentItems,setAssignmentItems]=React.useState([]),[sentAssignmentItems,setSentAssignmentItems]=React.useState([]),[selectedAssignmentId,setSelectedAssignmentId]=React.useState(''),[assignmentLines,setAssignmentLines]=React.useState([]),[assignmentHeader,setAssignmentHeader]=React.useState({}),[assignmentBusy,setAssignmentBusy]=React.useState(false),[assignmentInstruction,setAssignmentInstruction]=React.useState('مراجعة تصنيف البنود وتحديد الأكواد المخزنية أو حسابات المصروفات'),[assignmentUserUid,setAssignmentUserUid]=React.useState(''),[forwardUserUid,setForwardUserUid]=React.useState(''),[forwardInstruction,setForwardInstruction]=React.useState('استكمال ومراجعة بيانات الفاتورة'),[selectedAssignmentSource,setSelectedAssignmentSource]=React.useState('received'),[assignmentEditInstruction,setAssignmentEditInstruction]=React.useState('');
  const [selected,setSelected]=React.useState(null),[offset,setOffset]=React.useState('6100');
@@ -8255,6 +8255,7 @@ const yearCloseContent=()=>{
   {key:'bankReconciliation',label:'أؤكد مراجعة كشوف البنوك والتسويات البنكية والحركات المعلقة.'},
   {key:'taxReview',label:'أؤكد مراجعة حسابات الضرائب والمدخلات والمخرجات والتسويات.'},
   {key:'fixedAssetReview',label:'أؤكد مراجعة الأصول الثابتة والإهلاك والتسويات المتعلقة بها.'},
+  {key:'inventoryReview',label:'أؤكد مراجعة حركة وتقييم المخزون كما في 31 ديسمبر ومطابقتها مع حساب المخزون في الأستاذ العام.'},
   {key:'custodyReview',label:'أؤكد مراجعة أرصدة العهد والسلف والأطراف التحليلية المرتبطة بها.'}
  ];
  const allManualChecks=manualChecks.every(item=>closeManualChecks[item.key]===true);
@@ -8279,7 +8280,7 @@ const yearCloseContent=()=>{
   try{
    const result=await api('','POST',{action:'previewFiscalYearClose',year:year,retainedEarningsCode:closeRetainedCode});
    setClosePreview(result);
-   setCloseManualChecks({bankReconciliation:false,taxReview:false,fixedAssetReview:false,custodyReview:false});
+   setCloseManualChecks({bankReconciliation:false,taxReview:false,fixedAssetReview:false,custodyReview:false,inventoryReview:false});
    if(result.ready)setNotice('اكتملت الفحوص الآلية دون موانع. راجع قيد الإقفال وأكّد الفحوص اليدوية قبل إرسال المسودة للمراجعة.');
    else setError('توجد موانع تمنع إنشاء مسودة الإقفال. راجع نتائج الفحوص وصحح الملاحظات أولًا.');
   }catch(error){setError(String(error&&error.message||error));}
