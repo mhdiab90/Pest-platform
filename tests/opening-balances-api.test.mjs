@@ -221,6 +221,15 @@ test("due collection for refundable third-party deposits is reviewable and reser
  assert.equal(saved.duePartyType,"securityDepositParty");
  assert.equal(saved.duePartyId,"DEP-1202");
  assert.equal(harness.read("reviewQueue/"+receipt.id).status,"pending_review");
+ const approval=await harness.invoke({action:"review",id:receipt.id,decision:"approve"});
+ assert.equal(approval.status,"posted");
+ const postedJournal=harness.read("journals/"+approval.journalId);
+ const cashLine=postedJournal.lines.find(line=>line.accountCode==="1110");
+ const depositCredit=postedJournal.lines.find(line=>line.accountCode==="1202");
+ assert.equal(cashLine.debit,40);
+ assert.equal(depositCredit.credit,40);
+ assert.equal(depositCredit.partyType,"securityDepositParty");
+ assert.equal(depositCredit.partyId,"DEP-1202");
  await assert.rejects(()=>harness.invoke({
   action:"submitDueCollection",dueSourceJournalId:sourceId,dueSourceLineNo:1,
   date:"2026-12-22",amount:70,cashAccountCode:"1110",description:"محاولة تحصيل أكبر من المتبقي"
