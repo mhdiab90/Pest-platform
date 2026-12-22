@@ -3303,13 +3303,22 @@ async function dispatchFinancialDueCollectionAlerts(env, scheduledTime) {
   });
   candidates.sort((a, b) => a.dueDate.localeCompare(b.dueDate) ||
     a.journalId.localeCompare(b.journalId) || a.lineNo - b.lineNo);
-  const available = new Map(Array.from(balances.entries()).map(([key, value]) =>
-    [key, Math.max(0, Math.round(value * 100) / 100)]));
-  const dueItems = [];
+  const dueGroups = new Map();
   candidates.forEach(item => {
-    const remaining = Math.min(item.amount, available.get(item.groupKey) || 0);
-    available.set(item.groupKey, Math.max(0, Math.round(((available.get(item.groupKey) || 0) - remaining) * 100) / 100));
-    if (remaining > 0.005) dueItems.push({ ...item, remainingAmount: Math.round(remaining * 100) / 100 });
+    if (!dueGroups.has(item.groupKey)) dueGroups.set(item.groupKey, []);
+    dueGroups.get(item.groupKey).push(item);
+  });
+  const dueItems = [];
+  dueGroups.forEach((groupItems, groupKey) => {
+    const totalDue = groupItems.reduce((sum, item) => sum + item.amount, 0);
+    const openBalance = Math.max(0, balances.get(groupKey) || 0);
+    let cleared = Math.max(0, totalDue - openBalance);
+    groupItems.forEach(item => {
+      const clearedFromItem = Math.min(item.amount, cleared);
+      cleared = Math.max(0, cleared - clearedFromItem);
+      const remainingAmount = Math.max(0, item.amount - clearedFromItem);
+      if (remainingAmount > 0.005) dueItems.push({ ...item, remainingAmount: Math.round(remainingAmount * 100) / 100 });
+    });
   });
   if (!dueItems.length) return { sent: 0, dueItems: 0, today };
   const recipients = Object.entries(users || {}).filter(([, user]) => {
