@@ -9454,7 +9454,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   const openingInventoryKeys=new Set();
   openingInventoryLines.forEach((line,index)=>{
    const itemCode=String(line&&line.itemCode||"").trim(),warehouseCode=String(line&&line.warehouseCode||"default").trim()||"default";
-   const quantityText=String(line&&line.quantity??"").trim(),valueText=String(line&&line.value??"").trim();
+   const quantityText=String((line&&line.quantity)??"").trim(),valueText=String((line&&line.value)??"").trim();
    if(!itemCode&&!quantityText&&!valueText)return;
    const item=openingInventoryItems.find(row=>String(row.code)===itemCode);
    const warehouse=warehouseCode==="default"?{code:"default",name:"المخزن الافتراضي"}:openingInventoryWarehouses.find(row=>String(row.code)===warehouseCode);
@@ -9608,7 +9608,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
    openingDateInvalid?h("div",{className:"rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700"},"تاريخ القيد يجب أن يكون قبل "+accountingStartMonth+"-01."):null,
    h("div",{className:"flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-white p-3"},
     h("div",{className:"text-sm text-slate-600"},
-     "عدد سطور الحسابات: "+(openingLines.length-inventoryOpeningRows.length)+" — سطور المخزون: "+openingInventoryRows.length+" — حساب الموازنة سيُضاف آليًا عند الحاجة.",
+     "عدد سطور الحسابات: "+openingLines.length+" — سطور المخزون: "+openingInventoryRows.length+" — حساب الموازنة سيُضاف آليًا عند الحاجة.",
      openingBalanceDraftSavedAt?h("div",{className:"mt-1 text-xs text-emerald-700"},"آخر مسودة محفوظة: "+new Date(openingBalanceDraftSavedAt).toLocaleString("ar-EG")):null,
      openingBalanceDraftLoading?h("div",{className:"mt-1 text-xs text-slate-500"},"جارٍ استرجاع آخر مسودة..."):null
     ),
