@@ -4022,9 +4022,11 @@ test("additional bank analytic accounts can be added under bank control account 
  await invoke("GET","?resource=bootstrap");
  const result=await invoke("POST","",{
   action:"saveMaster",kind:"bankAccounts",
-  item:{code:"BDE-USD-SECOND",name:"حساب بنك دولار إضافي",accountCode:"1120",currency:"USD",active:true}
+  item:{code:"BDE-USD-SECOND",name:"حساب بنك دولار إضافي",accountCode:"1120",currency:"USD",accountNumber:"987654321",iban:"EG00BDEUSD987654321",bankName:"بنك تنمية الصادرات",active:true}
  });
  assert.equal(result.success,true);
  assert.equal(read("bankAccounts/BDE-USD-SECOND").accountCode,"1120");
  assert.equal(read("bankAccounts/BDE-USD-SECOND").currency,"USD");
+ assert.equal(read("bankAccounts/BDE-USD-SECOND").accountNumber,"987654321");
+ assert.equal(read("bankAccounts/BDE-USD-SECOND").iban,"EG00BDEUSD987654321");
 });
