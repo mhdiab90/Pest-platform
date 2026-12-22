@@ -3312,14 +3312,15 @@ async function dispatchFinancialDueCollectionAlerts(env, scheduledTime) {
     if (remaining > 0.005) dueItems.push({ ...item, remainingAmount: Math.round(remaining * 100) / 100 });
   });
   if (!dueItems.length) return { sent: 0, dueItems: 0, today };
-  const scopedPermissions = FINANCIAL_PERMISSION_AREAS.some(key =>
-    users && Object.values(users).some(user => user && user.permissions &&
-      user.permissions[key] && typeof user.permissions[key] === "object"));
   const recipients = Object.entries(users || {}).filter(([, user]) => {
     if (!active(user)) return false;
     if (user.role === "admin") return true;
-    if (scopedPermissions) return hasPermission(user, "financial_accounts", "view");
-    return hasPermission(user, "financial", "view");
+    const permissions = user.permissions || {};
+    const hasScopedPermissions = FINANCIAL_PERMISSION_AREAS.some(key =>
+      permissions[key] && typeof permissions[key] === "object");
+    return hasScopedPermissions
+      ? hasPermission(user, "financial_accounts", "view")
+      : hasPermission(user, "financial", "view");
   }).map(([uid]) => uid).slice(0, 100);
   if (!recipients.length) return { sent: 0, dueItems: dueItems.length, today, reason: "no-accounting-recipients" };
   const notificationId = "FIN-DUE-" + today.replace(/-/g, "");
