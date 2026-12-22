@@ -887,6 +887,14 @@ function FinanceModule(props){
   }catch(e){if(!silent)setError(e.message||String(e));return false;}
   finally{if(!keepBusy)setBusy(false);}
  };
+  const loadDueCollections=async(silent)=>{
+   if(!canFinance("accounts","view"))return [];
+   setDueCollectionsLoading(true);
+   try{const result=await api("?resource=dueCollections");const items=rows(result.items);setDueCollectionItems(items);return items;}
+   catch(error){if(!silent)setError(error.message||String(error));return [];}
+   finally{setDueCollectionsLoading(false);}
+  };
+  React.useEffect(()=>{if(tab==="dueCollections"&&canFinance("accounts","view"))void loadDueCollections(true);},[tab,currentUser&&currentUser.uid]);
   const loadLegacyImportDocuments=async()=>{
   const request=++legacyImportDocumentsRequestRef.current;
   setLegacyImportDocumentsLoading(true);
@@ -9397,28 +9405,28 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
    )
   ):null;
   const accountRows=visibleAccounts.map(account=>{
-   const analytic=Boolean(account.subledgerType),values=openingBalanceValues[account.code]||{},details=openingBalanceDetails[account.code]||[];
-   const accountDebit=analytic?details.reduce((sum,row)=>sum+(row.side==="credit"?0:Math.max(0,amountOf(row.amount)||0)),0):Math.max(0,amountOf(values.debit)||0);
-   const accountCredit=analytic?details.reduce((sum,row)=>sum+(row.side==="credit"?Math.max(0,amountOf(row.amount)||0):0),0):Math.max(0,amountOf(values.credit)||0);
+   const analytic=Boolean(account.subledgerType),cheque=["1130","2140"].includes(String(account.code)),tracked=analytic||cheque,values=openingBalanceValues[account.code]||{},details=openingBalanceDetails[account.code]||[];
+   const accountDebit=tracked?details.reduce((sum,row)=>sum+(row.side==="credit"?0:Math.max(0,amountOf(row.amount)||0)),0):Math.max(0,amountOf(values.debit)||0);
+   const accountCredit=tracked?details.reduce((sum,row)=>sum+(row.side==="credit"?Math.max(0,amountOf(row.amount)||0):0),0):Math.max(0,amountOf(values.credit)||0);
    return h("div",{key:account.code,className:"grid grid-cols-1 md:grid-cols-12 gap-3 items-end rounded-xl border border-slate-200 bg-white p-3"},
     h("div",{className:"md:col-span-4 min-w-0"},
      h("div",{className:"font-extrabold text-slate-800"},account.code+" — "+account.name),
      h("div",{className:"mt-1 flex flex-wrap gap-2 text-xs text-slate-500"},
       h("span",null,({asset:"أصول",liability:"التزامات",equity:"حقوق ملكية",revenue:"إيرادات",expense:"مصروفات"}[account.type]||account.type)),
       h("span",null,account.nature==="credit"?"طبيعته دائن":"طبيعته مدين"),
-      analytic?h("span",{className:"font-bold text-indigo-700"},"تحليلي: "+analyticPartyLabel(account.subledgerType)):null
+      analytic?h("span",{className:"font-bold text-indigo-700"},"تحليلي: "+analyticPartyLabel(account.subledgerType)):cheque?h("span",{className:"font-bold text-indigo-700"},"حساب شيكات — متابعة الاستحقاق"):null
      )
     ),
     h("div",{className:"md:col-span-2"},
-     analytic?button("تفاصيل الأطراف ("+details.filter(row=>row.partyId||row.amount).length+")",()=>setOpeningDetailAccount(account.code),"muted"):
+     tracked?button((analytic?"تفاصيل الأطراف":"تفاصيل الشيكات")+" ("+details.filter(row=>row.partyId||row.amount||row.dueDate||row.checkNumber).length+")",()=>setOpeningDetailAccount(account.code),"muted"):
       h("div",{className:"rounded-lg border border-dashed border-slate-200 bg-slate-50 px-2 py-2 text-xs text-slate-500 text-center"},"رصيد مباشر")
     ),
     h("div",{className:"md:col-span-3"},
-     analytic?h("div",{className:"rounded-lg border bg-slate-50 px-3 py-2"},h("div",{className:"text-xs text-slate-500"},"إجمالي المدين"),h("b",{className:"tabular-nums"},fmt(accountDebit))):
+     tracked?h("div",{className:"rounded-lg border bg-slate-50 px-3 py-2"},h("div",{className:"text-xs text-slate-500"},"إجمالي المدين"),h("b",{className:"tabular-nums"},fmt(accountDebit))):
       field("مدين",values.debit||"",value=>setOpeningBalanceValues(previous=>Object.assign({},previous,{[account.code]:Object.assign({},previous[account.code]||{},{debit:value})})),"number",{min:"0"})
     ),
     h("div",{className:"md:col-span-3"},
-     analytic?h("div",{className:"rounded-lg border bg-slate-50 px-3 py-2"},h("div",{className:"text-xs text-slate-500"},"إجمالي الدائن"),h("b",{className:"tabular-nums"},fmt(accountCredit))):
+     tracked?h("div",{className:"rounded-lg border bg-slate-50 px-3 py-2"},h("div",{className:"text-xs text-slate-500"},"إجمالي الدائن"),h("b",{className:"tabular-nums"},fmt(accountCredit))):
       field("دائن",values.credit||"",value=>setOpeningBalanceValues(previous=>Object.assign({},previous,{[account.code]:Object.assign({},previous[account.code]||{},{credit:value})})),"number",{min:"0"})
     )
    );
