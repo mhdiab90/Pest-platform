@@ -160,8 +160,7 @@ test("bank opening balances always post to the Egyptian-pound BDE-EGP analytic",
  assert.equal(result.status,"pending_review");
  const journal=harness.read("documents/"+result.id);
  const bankLines=journal.lines.filter(line=>line.accountCode==="1120");
- assert.equal(bankLines.length,1);
- assert.equal(bankLines[0].partyType,"bankAccount");
- assert.equal(bankLines[0].partyId,"BDE-EGP");
- assert.equal(bankLines[0].debit,180);
+ assert.equal(bankLines.length,2);
+ assert.ok(bankLines.every(line=>line.partyType==="bankAccount"&&line.partyId==="BDE-EGP"));
+ assert.deepEqual(bankLines.map(line=>line.debit).sort((a,b)=>a-b),[80,100]);
 });
