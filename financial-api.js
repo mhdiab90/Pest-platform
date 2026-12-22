@@ -2915,10 +2915,14 @@ export async function handleFinancialRequest(ctx){
   if(stockIssueDraft){if(!hasFinanceArea("inventory","edit")&&!hasFinanceArea("inventory","add"))throw new Error("تعديل مسودة إذن الصرف يتطلب صلاحية تعديل أو إضافة المخزون.");}
   else requireFinanceArea("review","edit");
   if(!previous||previous.type!=="journal"||(!["pending_review","needs_correction"].includes(previous.status)&&!stockIssueDraft))throw new Error("القيد غير متاح للتعديل داخل قائمة المراجعة أو مسودة الصرف.");
-  if(previous.inventoryMovementChange&&Array.isArray(body.lines))throw new Error("قيد تسوية المخزون مرتبط بتعديل حركة محدد؛ لا يمكن تغيير سطوره المحاسبية يدويًا.");
+  if((previous.inventoryMovementChange||previous.inventoryOpeningBalancesChange)&&Array.isArray(body.lines))throw new Error("القيد مرتبط بحركة مخزون محددة؛ لا يمكن تغيير سطوره المحاسبية يدويًا.");
   const editable=body.journal&&typeof body.journal==="object"&&!Array.isArray(body.journal)?body.journal:{};
   const next={...previous};
-  if(Object.prototype.hasOwnProperty.call(editable,"date"))next.date=date(editable.date);
+  if(Object.prototype.hasOwnProperty.call(editable,"date")){
+   const nextDate=date(editable.date);
+   if(previous.inventoryOpeningBalancesChange&&nextDate!==String(previous.date||""))throw new Error("لا يمكن تغيير تاريخ قيد أرصدة المخزون الافتتاحية بعد إنشائه؛ أعد إدخالها بالتاريخ الصحيح.");
+   next.date=nextDate;
+  }
   await assertFinancialRecordYearOpen(next);
   if(Object.prototype.hasOwnProperty.call(editable,"description"))next.description=txt(editable.description,500);
   if(Object.prototype.hasOwnProperty.call(editable,"reference"))next.reference=txt(editable.reference,120);
@@ -3008,7 +3012,9 @@ export async function handleFinancialRequest(ctx){
   const scalar=(value,max)=>String(value===undefined||value===null?"":value).trim().slice(0,max);
   const sourceValues=body.values&&typeof body.values==="object"&&!Array.isArray(body.values)?body.values:{};
   const sourceDetails=body.details&&typeof body.details==="object"&&!Array.isArray(body.details)?body.details:{};
-  const values={},details={};let detailCount=0;
+  const sourceInventoryLines=Array.isArray(body.inventoryLines)?body.inventoryLines:[];
+  if(sourceInventoryLines.length>500)throw new Error("لا يمكن أن تتجاوز مسودة أرصدة المخزون 500 سطر.");
+  const values={},details={},inventoryLines=[];let detailCount=0;
   Object.entries(sourceValues).slice(0,500).forEach(([rawCode,value])=>{
    const accountCode=scalar(rawCode,32);
    if(!/^[A-Za-z0-9_-]{1,32}$/.test(accountCode)||!value||typeof value!=="object"||Array.isArray(value))return;
@@ -3032,16 +3038,22 @@ export async function handleFinancialRequest(ctx){
    });
    if(safeItems.length)details[accountCode]=safeItems;
   });
+  sourceInventoryLines.forEach(row=>{
+   detailCount++;
+   if(detailCount>1999)throw new Error("عدد تفاصيل المسودة تجاوز 1,999 سطرًا.");
+   const line=row&&typeof row==="object"&&!Array.isArray(row)?row:{};
+   inventoryLines.push({itemCode:scalar(line.itemCode,120),warehouseCode:scalar(line.warehouseCode||"default",120),quantity:scalar(line.quantity,64),value:scalar(line.value,64)});
+  });
   const previous=(await adminRead("openingBalancesDrafts/"+ownerKey))||{};
   const draft={
    id:"OPENING-DRAFT-"+ownerKey,ownerUid,date:scalar(body.date,10),
-   values,details,status:"draft",
+   values,details,inventoryLines,status:"draft",
    createdAt:previous.createdAt||now,createdBy:previous.createdBy||claims.sub,
    updatedAt:now,updatedBy:claims.sub
   };
   const updates={};
   updates["openingBalancesDrafts/"+ownerKey]=draft;
-  updates["audit/"+uid("AUD")]={action:"save_opening_balances_draft",draftId:draft.id,detailCount,accountCount:Object.keys(values).length+Object.keys(details).length,uid:claims.sub,createdAt:now};
+  updates["audit/"+uid("AUD")]={action:"save_opening_balances_draft",draftId:draft.id,detailCount,accountCount:Object.keys(values).length+Object.keys(details).length,inventoryLineCount:inventoryLines.length,uid:claims.sub,createdAt:now};
   await adminPatch(updates);
   return {success:true,draftId:draft.id,status:"draft",updatedAt:draft.updatedAt,detailCount};
  }
@@ -3049,13 +3061,16 @@ export async function handleFinancialRequest(ctx){
   requireFinanceArea("journal","add");
   const openingDate=date(body.date);await assertYearOpen(openingDate);const configuredStart=String(await adminRead("settings/accountingStartMonth")||"");
   if(/^(\d{4})-(\d{2})$/.test(configuredStart)&&openingDate>=configuredStart+"-01")throw new Error("يجب أن يسبق تاريخ الأرصدة الافتتاحية بداية الفترة المحاسبية ("+configuredStart+"-01).");
-  const [chart,centers,allJournals,allDocuments,bankAccounts]=await Promise.all([
-   adminRead("chartOfAccounts"),adminRead("costCenters"),adminRead("journals"),adminRead("documents"),adminRead("bankAccounts")
+  const [chart,centers,allJournals,allDocuments,bankAccounts,items,warehouses,allMovements,inventoryBalances]=await Promise.all([
+   adminRead("chartOfAccounts"),adminRead("costCenters"),adminRead("journals"),adminRead("documents"),adminRead("bankAccounts"),
+   adminRead("items"),adminRead("warehouses"),adminRead("inventory/movements"),adminRead("inventory/balances")
   ]);
   const existing=[...Object.values(allJournals||{}),...Object.values(allDocuments||{})].find(record=>record&&(record.openingBalance===true||record.sourceType==="openingBalance")&&!["cancelled","deleted","rejected"].includes(String(record.status||"")));
   if(existing)throw new Error("تم إنشاء قيد الأرصدة الافتتاحية بالفعل برقم "+String(existing.number||existing.id)+". لا يمكن إنشاء قيد افتتاحي مكرر.");
-  if(!Array.isArray(body.lines)||!body.lines.length)throw new Error("أدخل رصيد حساب واحدًا على الأقل.");
-  if(body.lines.length>1999)throw new Error("لا يمكن أن يتجاوز الإدخال 1,999 سطرًا قبل إضافة الحساب الموازن.");
+  const sourceOpeningInventoryLines=Array.isArray(body.inventoryLines)?body.inventoryLines:[];
+  if(!Array.isArray(body.lines)||(!body.lines.length&&!sourceOpeningInventoryLines.length))throw new Error("أدخل رصيد حساب أو رصيد مخزون واحدًا على الأقل.");
+  if(body.lines.length+sourceOpeningInventoryLines.length>1999)throw new Error("لا يمكن أن يتجاوز إجمالي سطور الأرصدة الافتتاحية 1,999 سطرًا قبل إضافة الحساب الموازن.");
+  if(sourceOpeningInventoryLines.length)requireFinanceArea("inventory","add");
   const openingLines=body.lines.map((line,index)=>{
    if(!line||typeof line!=="object"||Array.isArray(line))throw new Error("بيانات السطر "+(index+1)+" غير صحيحة.");
    const accountCode=txt(line.accountCode||"",32);
@@ -3085,6 +3100,60 @@ export async function handleFinancialRequest(ctx){
    for(const key of ["checkNumber","dueReference"])if(Object.prototype.hasOwnProperty.call(line,key))row[key]=txt(line[key]||"",120);
    return row;
   }).filter(line=>line.debit>0||line.credit>0);
+  const inventoryOpeningLines=[];let inventoryOpeningChange=null;
+  if(sourceOpeningInventoryLines.length){
+   const inventoryAccount=(chart||{})["1300"];
+   if(!inventoryAccount||inventoryAccount.isGroup||inventoryAccount.active===false||inventoryAccount.type!=="asset")throw new Error("حساب مراقبة المخزون 1300 غير موجود أو غير نشط أو غير قابل للترحيل.");
+   const seenOpeningStock=new Set(),openingMovementRows=[];
+   const currentStockTotal=inventorySubledgerTotal(inventoryBalances||{}),currentInventoryLedger=inventoryLedgerControlValue(allJournals||{});
+   if(Math.abs(currentStockTotal.value-currentInventoryLedger)>0.01)throw new Error("لا يمكن إضافة المخزون الافتتاحي قبل مطابقة إجمالي أرصدة المخازن مع حساب 1300. راجع مطابقة المخزون أولًا.");
+   for(let index=0;index<sourceOpeningInventoryLines.length;index++){
+    const input=sourceOpeningInventoryLines[index];
+    if(!input||typeof input!=="object"||Array.isArray(input))throw new Error("بيانات رصيد المخزون الافتتاحي في السطر "+(index+1)+" غير صحيحة.");
+    const itemCode=id(input.itemCode||""),warehouseCode=id(input.warehouseCode||"default"),quantity=num(input.quantity),value=num(input.value);
+    const item=(items||{})[itemCode],warehouse=warehouseCode==="default"?{code:"default",name:"المخزن الافتراضي"}:(warehouses||{})[warehouseCode];
+    if(!itemCode||!item||item.active===false)throw new Error("اختر صنفًا موجودًا ونشطًا في السطر "+(index+1)+".");
+    if(!warehouse||warehouse.active===false)throw new Error("اختر مخزنًا موجودًا ونشطًا في السطر "+(index+1)+".");
+    if(!Number.isFinite(quantity)||quantity<=0)throw new Error("الكمية الافتتاحية يجب أن تكون أكبر من صفر في السطر "+(index+1)+".");
+    if(!Number.isFinite(value)||value<=0)throw new Error("القيمة الافتتاحية يجب أن تكون أكبر من صفر في السطر "+(index+1)+".");
+    const stockKey=warehouseCode+"|"+itemCode;
+    if(seenOpeningStock.has(stockKey))throw new Error("لا تكرر الصنف نفسه في المخزن نفسه ضمن الأرصدة الافتتاحية: "+itemCode+" / "+warehouseCode+".");
+    seenOpeningStock.add(stockKey);
+    const movementEntries=inventoryMovementEntries(allMovements||{},warehouseCode,itemCode);
+    const activeEntries=movementEntries.filter(([,movement])=>inventoryMovementIsActive(movement));
+    if(activeEntries.some(([,movement])=>String(movement.date||"")<=openingDate))throw new Error("توجد حركات سابقة أو في تاريخ الرصيد الافتتاحي للصنف "+itemCode+" في المخزن "+warehouseCode+". يجب أن يكون تاريخ رصيد الافتتاح أسبق من أول حركة للصنف.");
+    const stored=(inventoryBalances&&inventoryBalances[warehouseCode]&&inventoryBalances[warehouseCode][itemCode])||{quantity:0,value:0,averageCost:0};
+    const movementQuantity=rnd(activeEntries.reduce((sum,[,movement])=>sum+Number(movement.quantity||0),0));
+    const movementValue=rnd(activeEntries.reduce((sum,[,movement])=>sum+Number(movement.value||0),0));
+    if(Math.abs(movementQuantity-Number(stored.quantity||0))>0.005||Math.abs(movementValue-Number(stored.value||0))>0.01)throw new Error("رصيد الصنف "+itemCode+" في المخزن "+warehouseCode+" لا يطابق حركاته الحالية. عالج الفرق قبل إدخال الرصيد الافتتاحي.");
+    const movementId=uid("MOVOPEN"),afterMovement={
+     id:movementId,date:openingDate,kind:"purchase",quantity,value,unitCost:rnd(value/quantity),
+     itemCode,warehouseCode,description:"رصيد مخزون افتتاحي",openingBalance:true,sourceType:"openingBalance",
+     createdAt:now,createdBy:claims.sub
+    };
+    const proposedMovements=Object.assign({},allMovements||{},{[movementId]:afterMovement});
+    const proposedReplay=replayInventoryMovements(proposedMovements,warehouseCode,itemCode,null);
+    openingMovementRows.push({
+     movementId,itemCode,warehouseCode,quantity,value,unitCost:afterMovement.unitCost,
+     movementSignature:inventoryMovementSignature(movementEntries),
+     balanceSnapshot:{quantity:Number(stored.quantity||0),value:Number(stored.value||0),averageCost:Number(stored.averageCost||0)},
+     afterMovement
+    });
+    inventoryOpeningLines.push({
+     accountCode:"1300",
+     description:"رصيد مخزون افتتاحي — "+String(item.name||itemCode)+" / "+String(warehouse.name||warehouseCode),
+     debit:value,credit:0,itemCode,warehouseCode
+    });
+    if(!Number.isFinite(proposedReplay.balance.quantity)||!Number.isFinite(proposedReplay.balance.value))throw new Error("تعذر احتساب الرصيد الافتتاحي للصنف "+itemCode+" في المخزن "+warehouseCode+".");
+   }
+   const totalOpeningValue=rnd(openingMovementRows.reduce((sum,line)=>sum+line.value,0));
+   inventoryOpeningChange={
+    date:openingDate,lines:openingMovementRows,totalValue:totalOpeningValue,
+    totalStockValueSnapshot:currentStockTotal.value,
+    inventoryLedgerValueSnapshot:currentInventoryLedger
+   };
+   openingLines.push(...inventoryOpeningLines);
+  }
   if(!openingLines.length)throw new Error("إجمالي الأرصدة المدخلة يساوي صفرًا.");
   const initialBalance=balance(openingLines),offset=initialBalance.difference,openingAccount=(chart||{})["3900"];
   if(Math.abs(offset)>0.01&&(!openingAccount||openingAccount.isGroup||openingAccount.active===false||openingAccount.type!=="equity"))throw new Error("حساب 3900 — موازنة الأرصدة الافتتاحية غير موجود أو غير نشط أو غير قابل للترحيل.");
@@ -3093,7 +3162,9 @@ export async function handleFinancialRequest(ctx){
    id:journalId,number:journalNumberFor(openingDate,journalId),type:"journal",sourceType:"manual",openingBalance:true,
    date:openingDate,description:txt(body.description||"قيد الأرصدة الافتتاحية",500),
    reference:txt(body.reference||("OPENING-"+openingDate),120),currency:"EGP",
-   lines:normalizeJournalAnalyticLines(openingLines,chart||{}),createdAt:now,createdBy:claims.sub,
+   lines:normalizeJournalAnalyticLines(openingLines,chart||{}),
+   ...(inventoryOpeningChange?{inventoryOpeningBalancesChange:inventoryOpeningChange}:{}),
+   createdAt:now,createdBy:claims.sub,
    createdByName:txt(profile.fullName||profile.username||profile.email,120),status:"pending_review"
   };
   const validation=validateJournal(journal,chart||{},centers||{});
@@ -3630,16 +3701,17 @@ export async function handleFinancialRequest(ctx){
    const reversalId=uid("REV-JRN"),reversalDate=date(body.date||new Date().toISOString().slice(0,10));
     await assertYearOpen(reversalDate);
    const touchesInventoryControl=(original.lines||[]).some(line=>String(line.accountCode||"")==="1300"&&(Math.abs(Number(line.debit||0))>0.005||Math.abs(Number(line.credit||0))>0.005));
-   const inventoryChange=original.inventoryMovementChange||null;
-   if(touchesInventoryControl&&!inventoryChange)throw new Error("لا يمكن عكس قيد يؤثر على حساب المخزون 1300 دون حركة مخزنية مرتبطة. عالج القيد من شاشة المخزون أو اربطه بحركته أولًا.");
+   const inventoryChange=original.inventoryMovementChange||null,openingInventoryChange=original.inventoryOpeningBalancesChange||null;
+   if(touchesInventoryControl&&!inventoryChange&&!openingInventoryChange)throw new Error("لا يمكن عكس قيد يؤثر على حساب المخزون 1300 دون حركة مخزنية مرتبطة. عالج القيد من شاشة المخزون أو اربطه بحركته أولًا.");
    if(inventoryChange&&(inventoryChange.mode!=="setBalance"||!inventoryChange.afterMovement))throw new Error("عكس نوع حركة المخزون المرتبط بهذا القيد غير مدعوم آليًا. استخدم إجراء العكس من شاشة المخزون.");
+   const inventoryOpeningBalancesReversal=openingInventoryChange?{originalJournalId:originalId,movements:(openingInventoryChange.lines||[]).map(line=>({movementId:String(line.movementId||""),itemCode:String(line.itemCode||""),warehouseCode:String(line.warehouseCode||"default")}))}:null;
    const lines=(original.lines||[]).map(line=>({...line,debit:Number(line.credit||0),credit:Number(line.debit||0),description:txt(line.description||original.description||"",250)+" — عكس"}));
    const inventoryMovementReversal=inventoryChange?{
     originalJournalId:originalId,movementId:String(inventoryChange.movementId||""),
     itemCode:String(inventoryChange.itemCode||""),warehouseCode:String(inventoryChange.warehouseCode||"default"),
     mode:String(inventoryChange.mode||"")
    }:null;
-   const journal={id:reversalId,type:"journal",date:reversalDate,description:txt(body.description||("قيد عكسي للقيد "+originalId+" — "+(original.description||"")),500),reference:txt(body.reference||original.reference||originalId,120),currency:original.currency||"EGP",lines,sourceType:"journalReversal",reversalOf:originalId,inventoryMovementReversal,createdAt:now,createdBy:claims.sub,createdByName:txt(profile.fullName||profile.username||profile.email,120)};
+   const journal={id:reversalId,type:"journal",date:reversalDate,description:txt(body.description||("قيد عكسي للقيد "+originalId+" — "+(original.description||"")),500),reference:txt(body.reference||original.reference||originalId,120),currency:original.currency||"EGP",lines,sourceType:"journalReversal",reversalOf:originalId,inventoryMovementReversal,inventoryOpeningBalancesReversal,createdAt:now,createdBy:claims.sub,createdByName:txt(profile.fullName||profile.username||profile.email,120)};
    if(journal.currency!=="EGP")throw new Error("القيود متعددة العملات وأسعار الصرف غير مفعّلة بعد.");
    const chart=(await adminRead("chartOfAccounts"))||{},centers=(await adminRead("costCenters"))||{};
    journal.lines=normalizeJournalAnalyticLines(journal.lines,chart);
@@ -3976,7 +4048,8 @@ export async function handleFinancialRequest(ctx){
    if(!firstTarget||firstTarget.type!=="journal")throw new Error("القيد المطلوب فك ترحيله غير موجود.");
     await assertFinancialRecordYearOpen(firstTarget);
    if(firstTarget.inventoryMovementChange)throw new Error("هذا القيد مرتبط بتعديل حركة مخزون. عدّل أو صفّر الحركة من شاشة حركة المخزن بدل فك ترحيل القيد مباشرة.");
-   if(firstTarget.inventoryMovementReversal)throw new Error("هذا القيد عكس تسوية مخزنية ومرتبط بحركة صنف. لا تفك ترحيله منفردًا؛ يلزم معالجة ربط العكس من شاشة المخزون أولًا.");
+   if(firstTarget.inventoryOpeningBalancesChange)throw new Error("هذا القيد مرتبط بأرصدة مخزون افتتاحية. لا تفك ترحيله منفردًا؛ أنشئ قيدًا عكسيًا حتى تنعكس الكميات والقيم في المخازن.");
+   if(firstTarget.inventoryMovementReversal||firstTarget.inventoryOpeningBalancesReversal)throw new Error("هذا القيد عكس حركة مخزون ومرتبط بحركة صنف. لا تفك ترحيله منفردًا؛ يلزم معالجة العكس من شاشة المخزون أولًا.");
    const familyMap=new Map(),pendingIds=[journalId];
    while(pendingIds.length){
     const currentId=id(pendingIds.shift());
@@ -4254,7 +4327,8 @@ export async function handleFinancialRequest(ctx){
     if(!firstTarget||firstTarget.type!=="journal")throw new Error("قيد اليومية المطلوب حذفه غير موجود.");
     await assertFinancialRecordYearOpen(firstTarget);
     if(firstTarget.inventoryMovementChange)throw new Error("هذا القيد مرتبط بتعديل حركة مخزون. عدّل أو صفّر الحركة من شاشة حركة المخزن بدل حذف قيد التسوية مباشرة.");
-    if(firstTarget.inventoryMovementReversal)throw new Error("هذا القيد عكس تسوية مخزنية ومرتبط بحركة صنف. لا تحذف القيد منفردًا؛ يلزم معالجة ربط العكس من شاشة المخزون أولًا.");
+    if(firstTarget.inventoryOpeningBalancesChange&&firstTarget.status==="posted")throw new Error("هذا القيد المرحّل مرتبط بأرصدة مخزون افتتاحية؛ لا تحذفه منفردًا. أنشئ قيدًا عكسيًا لمعالجة المخزون والأستاذ معًا.");
+    if(firstTarget.inventoryMovementReversal||firstTarget.inventoryOpeningBalancesReversal)throw new Error("هذا القيد عكس حركة مخزون ومرتبط بحركة صنف. لا تحذف القيد منفردًا؛ يلزم معالجة ربط العكس من شاشة المخزون أولًا.");
     const allJournalRecords=new Map();
     Object.entries(allDocuments||{}).forEach(([key,value])=>{if(value&&value.type==="journal")allJournalRecords.set(String(value.id||key),{record:value,posted:false});});
     Object.entries(allPosted||{}).forEach(([key,value])=>{if(value&&typeof value==="object")allJournalRecords.set(String(value.id||key),{record:{...value,type:"journal"},posted:value.status==="posted"});});
@@ -5737,7 +5811,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
    const chart=(await adminRead("chartOfAccounts"))||{},centers=(await adminRead("costCenters"))||{};
    const hasInventoryControlEffect=(doc.lines||[]).some(line=>String(line.accountCode||"")==="1300"&&(Math.abs(Number(line.debit||0))>0.005||Math.abs(Number(line.credit||0))>0.005));
    const linkedInventorySources=new Set(["invoice","creditNote","salesInvoiceCogs","salesInvoiceCogsReversal","stockIssue","stockIssueReversal","legacyImport"]);
-   if(hasInventoryControlEffect&&!doc.inventoryMovementChange&&!doc.stockIssueChange&&!doc.inventoryMovementReversal&&!linkedInventorySources.has(String(doc.sourceType||"")))throw new Error("لا يمكن اعتماد قيد على حساب المخزون 1300 دون ربطه بحركة مخزنية. استخدم شاشة المخازن لإنشاء الحركة والقيد معًا.");
+   if(hasInventoryControlEffect&&!doc.inventoryMovementChange&&!doc.stockIssueChange&&!doc.inventoryMovementReversal&&!doc.inventoryOpeningBalancesChange&&!doc.inventoryOpeningBalancesReversal&&!linkedInventorySources.has(String(doc.sourceType||"")))throw new Error("لا يمكن اعتماد قيد على حساب المخزون 1300 دون ربطه بحركة مخزنية. استخدم شاشة المخازن لإنشاء الحركة والقيد معًا.");
    if(doc.stockIssueChange)validateStockIssueApprovalFields(doc,chart);
    const v=validateJournal(doc,chart,centers);
    v.errors.push(...await financingPartyRegistryErrors(doc.lines,adminRead));
@@ -5851,6 +5925,37 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
 
      }
 
+     if(doc.inventoryOpeningBalancesChange){
+      const change=doc.inventoryOpeningBalancesChange,rows=Array.isArray(change.lines)?change.lines:[];
+      if(!rows.length||String(change.date||"")!==String(doc.date||""))throw new Error("بيانات حركة المخزون الافتتاحي غير مكتملة أو تاريخها لا يطابق تاريخ القيد.");
+      const [allMovements,balances,allJournals]=await Promise.all([adminRead("inventory/movements"),adminRead("inventory/balances"),adminRead("journals")]);
+      const totalStock=inventorySubledgerTotal(balances||{}),currentLedger=inventoryLedgerControlValue(allJournals||{});
+      if(Math.abs(totalStock.value-Number(change.totalStockValueSnapshot||0))>0.01||Math.abs(currentLedger-Number(change.inventoryLedgerValueSnapshot||0))>0.01)throw new Error("تغير إجمالي المخزون أو حساب 1300 بعد إرسال الأرصدة الافتتاحية للمراجعة. أعد المطابقة ثم أعد إدخال الأرصدة.");
+      const lineDebit=(doc.lines||[]).filter(line=>String(line.accountCode)==="1300").reduce((sum,line)=>sum+Number(line.debit||0),0);
+      const lineCredit=(doc.lines||[]).filter(line=>String(line.accountCode)==="1300").reduce((sum,line)=>sum+Number(line.credit||0),0);
+      const expectedOpeningValue=rnd(rows.reduce((sum,line)=>sum+Number(line.value||0),0));
+      if(Math.abs(lineDebit-expectedOpeningValue)>0.01||Math.abs(lineCredit)>0.01||Math.abs(expectedOpeningValue-Number(change.totalValue||0))>0.01)throw new Error("سطور حساب المخزون 1300 لا تطابق إجمالي أرصدة الأصناف والمخازن المرتبطة بالقيد.");
+      const stagedMovements={...(allMovements||{})},stagedBalances={};
+      for(const row of rows){
+       const movementId=id(row.movementId||""),itemCode=id(row.itemCode||""),warehouseCode=id(row.warehouseCode||"default");
+       if(!movementId||!itemCode)throw new Error("يوجد سطر مخزون افتتاحي بلا رقم حركة أو كود صنف.");
+       const entries=inventoryMovementEntries(allMovements||{},warehouseCode,itemCode);
+       if(inventoryMovementSignature(entries)!==String(row.movementSignature||""))throw new Error("حركات الصنف "+itemCode+" في المخزن "+warehouseCode+" تغيرت بعد إرسال القيد للمراجعة. أعد إدخال الرصيد الافتتاحي.");
+       const stored=(balances&&balances[warehouseCode]&&balances[warehouseCode][itemCode])||{quantity:0,value:0,averageCost:0},snapshot=row.balanceSnapshot||{};
+       if(Math.abs(Number(stored.quantity||0)-Number(snapshot.quantity||0))>0.005||Math.abs(Number(stored.value||0)-Number(snapshot.value||0))>0.01)throw new Error("رصيد الصنف "+itemCode+" في المخزن "+warehouseCode+" تغير بعد إرسال القيد للمراجعة.");
+       if(stagedMovements[movementId])throw new Error("رقم حركة المخزون الافتتاحي مستخدم بالفعل.");
+       const linkedMovement={...(row.afterMovement||{}),id:movementId,journalId:docId,openingBalanceJournalId:docId,openingBalance:true,sourceType:"openingBalance"};
+       stagedMovements[movementId]=linkedMovement;
+       const replay=replayInventoryMovements(stagedMovements,warehouseCode,itemCode,null);
+       stagedBalances[warehouseCode+"|"+itemCode]={warehouseCode,itemCode,balance:replay.balance};
+       updates["inventory/movements/"+movementId]=linkedMovement;
+      }
+      for(const entry of Object.values(stagedBalances)){
+       updates["inventory/balances/"+entry.warehouseCode+"/"+entry.itemCode]={...entry.balance,updatedAt:now,updatedBy:claims.sub,lastOpeningBalanceJournalId:docId};
+      }
+      updates["audit/"+uid("AUD")]={action:"approve_opening_inventory_balances",documentId:docId,lineCount:rows.length,totalValue:expectedOpeningValue,uid:claims.sub,createdAt:now,items:rows.map(row=>({itemCode:row.itemCode,warehouseCode:row.warehouseCode,quantity:row.quantity,value:row.value,movementId:row.movementId}))};
+     }
+
      if(doc.inventoryMovementReversal){
       const relation=doc.inventoryMovementReversal,originalId=id(doc.reversalOf||relation.originalJournalId||"");
       if(!originalId||String(relation.originalJournalId||"")!==originalId)throw new Error("بيانات ربط عكس حركة المخزون غير مكتملة.");
@@ -5875,6 +5980,43 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
       }
       updates["audit/"+uid("AUD")]={action:"approve_inventory_adjustment_journal_reversal",documentId:docId,originalJournalId:originalId,movementId:plan.movementId,relinkedFromJournalIds:relinkedMovement.legacyJournalReferences||[],itemCode:plan.itemCode,warehouseCode:plan.warehouseCode,stockDelta:plan.stockDelta,uid:claims.sub,createdAt:now};
      }
+     if(doc.inventoryOpeningBalancesReversal){
+      const relation=doc.inventoryOpeningBalancesReversal,originalId=id(doc.reversalOf||relation.originalJournalId||"");
+      if(!originalId||String(relation.originalJournalId||"")!==originalId)throw new Error("بيانات عكس أرصدة المخزون الافتتاحية غير مكتملة.");
+      const [originalJournal,originalDocument,allMovements,balances]=await Promise.all([
+       adminRead("journals/"+originalId),adminRead("documents/"+originalId),adminRead("inventory/movements"),adminRead("inventory/balances")
+      ]);
+      const original=originalJournal||originalDocument,originalChange=original&&original.inventoryOpeningBalancesChange;
+      const expectedRows=Array.isArray(originalChange&&originalChange.lines)?originalChange.lines:[],relatedRows=Array.isArray(relation.movements)?relation.movements:[];
+      if(!expectedRows.length||expectedRows.length!==relatedRows.length)throw new Error("القيد الأصلي لا يحتوي على نفس روابط أصناف المخزون المطلوب عكسها.");
+      const expectedIds=new Set(expectedRows.map(row=>String(row.movementId||"")));
+      if(relatedRows.some(row=>!expectedIds.has(String(row&&row.movementId||""))))throw new Error("روابط حركات المخزون في القيد العكسي لا تطابق القيد الأصلي.");
+      const stagedMovements={...(allMovements||{})},groups=new Map();
+      for(const reference of relatedRows){
+       const movementId=id(reference.movementId||""),itemCode=id(reference.itemCode||""),warehouseCode=id(reference.warehouseCode||"default"),movement=stagedMovements[movementId];
+       if(!movement||!inventoryMovementIsActive(movement)||String(movement.openingBalanceJournalId||movement.journalId||"")!==originalId||String(movement.itemCode||"")!==itemCode||String(movement.warehouseCode||"default")!==warehouseCode)throw new Error("حركة الرصيد الافتتاحي للصنف "+itemCode+" في المخزن "+warehouseCode+" غير موجودة أو لم تعد مرتبطة بالقيد الأصلي.");
+       stagedMovements[movementId]={...movement,reversedByJournalId:docId,reversedAt:now,reversalReason:"عكس قيد المخزون الافتتاحي",updatedAt:now,updatedBy:claims.sub};
+       const key=warehouseCode+"|"+itemCode;
+       groups.set(key,{warehouseCode,itemCode});
+       updates["inventory/movements/"+movementId]=stagedMovements[movementId];
+      }
+      for(const group of groups.values()){
+       const replay=replayInventoryMovements(stagedMovements,group.warehouseCode,group.itemCode,null);
+       updates["inventory/balances/"+group.warehouseCode+"/"+group.itemCode]={...replay.balance,updatedAt:now,updatedBy:claims.sub,lastOpeningBalanceReversalJournalId:docId};
+      }
+      if(originalJournal){
+       updates["journals/"+originalId+"/reversedByJournalId"]=docId;
+       updates["journals/"+originalId+"/reversedAt"]=now;
+       updates["journals/"+originalId+"/inventoryMovementReversalAppliedAt"]=now;
+      }
+      if(originalDocument){
+       updates["documents/"+originalId+"/reversedByJournalId"]=docId;
+       updates["documents/"+originalId+"/reversedAt"]=now;
+       updates["documents/"+originalId+"/inventoryMovementReversalAppliedAt"]=now;
+      }
+      updates["audit/"+uid("AUD")]={action:"approve_opening_inventory_balance_reversal",documentId:docId,originalJournalId:originalId,movementCount:relatedRows.length,uid:claims.sub,createdAt:now};
+     }
+
      if(doc.inventoryMovementChange){
      const change=doc.inventoryMovementChange,warehouseCode=id(change.warehouseCode),itemCode=id(change.itemCode),movementId=id(change.movementId);
      const [allMovements,balances,allJournals]=await Promise.all([adminRead("inventory/movements"),adminRead("inventory/balances"),adminRead("journals")]);
