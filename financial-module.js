@@ -9481,10 +9481,39 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   );
 };
 
+ const renderDueCollections=()=>{
+  const todayDate=today(),items=(dueCollectionItems||[]).slice().sort((a,b)=>String(a.dueDate||"").localeCompare(String(b.dueDate||""))),receivableTotal=items.filter(item=>item.direction==="receivable").reduce((sum,item)=>sum+n(item.remainingAmount),0),payableTotal=items.filter(item=>item.direction==="payable").reduce((sum,item)=>sum+n(item.remainingAmount),0),dueCount=items.filter(item=>String(item.dueDate||"")<=todayDate).length;
+  const listRows=items.map(item=>{
+   const delta=Math.round((Date.parse(todayDate+"T00:00:00Z")-Date.parse(String(item.dueDate)+"T00:00:00Z"))/86400000),isDue=delta>=0,collectDue=item.direction==="receivable"&&isDue,kind=item.kind==="incomingCheque"?"شيك وارد":item.kind==="outgoingCheque"?"شيك صادر":item.direction==="receivable"?"تحصيل مستحق لنا":"مستحق علينا",statusLabel=delta>0?"متأخر "+delta+" يوم":delta===0?"مستحق اليوم":"قادم";
+   return h("tr",{key:String(item.journalId)+"-"+String(item.lineNo),className:collectDue?"bg-emerald-50 text-emerald-900":isDue?"bg-amber-50 text-amber-900":"border-t"},
+    h("td",{className:"p-2 font-bold whitespace-nowrap"},item.dueDate||"—"),
+    h("td",{className:"p-2 whitespace-nowrap"},kind),
+    h("td",{className:"p-2 min-w-[180px]"},String(item.accountCode||"")+" — "+String(item.accountName||"")),
+    h("td",{className:"p-2 min-w-[150px]"},item.partyName||item.partyId||"—"),
+    h("td",{className:"p-2 whitespace-nowrap"},item.checkNumber||item.reference||item.journalNumber||"—"),
+    h("td",{className:"p-2 text-end whitespace-nowrap"},fmt(item.amount)),
+    h("td",{className:"p-2 text-end whitespace-nowrap font-extrabold"},fmt(item.remainingAmount)),
+    h("td",{className:"p-2 whitespace-nowrap font-bold"},collectDue?h("span",{className:"text-emerald-700"},"مطلوب التحصيل · "+statusLabel):statusLabel),
+    h("td",{className:"p-2 whitespace-nowrap"},item.journalNumber||"—")
+   );
+  });
+  return h("div",{className:"space-y-4"},
+   h("div",{className:"flex flex-wrap items-center justify-between gap-2"},
+    h("div",null,h("h3",{className:"text-lg font-extrabold text-slate-800"},"التحصيلات والاستحقاقات"),h("p",{className:"text-xs text-slate-500"},"تُعرض الحركات المعتمدة فقط، مرتبة من أقرب تاريخ استحقاق. لا تؤثر الشاشة على القيود أو الأرصدة.")),
+    button(dueCollectionsLoading?"جارٍ التحديث...":"تحديث القائمة",()=>void loadDueCollections(false),"muted",dueCollectionsLoading)
+   ),
+   h("div",{className:"grid grid-cols-1 sm:grid-cols-3 gap-3"},metric("مطلوب تحصيله",moneyLabel(receivableTotal)),metric("مستحق علينا",moneyLabel(payableTotal)),metric("حركات وصلت للاستحقاق",String(dueCount))),
+   dueCount?h("div",{className:"rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-bold text-emerald-800"},"يوجد "+dueCount+" حركة وصلت إلى تاريخ الاستحقاق. تظهر مستحقات التحصيل باللون الأخضر، مرتبة حسب الأقدم أولًا."):null,
+   panel("قائمة التحصيلات والشيكات والتأمينات","تشمل الشيكات الواردة والصادرة، مديونيات العملاء والموردين، والأرصدة التحليلية مثل التأمينات المستردة لدى الغير متى أُدخل لها تاريخ استحقاق.",h("div",{className:"overflow-x-auto"},table(["تاريخ الاستحقاق","النوع","الحساب","الطرف","رقم الشيك / المرجع","القيمة الأصلية","المتبقي","الحالة","رقم القيد"],listRows,{maxHeight:"min(65dvh,700px)",minHeight:"180px"}))),
+   !items.length&&!dueCollectionsLoading?h("div",{className:"rounded-xl border border-dashed p-5 text-center text-sm text-slate-500"},"لا توجد حركات معتمدة لها تاريخ استحقاق ومتَبقٍ قائم حاليًا."):null
+  );
+ };
+ 
  let content=null;
  if(tab==='overview')content=renderOverview();
  if(tab==='journal')content=renderJournal();
  if(tab==='openingBalances')content=renderOpeningBalances();
+ if(tab==='dueCollections')content=renderDueCollections();
  if(tab==='review')content=renderReview();
  if(tab==='invoices')content=h('div',{className:'space-y-4'},invoiceRegisterPanel(),renderInvoices());
  if(tab==='assignments')content=renderAssignments();
