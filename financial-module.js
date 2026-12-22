@@ -8107,8 +8107,6 @@ const criticalAccountConfiguration=[
   const assetRows=balanceAccountRows.filter(row=>row.account.type==='asset'&&String(row.account.code)!=='1410');
   const liabilityRows=balanceAccountRows.filter(row=>row.account.type==='liability'&&String(row.account.code)!=='2110');
   const equityRows=balanceAccountRows.filter(row=>row.account.type==='equity'&&!row.account.isComputed);
-  const otherCreditorRows=currentLiabilities.filter(row=>accountIsInBranch(row.account,'219'));
-  const regularCurrentLiabilityRows=currentLiabilities.filter(row=>!accountIsInBranch(row.account,'219'));
   const classifyRows=(rows,classification)=>rows.filter(row=>balanceSheetClassifyAccount(row.account)===classification);
   const netOf=row=>n(row.amount.debit)-n(row.amount.credit);
   const sumNet=rows=>rows.reduce((sum,row)=>sum+netOf(row),0);
@@ -8137,6 +8135,8 @@ const criticalAccountConfiguration=[
   };
   const currentAssets=classifyRows(assetRows,'current'),nonCurrentAssets=classifyRows(assetRows,'nonCurrent'),unclassifiedAssets=classifyRows(assetRows,'unclassified');
   const currentLiabilities=classifyRows(liabilityRows,'current'),nonCurrentLiabilities=classifyRows(liabilityRows,'nonCurrent'),unclassifiedLiabilities=classifyRows(liabilityRows,'unclassified');
+  const otherCreditorRows=currentLiabilities.filter(row=>accountIsInBranch(row.account,'219'));
+  const regularCurrentLiabilityRows=currentLiabilities.filter(row=>!accountIsInBranch(row.account,'219'));
   const currentAssetsNet=sumNet(currentAssets)+vatNetReceivable,nonCurrentAssetsNet=sumNet(nonCurrentAssets),unclassifiedAssetsNet=sumNet(unclassifiedAssets);
   const currentLiabilitiesNet=-sumNet(currentLiabilities)+vatNetPayable,nonCurrentLiabilitiesNet=-sumNet(nonCurrentLiabilities),unclassifiedLiabilitiesNet=-sumNet(unclassifiedLiabilities);
   const equityAccountsNet=equityRows.reduce((sum,row)=>sum-n(row.amount.debit)+n(row.amount.credit),0),equityResultNet=equityAccountsNet+accumulatedProfit;
