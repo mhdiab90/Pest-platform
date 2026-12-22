@@ -56,3 +56,44 @@ test("due collections do not produce an item when all normal-balance amount is c
  };
  assert.deepEqual(buildFinancialDueCollections(journals,chart,"2026-01-10"),[]);
 });
+
+
+test("due collection action metadata edits descriptions, due dates and hides deleted rows",()=>{
+ const chart={"1210":{code:"1210",name:"العملاء",type:"asset",nature:"debit",subledgerType:"customer"}};
+ const journals={SOURCE:{id:"SOURCE",status:"posted",date:"2026-12-01",lines:[
+  {accountCode:"1210",partyType:"customer",partyId:"C-1",debit:100,credit:0,dueDate:"2026-12-10",description:"بيان أصلي"}
+ ]}};
+ const key="DUE_SOURCE_1";
+ const edited=buildFinancialDueCollections(journals,chart,"2026-12-22",{
+  [key]:{dueDate:"2026-12-30",description:"بيان معدل",reference:"REF-2",checkNumber:"CH-2"}
+ });
+ assert.equal(edited.length,1);
+ assert.equal(edited[0].dueDate,"2026-12-30");
+ assert.equal(edited[0].description,"بيان معدل");
+ assert.equal(edited[0].reference,"REF-2");
+ assert.equal(edited[0].checkNumber,"CH-2");
+ assert.equal(edited[0].dueCollectionKey,key);
+ assert.deepEqual(buildFinancialDueCollections(journals,chart,"2026-12-22",{
+  [key]:{status:"deleted",deletedAt:10}
+ }),[]);
+});
+
+test("due collection settlement clears only its linked source row and exposes pending review state",()=>{
+ const chart={"1210":{code:"1210",name:"العملاء",type:"asset",nature:"debit",subledgerType:"customer"}};
+ const journals={
+  SOURCE:{id:"SOURCE",status:"posted",date:"2026-12-01",lines:[
+   {accountCode:"1210",partyType:"customer",partyId:"C-1",debit:40,credit:0,dueDate:"2026-12-05",dueReference:"INV-1"},
+   {accountCode:"1210",partyType:"customer",partyId:"C-1",debit:60,credit:0,dueDate:"2026-12-10",dueReference:"INV-2"}
+  ]},
+  SETTLEMENT:{id:"SETTLEMENT",status:"posted",date:"2026-12-11",sourceType:"dueCollectionSettlement",lines:[
+   {accountCode:"1210",partyType:"customer",partyId:"C-1",debit:0,credit:60,dueCollectionSourceKey:"DUE_SOURCE_2"}
+  ]}
+ };
+ const items=buildFinancialDueCollections(journals,chart,"2026-12-22");
+ assert.deepEqual(items.map(item=>[item.dueCollectionKey,item.remainingAmount]),[["DUE_SOURCE_1",40]]);
+ const pending=buildFinancialDueCollections({SOURCE:journals.SOURCE},chart,"2026-12-22",{
+  "DUE_SOURCE_1":{status:"pending_review",settlementJournalId:"DOC-SETTLE"}
+ });
+ assert.equal(pending[0].settlementStatus,"pending_review");
+ assert.equal(pending[0].settlementJournalId,"DOC-SETTLE");
+});

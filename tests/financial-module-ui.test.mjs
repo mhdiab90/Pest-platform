@@ -2283,3 +2283,20 @@ test("opening balances screen captures item-level inventory opening stock in the
   assert.match(apiSource,/inventoryOpeningBalancesReversal/);
   assert.match(apiSource,/if\(accountCode==="1300"\)throw new Error/);
 });
+
+
+test("due collections rows provide edit, delete and finish actions with an edit dialog",()=>{
+  assert.match(source,/const saveDueEdit=async\(\)=>/);
+  assert.match(source,/action:"updateDueCollection"/);
+  assert.match(source,/action:"deleteDueCollection"/);
+  assert.match(source,/action:"settleDueCollection"/);
+  assert.match(source,/button\("تعديل",\(\)=>openDueEdit\(item\)/);
+  assert.match(source,/button\("حذف",\(\)=>void deleteDue\(item\)/);
+  assert.match(source,/button\(rowBusy\?"جارٍ الإنشاء\.\.\."\s*:\s*"انتهاء"/);
+  assert.match(source,/field\("تاريخ الاستحقاق"/);
+  assert.match(source,/field\("البيان"/);
+  assert.match(source,/table\(\["تاريخ الاستحقاق".*?"الإجراءات"/);
+  assert.match(apiSource,/dueCollectionSourceKey/);
+  assert.match(apiSource,/status:"completed",completedAt:now/);
+  assert.match(apiSource,/dueCollectionActions/);
+});

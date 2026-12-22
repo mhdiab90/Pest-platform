@@ -223,8 +223,8 @@ function journalUpdates(j){
  if(j.sourceType&&j.sourceId)u["sourceLocks/"+j.sourceType+"_"+j.sourceId]={journalId:j.id,postedAt:Number(j.postedAt||j.approvedAt||j.createdAt||Date.now())};return u;
 }
 
-export function buildFinancialDueCollections(journals,chart,asOfDate){
- const candidates=[],groupBalances=new Map();
+export function buildFinancialDueCollections(journals,chart,asOfDate,actions){
+ const candidates=[],groupBalances=new Map(),directClearings=new Map(),actionRecords=actions&&typeof actions==="object"?actions:{};
  const validDate=value=>{const text=String(value||"");if(!/^\d{4}-\d{2}-\d{2}$/.test(text))return false;const parsed=new Date(text+"T00:00:00Z");return Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===text;};
  Object.entries(journals||{}).forEach(([key,journal])=>{
   if(!journal||journal.status!=="posted"||!Array.isArray(journal.lines))return;
@@ -244,14 +244,23 @@ export function buildFinancialDueCollections(journals,chart,asOfDate){
      :"account|"+accountCode+"|"+(reference||("journal:"+journalId+":"+lineNo));
    const debit=Math.max(0,Number(line.debit)||0),credit=Math.max(0,Number(line.credit)||0);
    const normalMovement=nature==="credit"?credit-debit:debit-credit;
+   const dueCollectionSourceKey=String(line.dueCollectionSourceKey||"").trim();
+   if(dueCollectionSourceKey){
+    const clearAmount=nature==="credit"?debit:credit;
+    if(clearAmount>0.005)directClearings.set(dueCollectionSourceKey,(directClearings.get(dueCollectionSourceKey)||0)+clearAmount);
+    return;
+   }
    groupBalances.set(groupKey,(groupBalances.get(groupKey)||0)+normalMovement);
-   const dueDate=String(line.dueDate||"").trim(),amount=nature==="credit"?credit:debit;
+   const dueCollectionKey="DUE_"+journalId+"_"+lineNo,action=actionRecords[dueCollectionKey]&&typeof actionRecords[dueCollectionKey]==="object"?actionRecords[dueCollectionKey]:{};
+   if(action.deletedAt||action.status==="deleted")return;
+   const dueDate=String(action.dueDate!==undefined?action.dueDate:line.dueDate||"").trim(),amount=nature==="credit"?credit:debit;
    if(validDate(dueDate)&&amount>0.005)candidates.push({
-    groupKey,dueDate,amount,accountCode,accountName:String(account.name||accountCode),
+    groupKey,dueCollectionKey,settlementStatus:String(action.status||"open"),settlementJournalId:String(action.settlementJournalId||""),settlementReviewReason:String(action.settlementReviewReason||""),
+    dueDate,amount,accountCode,accountName:String(account.name||accountCode),lastSettlementStatus:String(action.lastSettlementStatus||""),lastSettlementJournalId:String(action.lastSettlementJournalId||""),
     direction:nature==="credit"?"payable":"receivable",
     kind:accountCode==="1130"?"incomingCheque":accountCode==="2140"?"outgoingCheque":nature==="credit"?"payable":"receivable",
     partyType,partyId,partyName:String(line.partyName||line.analyticPartyName||""),
-    checkNumber,reference,description:String(line.description||journal.description||""),
+    checkNumber:String(action.checkNumber!==undefined?action.checkNumber:checkNumber),reference:String(action.reference!==undefined?action.reference:reference),description:String(action.description!==undefined?action.description:line.description||journal.description||""),
     journalId,journalNumber:String(journal.number||journal.journalNumber||journalId),
     journalDate:String(journal.date||""),lineNo,currency:String(line.currency||journal.currency||"EGP")
    });
@@ -271,7 +280,8 @@ export function buildFinancialDueCollections(journals,chart,asOfDate){
   groupItems.forEach(item=>{
    const amount=Math.max(0,item.amount),clearedFromItem=Math.min(amount,cleared);
    cleared=Math.max(0,cleared-clearedFromItem);
-   const outstanding=Math.max(0,amount-clearedFromItem);
+   const directlyCleared=Math.min(Math.max(0,amount-clearedFromItem),Math.max(0,directClearings.get(item.dueCollectionKey)||0));
+   const outstanding=Math.max(0,amount-clearedFromItem-directlyCleared);
    if(outstanding<=0.005)return;
    const {groupKey:ignored,...row}=item;
    result.push({...row,amount:Math.round(amount*100)/100,remainingAmount:Math.round(outstanding*100)/100});
@@ -1818,9 +1828,9 @@ export async function handleFinancialRequest(ctx){
   }
   if(res==="dueCollections"){
    requireFinanceArea("accounts","view");
-   const [journals,chart]=await Promise.all([adminRead("journals"),adminRead("chartOfAccounts")]);
+   const [journals,chart,actions]=await Promise.all([adminRead("journals"),adminRead("chartOfAccounts"),adminRead("dueCollectionActions")]);
    const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Cairo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
-   return {items:buildFinancialDueCollections(journals||{},chart||{},today)};
+   return {items:buildFinancialDueCollections(journals||{},chart||{},today,actions||{})};
   }
   if(res==="settlements"){requireFinanceArea("partyStatements","view");return {items:(await adminRead("settlementAllocations"))||{}};}
   if(res==="accountReviews"){requireFinanceArea("reports","view");return {items:(await adminRead("accountReviewDecisions"))||{}};}
@@ -1973,6 +1983,108 @@ export async function handleFinancialRequest(ctx){
   throw new Error("Unknown financial data resource: "+res+".");
  }
  if(request.method!=="POST")throw new Error("Method not allowed.");const action=txt(body.action,80),now=Date.now();
+ const dueCollectionToday=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Cairo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+ const loadDueCollectionRow=async collectionKey=>{
+  const [journals,chart,actions]=await Promise.all([adminRead("journals"),adminRead("chartOfAccounts"),adminRead("dueCollectionActions")]);
+  const key=id(collectionKey),items=buildFinancialDueCollections(journals||{},chart||{},dueCollectionToday(),actions||{});
+  const item=items.find(row=>row.dueCollectionKey===key);
+  if(!item)throw new Error("بند الاستحقاق لم يعد مفتوحًا أو تم حذفه/تسويته بالفعل.");
+  return {key,item,journals:journals||{},chart:chart||{},actions:actions||{}};
+ };
+ if(action==="updateDueCollection"){
+  requireFinanceArea("accounts","edit");
+  const {key,item,actions}=await loadDueCollectionRow(body.dueCollectionKey||"");
+  const previous=actions[key]&&typeof actions[key]==="object"?actions[key]:{};
+  if(previous.settlementJournalId||["pending_review","needs_correction","completed"].includes(String(previous.status||"")))throw new Error("لا يمكن تعديل بند له قيد تحصيل/سداد قائم؛ افتح القيد المرتبط أو انتظر نتيجة المراجعة.");
+  const dueDate=date(body.dueDate);
+  const description=txt(body.description===undefined?item.description:body.description,250);
+  const reference=txt(body.reference===undefined?item.reference:body.reference,120);
+  const checkNumber=txt(body.checkNumber===undefined?item.checkNumber:body.checkNumber,120);
+  if(!description)throw new Error("اكتب بيان الاستحقاق.");
+  const next={...previous,id:key,journalId:item.journalId,lineNo:item.lineNo,status:"open",dueDate,description,reference,checkNumber,updatedAt:now,updatedBy:claims.sub};
+  const updates={};updates["dueCollectionActions/"+key]=next;
+  updates["audit/"+uid("AUD")]={action:"update_due_collection",dueCollectionKey:key,journalId:item.journalId,lineNo:item.lineNo,dueDate,uid:claims.sub,createdAt:now};
+  await adminPatch(updates);
+  return {success:true,item:{...item,dueDate,description,reference,checkNumber}};
+ }
+ if(action==="deleteDueCollection"){
+  requireFinanceArea("accounts","edit");
+  const {key,item,actions}=await loadDueCollectionRow(body.dueCollectionKey||"");
+  const previous=actions[key]&&typeof actions[key]==="object"?actions[key]:{};
+  if(previous.settlementJournalId||["pending_review","needs_correction","completed"].includes(String(previous.status||"")))throw new Error("لا يمكن حذف بند له قيد تحصيل/سداد قائم؛ راجع القيد المرتبط أولًا.");
+  const next={...previous,id:key,journalId:item.journalId,lineNo:item.lineNo,status:"deleted",deletedAt:now,deletedBy:claims.sub,updatedAt:now,updatedBy:claims.sub};
+  const updates={};updates["dueCollectionActions/"+key]=next;
+  updates["audit/"+uid("AUD")]={action:"delete_due_collection",dueCollectionKey:key,journalId:item.journalId,lineNo:item.lineNo,uid:claims.sub,createdAt:now};
+  await adminPatch(updates);
+  return {success:true,deleted:true,dueCollectionKey:key};
+ }
+ if(action==="settleDueCollection"){
+  requireFinanceArea("accounts","edit");
+  requireFinanceArea("journal","add");
+  const collectionKey=id(body.dueCollectionKey||"");
+  const existingAction=(await adminRead("dueCollectionActions/"+collectionKey))||{};
+  if(existingAction.settlementJournalId){
+   const linkedId=id(existingAction.settlementJournalId),linked=(await adminRead("documents/"+linkedId))||(await adminRead("journals/"+linkedId));
+   if(!linked)throw new Error("تم تسجيل رقم قيد لبند الاستحقاق لكن القيد غير موجود؛ أوقف الإجراء وراجع سجل النظام لمنع التكرار.");
+   if(linked.status==="posted"){
+    if(existingAction.status!=="completed")await adminPatch({["dueCollectionActions/"+collectionKey]:{...existingAction,status:"completed",completedAt:now,completedBy:claims.sub}});
+    return {success:true,created:false,alreadyExists:true,completed:true,id:linkedId,number:linked.number,status:"posted"};
+   }
+   if(["pending_review","needs_correction"].includes(String(linked.status||""))){
+    return {success:true,created:false,alreadyExists:true,completed:false,id:linkedId,number:linked.number,status:linked.status};
+   }
+   if(linked.status!=="rejected")throw new Error("يوجد قيد مرتبط بحالة "+String(linked.status||"غير معروفة")+"؛ لا يمكن إنشاء قيد آخر قبل معالجة القيد الحالي.");
+  }
+  const {key,item,journals,chart,actions}=await loadDueCollectionRow(collectionKey);
+  if(item.settlementStatus==="pending_review"||item.settlementStatus==="needs_correction")throw new Error("يوجد قيد تحصيل/سداد لهذا البند بالفعل. افتحه من قائمة المراجعة ولا تنشئ قيدًا آخر.");
+  if(item.currency!=="EGP")throw new Error("التحصيل والسداد الآلي من هذه الشاشة متاحان حاليًا للجنيه المصري فقط.");
+  const cashAccount=chart["1110"];
+  if(!cashAccount||cashAccount.isGroup||cashAccount.active===false||cashAccount.type!=="asset")throw new Error("حساب الخزينة 1110 غير موجود أو غير نشط أو غير قابل للترحيل.");
+  const sourceJournal=journals[item.journalId];
+  if(!sourceJournal||sourceJournal.status!=="posted"||!Array.isArray(sourceJournal.lines))throw new Error("القيد الأصلي للاستحقاق لم يعد مرحّلًا.");
+  const sourceLine=sourceJournal.lines[Number(item.lineNo)-1];
+  if(!sourceLine||String(sourceLine.accountCode||"")!==String(item.accountCode||""))throw new Error("تعذر مطابقة سطر الاستحقاق مع القيد الأصلي؛ حدّث القائمة وحاول مرة أخرى.");
+  const amount=rnd(Number(item.remainingAmount||0));
+  if(amount<=0.009)throw new Error("لا يوجد مبلغ متبقٍ للتحصيل أو السداد على هذا البند.");
+  const settlementDate=date(body.date||dueCollectionToday());
+  await assertYearOpen(settlementDate);
+  const description=txt((item.direction==="receivable"?"تحصيل استحقاق — ":"سداد استحقاق — ")+String(item.description||item.reference||item.journalNumber||""),500);
+  const accountLine={
+   accountCode:item.accountCode,description:description,
+   debit:item.direction==="payable"?amount:0,credit:item.direction==="receivable"?amount:0,
+   ...(item.partyType?{partyType:item.partyType}:{}),...(item.partyId?{partyId:item.partyId}:{}),...(item.partyName?{partyName:item.partyName}:{}),
+   checkNumber:String(item.checkNumber||""),dueReference:String(item.reference||""),reference:String(item.reference||""),
+   dueCollectionSourceKey:key,dueCollectionSourceJournalId:item.journalId,dueCollectionSourceLineNo:Number(item.lineNo)
+  };
+  const cashLine={accountCode:"1110",description,debit:item.direction==="receivable"?amount:0,credit:item.direction==="payable"?amount:0};
+  const settlementAttempt=Math.max(1,Number(existingAction.settlementAttempts||0)+1),journalId=id("DUESET_"+collectionKey+"_R"+settlementAttempt),journalDate=settlementDate;
+  const existingRetryDocument=(await adminRead("documents/"+journalId))||(await adminRead("journals/"+journalId));
+  if(existingRetryDocument){
+   if(existingRetryDocument.type!=="journal"||existingRetryDocument.sourceType!=="dueCollectionSettlement"||String(existingRetryDocument.dueCollectionKey||"")!==collectionKey)throw new Error("معرّف قيد التحصيل/السداد موجود لمستند آخر؛ أوقف الإجراء وراجع سجل النظام.");
+   const recoveredAction={...existingAction,id:collectionKey,journalId:item.journalId,lineNo:item.lineNo,status:existingRetryDocument.status==="posted"?"completed":"pending_review",settlementJournalId:journalId,settlementAmount:amount,settlementAttempts:settlementAttempt,updatedAt:now,updatedBy:claims.sub};
+   await adminPatch({["dueCollectionActions/"+collectionKey]:recoveredAction});
+   return {success:true,created:false,alreadyExists:true,completed:existingRetryDocument.status==="posted",id:journalId,number:existingRetryDocument.number,status:existingRetryDocument.status};
+  }
+  const journal={
+   id:journalId,number:journalNumberFor(journalDate,journalId),type:"journal",sourceType:"dueCollectionSettlement",
+   date:journalDate,description,reference:"DUE-"+String(item.journalNumber||item.journalId)+"-"+String(item.lineNo),
+   currency:"EGP",dueCollectionKey:key,dueCollectionSource:{journalId:item.journalId,lineNo:Number(item.lineNo),direction:item.direction,accountCode:item.accountCode,partyType:item.partyType||"",partyId:item.partyId||"",amount},
+   lines:item.direction==="receivable"?[cashLine,accountLine]:[accountLine,cashLine],
+   status:"pending_review",createdAt:now,createdBy:claims.sub,createdByName:txt(profile.fullName||profile.username||profile.email,120)
+  };
+  const centers=(await adminRead("costCenters"))||{},validation=validateJournal(journal,chart,centers);
+  validation.errors.push(...await financingPartyRegistryErrors(journal.lines,adminRead));
+  validation.errors.push(...await securityDepositPartyRegistryErrors(journal.lines,chart,adminRead));
+  if(validation.errors.length)throw new Error("تعذر إنشاء قيد التحصيل/السداد: "+validation.errors.join("؛ "));
+  journal.balance=validation.balance;journal.errors=[];
+  const previous=actions[key]&&typeof actions[key]==="object"?actions[key]:existingAction;
+  const nextAction={...previous,id:key,journalId:item.journalId,lineNo:item.lineNo,status:"pending_review",settlementJournalId:journalId,settlementAmount:amount,settlementAttempts:settlementAttempt,settlementCreatedAt:now,settlementCreatedBy:claims.sub,updatedAt:now,updatedBy:claims.sub};
+  const updates={};updates["documents/"+journalId]=journal;updates["reviewQueue/"+journalId]=reviewRecord(journal);
+  updates["dueCollectionActions/"+key]=nextAction;
+  updates["audit/"+uid("AUD")]={action:"create_due_collection_settlement",dueCollectionKey:key,sourceJournalId:item.journalId,sourceLineNo:item.lineNo,settlementJournalId:journalId,direction:item.direction,amount,uid:claims.sub,createdAt:now};
+  await adminPatch(updates);
+  return {success:true,created:true,id:journalId,number:journal.number,status:"pending_review",amount,direction:item.direction};
+ }
  if(action==="allocateSettlement"){
   requireFinanceArea("partyStatements","edit");
   const partyType=txt(body.partyType||"",20),partyId=id(body.partyId||""),invoiceId=txt(body.invoiceId||"",180),paymentId=txt(body.paymentId||"",200),amount=rnd(num(body.amount));
@@ -5708,6 +5820,14 @@ if(action==="submitStockIssue"){
   if(decision==="reject"||decision==="return"){
    const status=decision==="reject"?"rejected":"needs_correction",u={};let sourceRootUpdate=null,secondaryRootUpdate=null;
    u["documents/"+docId+"/status"]=status;u["documents/"+docId+"/reviewReason"]=txt(body.reason,1000);u["documents/"+docId+"/reviewedBy"]=claims.sub;u["documents/"+docId+"/reviewedAt"]=now;u["reviewQueue/"+docId]=null;
+   if(doc.type==="journal"&&doc.sourceType==="dueCollectionSettlement"&&doc.dueCollectionKey){
+    const collectionKey=id(doc.dueCollectionKey),collection=await adminRead("dueCollectionActions/"+collectionKey);
+    if(collection&&String(collection.settlementJournalId||"")===String(docId)){
+     u["dueCollectionActions/"+collectionKey]=decision==="reject"
+      ?{...collection,status:"open",settlementJournalId:"",lastSettlementJournalId:docId,lastSettlementStatus:"rejected",settlementReviewReason:txt(body.reason,1000),updatedAt:now,updatedBy:claims.sub}
+      :{...collection,status:"needs_correction",settlementJournalId:docId,settlementReviewReason:txt(body.reason,1000),updatedAt:now,updatedBy:claims.sub};
+    }
+   }
    u["audit/"+uid("AUD")]={action:status,documentId:docId,uid:claims.sub,createdAt:now};
    if(doc.sourceType==="journalRevision"&&doc.revisionOf&&decision==="reject"){
     u["journals/"+id(doc.revisionOf)+"/pendingRevisionId"]=null;
@@ -5864,7 +5984,13 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     updates["journals/"+originalId+"/revisionApprovedBy"]=claims.sub;
     updates["audit/"+uid("AUD")]={action:"approve_posted_journal_revision",documentId:docId,originalJournalId:originalId,revisionNotes:j.revisionNotes,uid:claims.sub,createdAt:now};
    }else{
-    j={...doc,status:"posted",approvedAt:now,approvedBy:claims.sub,postedAt:now};Object.assign(updates,journalUpdates(j));
+    j={...doc,status:"posted",approvedAt:now,approvedBy:claims.sub,postedAt:now};
+    if(doc.sourceType==="dueCollectionSettlement"){
+     const collectionKey=id(doc.dueCollectionKey||""),collection=await adminRead("dueCollectionActions/"+collectionKey);
+     if(!collection||String(collection.settlementJournalId||"")!==String(docId)||!["pending_review","needs_correction"].includes(String(collection.status||"")))throw new Error("ارتباط قيد التحصيل/السداد ببند الاستحقاق غير مكتمل أو تغيرت حالته؛ لم يتم الترحيل.");
+     updates["dueCollectionActions/"+collectionKey]={...collection,status:"completed",completedAt:now,completedBy:claims.sub,completedJournalId:docId,completedJournalNumber:j.number||docId,settlementReviewReason:"",updatedAt:now,updatedBy:claims.sub};
+    }
+    Object.assign(updates,journalUpdates(j));
     for(const link of linkedInvoiceDocumentUpdates){
      const source=await adminRead("documents/"+id(link.id));
      if(!source||source.type!=="invoice"||source.status!=="posted")throw new Error("الفاتورة المرتبطة تغيرت قبل اعتماد القيد.");
