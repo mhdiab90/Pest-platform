@@ -3342,7 +3342,7 @@ async function dispatchFinancialDueCollectionAlerts(env, scheduledTime) {
     return hasScopedPermissions
       ? hasPermission(user, "financial_accounts", "view")
       : hasPermission(user, "financial", "view");
-  }).map(([uid]) => uid).slice(0, 100);
+  }).map(([uid]) => uid);
   if (!recipients.length) {
     if (localMinute >= 5) await adminDatabaseRequest(runPath, accessToken, "PUT", { completedAt: Date.now(), today, dueItems: dueItems.length, recipients: 0 });
     return { sent: 0, dueItems: dueItems.length, today, reason: "no-accounting-recipients" };
@@ -3365,11 +3365,15 @@ async function dispatchFinancialDueCollectionAlerts(env, scheduledTime) {
     const existing = await adminDatabaseRequest(path, accessToken, "GET");
     if (!existing) await adminDatabaseRequest(path, accessToken, "PUT", { ...notification, recipientUid: uid });
   }
-  const push = await dispatchPushToUsers(
-    env, recipients, "financialDueCollection", today,
-    "finance:due-collections:" + today,
-    { title: notification.title, body: description }
-  );
+  const push = { recipients: 0, sent: 0, failed: 0, skipped: 0, removedTokens: 0 };
+  for (let index = 0; index < recipients.length; index += 100) {
+    const batch = await dispatchPushToUsers(
+      env, recipients.slice(index, index + 100), "financialDueCollection", today,
+      "finance:due-collections:" + today,
+      { title: notification.title, body: description }
+    );
+    Object.keys(push).forEach(key => { push[key] += Number(batch[key] || 0); });
+  }
   await adminDatabaseRequest(runPath, accessToken, "PUT", { completedAt: Date.now(), today, dueItems: dueItems.length, recipients: recipients.length });
   console.log("Financial due collection alerts:", JSON.stringify({
     today, dueItems: dueItems.length, recipients: recipients.length, push
