@@ -252,7 +252,7 @@ export function buildFinancialDueCollections(journals,chart,asOfDate){
    const outstanding=Math.max(0,amount-clearedFromItem);
    if(outstanding<=0.005)return;
    const {groupKey:ignored,...row}=item;
-   result.push({...row,dueGroupKey:groupKey,amount:Math.round(amount*100)/100,remainingAmount:Math.round(outstanding*100)/100});
+   result.push({...row,amount:Math.round(amount*100)/100,remainingAmount:Math.round(outstanding*100)/100});
   });
  });
  return result.sort((a,b)=>a.dueDate.localeCompare(b.dueDate)||a.journalDate.localeCompare(b.journalDate)||a.journalId.localeCompare(b.journalId)||a.lineNo-b.lineNo);
@@ -1723,7 +1723,7 @@ export async function handleFinancialRequest(ctx){
     if(existing){existing.doc=doc;existing.journal=journal;existing.debit=debit;existing.credit=credit;existing.pending=false;existing.direction=debit>=credit?"in":"out";}
     else itemsByJournal.set(journalId,{doc,journalId,journal,debit,credit,pending:false,direction:debit>=credit?"in":"out"});
    });
-   const cashIncoming=["customer_receipt","supplier_refund","other_receipt","vat_refund","bank_to_cash","employee_custody_return","employee_advance_recovery","due_collection"];
+   const cashIncoming=["customer_receipt","supplier_refund","other_receipt","vat_refund","bank_to_cash","employee_custody_return","employee_advance_recovery"];
    const cashPendingStatuses=["pending_review","duplicate_review","needs_correction","draft","assigned"];
    Object.entries(documentMap).forEach(([documentId,doc])=>{
     if(!doc||doc.type!=="cash"||String(doc.cashAccountCode||"1110")!==accountCode)return;
@@ -5007,85 +5007,7 @@ if(action==="submitStockIssue"){
    await adminPatch(updates);
    return {success:true,id:docId,status:next.status,number:next.number,totalValue:next.stockIssueTotal||0,lines:change.lines.length};
   }
-  if(action==="submitDueCollection"){
-  requireFinanceArea("cash","add");
-  const dueSourceJournalId=id(body.dueSourceJournalId||""),dueSourceLineNo=Math.floor(num(body.dueSourceLineNo||0));
-  const amount=rnd(num(body.amount||0)),collectionDate=date(body.date),cashAccountCode=id(body.cashAccountCode||"1110");
-  if(!dueSourceJournalId||dueSourceLineNo<1)throw new Error("حدد بند الاستحقاق المطلوب تحصيله.");
-  if(!Number.isFinite(amount)||amount<=0)throw new Error("أدخل مبلغ تحصيل أكبر من صفر.");
-  await assertYearOpen(collectionDate);
-  const [journalTree,chartTree,documentTree]=await Promise.all([
-   adminRead("journals"),adminRead("chartOfAccounts"),adminRead("documents")
-  ]);
-  const journals=journalTree||{},chart=chartTree||{},documents=documentTree||{},sourceJournal=journals[dueSourceJournalId];
-  if(!sourceJournal||sourceJournal.status!=="posted"||sourceJournal.reversedByJournalId||sourceJournal.revisedByJournalId)throw new Error("قيد الاستحقاق المصدر غير مرحّل أو تم عكسه/تعديله.");
-  const sourceLine=(Array.isArray(sourceJournal.lines)?sourceJournal.lines:[])[dueSourceLineNo-1];
-  if(!sourceLine||!sourceLine.dueDate)throw new Error("بند الاستحقاق المحدد لا يحتوي على تاريخ استحقاق.");
-  const dueAccountCode=String(sourceLine.accountCode||""),dueAccount=chart[dueAccountCode];
-  if(!dueAccount||dueAccount.type!=="asset"||dueAccount.active===false||dueAccount.isGroup||Number(sourceLine.debit||0)<=0||Number(sourceLine.credit||0)>0)throw new Error("التحصيل متاح فقط لبند استحقاق مدين على حساب أصل.");
-  const cashAccount=chart[cashAccountCode],cashName=String(cashAccount&&cashAccount.name||"");
-  const cashLike=Boolean(cashAccount&&(cashAccount.isCash===true||cashAccount.isBank===true||["1110","1120"].includes(cashAccountCode)||/خزين|نقدية|بنك|cash|bank/i.test(cashName)));
-  if(!cashAccount||cashAccount.type!=="asset"||cashAccount.active===false||cashAccount.isGroup||!cashLike)throw new Error("اختر حساب خزينة أو بنك فعالًا لاستلام التحصيل.");
-  if(cashAccountCode===dueAccountCode)throw new Error("يجب أن يكون حساب استلام التحصيل مختلفًا عن حساب الاستحقاق.");
-  const dueRows=buildFinancialDueCollections(journals,chart,collectionDate);
-  const target=dueRows.find(item=>String(item.journalId)===dueSourceJournalId&&Number(item.lineNo)===dueSourceLineNo);
-  if(!target||target.direction!=="receivable"||String(target.accountCode)!==dueAccountCode)throw new Error("لم يعد هناك رصيد مستحق مفتوح على بند الاستحقاق المحدد.");
-  const dueGroupKey=String(target.dueGroupKey||"");
-  if(!dueGroupKey)throw new Error("تعذر تحديد مجموعة الاستحقاق المحاسبية. راجع الطرف أو المرجع.");
-  const groupOpenAmount=rnd(dueRows.filter(item=>String(item.dueGroupKey||"")===dueGroupKey).reduce((sum,item)=>sum+num(item.remainingAmount||0),0));
-  const pendingStatuses=new Set(["pending_review","duplicate_review","needs_correction","draft","assigned"]);
-  let pendingAmount=0;
-  for(const receipt of Object.values(documents)){
-   if(!receipt||receipt.type!=="cash"||receipt.movementType!=="due_collection"||String(receipt.dueGroupKey||"")!==dueGroupKey)continue;
-   if(pendingStatuses.has(String(receipt.status||"")))pendingAmount+=num(receipt.amount||0);
-   else if(receipt.status==="posted"){
-    const linked=journals[String(receipt.journalId||"")];
-    if(!linked||linked.status!=="posted"||linked.reversedByJournalId||linked.revisedByJournalId)throw new Error("يوجد سند تحصيل مرحّل دون قيد سليم مرتبط به. راجع السند قبل تسجيل تحصيل جديد.");
-   }
-  }
-  const availableAmount=rnd(Math.max(0,groupOpenAmount-pendingAmount));
-  if(amount>availableAmount+0.01)throw new Error("مبلغ التحصيل أكبر من المتاح بعد استبعاد السندات المعلقة. المتاح: "+availableAmount.toFixed(2));
-  const partyType=String(sourceLine.partyType||dueAccount.subledgerType||(isRefundableThirdPartyDepositAccount(dueAccount)?"securityDepositParty":"")).trim();
-  const partyId=String(sourceLine.partyId||"").trim();
-  if(dueAccount.subledgerType&&(!partyId||partyType!==String(dueAccount.subledgerType)))throw new Error("الطرف التحليلي لبند الاستحقاق غير مطابق لحساب التأمينات أو الحساب المرتبط.");
-  const partyTree=await adminRead("securityDepositParties");
-  const party=partyId?partyTree&&partyTree[partyId]:null;
-  const partyName=String(sourceLine.partyName||target.partyName||party&&(party.name||party.companyName)||partyId||"");
-  const dueReference=String(sourceLine.dueReference||sourceLine.reference||sourceJournal.reference||"").trim()||("journal:"+dueSourceJournalId+":"+dueSourceLineNo);
-  const checkNumber=String(sourceLine.checkNumber||sourceJournal.checkNumber||"").trim();
-  const docId=uid("CASH"),dateToken=collectionDate.replace(/-/g,""),uniqueToken=docId.replace(/[^A-Za-z0-9]/g,"").toUpperCase();
-  const doc={
-   id:docId,type:"cash",movementType:"due_collection",cashDirection:"in",date:collectionDate,amount,
-   description:txt(body.description||("تحصيل استحقاق "+dueAccountCode+" — "+partyName),500),
-   reference:txt(body.reference||dueReference,120),documentNumber:"RCPT-DUE-"+dateToken+"-"+uniqueToken,
-   currency:"EGP",cashAccountCode,
-   dueSourceJournalId,dueSourceJournalNumber:String(sourceJournal.number||sourceJournal.journalNumber||dueSourceJournalId),
-   dueSourceLineNo,dueAccountCode,dueGroupKey,dueDate:String(sourceLine.dueDate),
-   duePartyType:partyType,duePartyId:partyId,duePartyName:txt(partyName,180),
-   dueReference,dueCheckNumber:checkNumber,
-   partyType,partyId,partyName:txt(partyName,180),
-   createdAt:now,createdBy:claims.sub,status:"pending_review"
-  };
-  const duplicate=Object.values(documents).find(item=>item&&item.type==="cash"&&String(item.documentNumber||"").toLowerCase()===doc.documentNumber.toLowerCase());
-  if(duplicate)throw new Error("تعذر إنشاء رقم سند تحصيل فريد. أعد المحاولة.");
-  const updates={};
-  updates["documents/"+docId]=doc;
-  updates["reviewQueue/"+docId]=reviewRecord({...doc,title:"تحصيل استحقاق — "+partyName+" — "+dueAccountCode});
-  updates["audit/"+uid("AUD")]={action:"submit_due_collection",documentId:docId,dueSourceJournalId,dueSourceLineNo,dueAccountCode,dueGroupKey,amount,uid:claims.sub,createdAt:now};
-  await adminPatch(updates);
-  let pushNotifications=[],reviewersNotified=0;
-  try{
-   const notificationBatch=await buildFinancialReviewNotifications(docId,"تحصيل استحقاق بانتظار المراجعة",(partyName||dueAccountCode)+" — "+amount.toFixed(2)+" EGP",now);
-   if(Object.keys(notificationBatch.updates).length){
-    if(!adminPatchRoot)throw new Error("خدمة إشعارات المراجعة غير متاحة.");
-    await adminPatchRoot(notificationBatch.updates);
-   }
-   pushNotifications=notificationBatch.pushNotifications;
-   reviewersNotified=pushNotifications.length;
-  }catch(notificationError){console.error("Due collection entered review queue, but reviewer notifications could not be saved:",String(notificationError&&notificationError.message||notificationError));}
-  return {success:true,id:docId,status:doc.status,documentNumber:doc.documentNumber,reviewersNotified,pushNotifications};
- }
- if(action==="submitCash"){
+  if(action==="submitCash"){
   requireFinanceArea("cash","add");
   const movementTypes=["customer_receipt","supplier_payment","supplier_refund","customer_refund","other","other_receipt","other_payment","tax_payment","vat_refund","cash_to_bank","bank_to_cash","employee_custody","employee_custody_return","employee_advance","employee_advance_recovery","employee_advance_expense"];
   const movementType=txt(body.movementType||"",40);
@@ -5888,42 +5810,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
    }
    const validate=(code,type)=>{const account=chart[code];if(!account||account.isGroup||account.active===false||account.type!==type)throw new Error("الحساب المقابل غير صالح: "+code);return account;};
    let lines=[],custodyMirror=null,advanceRecord=null;
-   if(movement==="due_collection"){
-    if(Array.isArray(doc.journalLines)&&doc.journalLines.length)throw new Error("قيد تحصيل الاستحقاق يتم تكوينه تلقائيًا لحماية الحساب والطرف المرتبطين ببند الاستحقاق.");
-    const dueSourceJournalId=id(doc.dueSourceJournalId||""),dueSourceLineNo=Math.floor(num(doc.dueSourceLineNo||0));
-    const [journalTree,documentTree]=await Promise.all([adminRead("journals"),adminRead("documents")]);
-    const allJournals=journalTree||{},allDocuments=documentTree||{},sourceJournal=allJournals[dueSourceJournalId];
-    if(!sourceJournal||sourceJournal.status!=="posted"||sourceJournal.reversedByJournalId||sourceJournal.revisedByJournalId)throw new Error("قيد الاستحقاق المصدر غير مرحّل أو تم عكسه/تعديله؛ أوقف التحصيل وراجع القيد الأصلي.");
-    const sourceLine=(Array.isArray(sourceJournal.lines)?sourceJournal.lines:[])[dueSourceLineNo-1],dueAccountCode=String(sourceLine&&sourceLine.accountCode||"");
-    if(!sourceLine||!sourceLine.dueDate||String(sourceLine.dueDate)!==String(doc.dueDate||"")||dueAccountCode!==String(doc.dueAccountCode||"")||Number(sourceLine.debit||0)<=0||Number(sourceLine.credit||0)>0)throw new Error("رابط بند الاستحقاق لا يطابق القيد الأصلي أو لم يعد صالحًا.");
-    const dueAccount=validate(dueAccountCode,"asset");
-    const sourcePartyType=String(sourceLine.partyType||dueAccount.subledgerType||(isRefundableThirdPartyDepositAccount(dueAccount)?"securityDepositParty":"")).trim(),sourcePartyId=String(sourceLine.partyId||"").trim();
-    if(sourcePartyType!==String(doc.duePartyType||"")||sourcePartyId!==String(doc.duePartyId||""))throw new Error("الطرف التحليلي في سند التحصيل لا يطابق جهة التأمينات أو الطرف في الرصيد الأصلي.");
-    const dueRows=buildFinancialDueCollections(allJournals,chart,doc.date),target=dueRows.find(item=>String(item.journalId)===dueSourceJournalId&&Number(item.lineNo)===dueSourceLineNo);
-    if(!target||String(target.dueGroupKey||"")!==String(doc.dueGroupKey||""))throw new Error("تمت تسوية هذا الاستحقاق أو تغير ارتباطه. حدّث الشاشة قبل اعتماد التحصيل.");
-    const groupOpenAmount=rnd(dueRows.filter(item=>String(item.dueGroupKey||"")===String(doc.dueGroupKey||"")).reduce((sum,item)=>sum+num(item.remainingAmount||0),0));
-    const pendingStatuses=new Set(["pending_review","duplicate_review","needs_correction","draft","assigned"]);
-    let otherPendingAmount=0;
-    for(const receipt of Object.values(allDocuments)){
-     if(!receipt||String(receipt.id||"")===String(doc.id||"")||receipt.type!=="cash"||receipt.movementType!=="due_collection"||String(receipt.dueGroupKey||"")!==String(doc.dueGroupKey||""))continue;
-     if(pendingStatuses.has(String(receipt.status||"")))otherPendingAmount+=num(receipt.amount||0);
-     else if(receipt.status==="posted"){
-      const linked=allJournals[String(receipt.journalId||"")];
-      if(!linked||linked.status!=="posted"||linked.reversedByJournalId||linked.revisedByJournalId)throw new Error("يوجد سند تحصيل سابق حالته لا تتفق مع القيد المرتبط. راجع السند قبل اعتماد هذا التحصيل.");
-     }
-    }
-    const availableAmount=rnd(Math.max(0,groupOpenAmount-otherPendingAmount));
-    if(amount<=0||amount>availableAmount+0.01)throw new Error("مبلغ التحصيل يتجاوز الرصيد المتبقي على مجموعة الاستحقاق. المتاح: "+availableAmount.toFixed(2));
-    const cashAccount=validate(cash,"asset"),cashLike=Boolean(cashAccount&&(cashAccount.isCash===true||cashAccount.isBank===true||["1110","1120"].includes(cash)||/خزين|نقدية|بنك|cash|bank/i.test(String(cashAccount.name||""))));
-    if(!cashLike||cash===dueAccountCode)throw new Error("حساب استلام التحصيل غير صالح أو يطابق حساب الاستحقاق.");
-    const dueReference=String(doc.dueReference||target.reference||"").trim()||("journal:"+dueSourceJournalId+":"+dueSourceLineNo);
-    const dueCheckNumber=String(doc.dueCheckNumber||target.checkNumber||"").trim();
-    const cashLine={accountCode:cash,debit:amount,credit:0,description:doc.description,reference:doc.reference||""};
-    if(cash==="1120"){cashLine.partyType="bankAccount";cashLine.partyId=DEFAULT_BANK_ACCOUNT_CODE;cashLine.partyName="بنك تنمية الصادرات المصري — جنيه مصري";}
-    const dueLine={accountCode:dueAccountCode,debit:0,credit:amount,description:"تحصيل الاستحقاق — "+String(doc.description||""),partyType:sourcePartyType,partyId:sourcePartyId,dueReference,reference:dueReference};
-    if(dueCheckNumber)dueLine.checkNumber=dueCheckNumber;
-    lines=[cashLine,dueLine];
-   }else if(movement==="customer_receipt"){
+   if(movement==="customer_receipt"){
     if(!doc.partyId)throw new Error("اختر العميل قبل اعتماد التحصيل.");
     const ledger=await readAnalyticPartyLedger("customer",doc.partyId);
     const receivable=Object.values(ledger).reduce((sum,periodRows)=>sum+Object.values(periodRows||{}).reduce((part,row)=>part+(row.accountCode==="1210"?Number(row.debit||0)-Number(row.credit||0):0),0),0);
@@ -6012,11 +5899,10 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
      updates["employeeAdvanceRecords/"+employeeUid+"/"+doc.id]=advanceRecord;
     }
    }else throw new Error("نوع حركة الخزينة غير مدعوم.");
-   if(movement==="due_collection"&&Array.isArray(doc.journalLines)&&doc.journalLines.length)throw new Error("قيد تحصيل الاستحقاق لا يقبل تعديلًا يدويًا لسطر حساب التأمينات أو البنك.");
    if(Array.isArray(doc.journalLines)&&doc.journalLines.length){
     const centers=(await adminRead("costCenters"))||{},editedLines=normalizeJournalAnalyticLines(doc.journalLines,chart).map(line=>String(line.accountCode)==="1120"?{...line,partyType:"bankAccount",partyId:DEFAULT_BANK_ACCOUNT_CODE,partyName:"بنك تنمية الصادرات المصري — جنيه مصري"}:line),editedCheck=validateJournal({date:doc.date,description:doc.description,lines:editedLines},chart,centers);
     if(editedCheck.errors.length)throw new Error("القيد المعدل غير صالح: "+editedCheck.errors.join("؛ "));
-    const incoming=["customer_receipt","supplier_refund","other_receipt","vat_refund","bank_to_cash","employee_custody_return","employee_advance_recovery","due_collection"].includes(movement)||(movement==="other"&&doc.cashDirection==="in"),cashDelta=editedLines.filter(line=>String(line.accountCode)===cash).reduce((sum,line)=>sum+Number(line.debit||0)-Number(line.credit||0),0);
+    const incoming=["customer_receipt","supplier_refund","other_receipt","vat_refund","bank_to_cash","employee_custody_return","employee_advance_recovery"];||(movement==="other"&&doc.cashDirection==="in"),cashDelta=editedLines.filter(line=>String(line.accountCode)===cash).reduce((sum,line)=>sum+Number(line.debit||0)-Number(line.credit||0),0);
     if(Math.abs(cashDelta-(incoming?amount:-amount))>0.01)throw new Error("القيد المعدل لا يطابق مبلغ السند واتجاه الخزينة.");
     if(doc.linkedInvoiceId){
      const partyType=movement==="customer_receipt"?"customer":"vendor",controlCode=movement==="customer_receipt"?"1210":"281";
