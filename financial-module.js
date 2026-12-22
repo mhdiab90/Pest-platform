@@ -5269,7 +5269,7 @@ const renderIntegrityAuditPanel=()=>{
   else if(type==="securityDepositParty")list=rows(master.securityDepositParties);
   else if(type==="employeeCustody"||type==="employeeAdvance")list=(userDirectory||[]).filter(user=>user&&user.uid&&["active","نشط","مفعل","enabled"].includes(String(user.status||"").toLowerCase())).map(user=>Object.assign({},user,{code:user.uid}));
   else if(type==="partnerCurrentAccount")list=(partnerCurrentAccounts||[]).map(item=>Object.assign({},item,{code:code(item)}));
-  else if(type==="bankAccount")list=rows(master.bankAccounts).filter(item=>item&&item.active!==false&&String(item.code||item.id)==="BDE-EGP");
+  else if(type==="bankAccount")list=rows(master.bankAccounts).filter(item=>item&&item.active!==false).sort((a,b)=>Number(Boolean(b.isDefault))-Number(Boolean(a.isDefault))||String(a.code||a.id).localeCompare(String(b.code||b.id)));
   return list.filter(item=>code(item)).map(item=>({value:code(item),label:code(item)+" — "+name(item)+(item.currency?" ("+item.currency+")":""),name:name(item)}));
  };
  const bankAnalyticTypeForAccount=account=>account&&(account.subledgerType||(account.code==="2150"?"financingParty":""))||"";
