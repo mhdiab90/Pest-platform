@@ -248,7 +248,7 @@ test("journal entry account, cost center and analytic party fields support typin
 
 test("journal entry lines remain on one horizontal row and scroll horizontally on narrow screens", () => {
   const journal = source.slice(source.indexOf("const renderJournal = function() {"), source.indexOf("const renderOpeningBalances="));
-  assert.match(journal, /min-w-\[1320px\]/);
+  assert.match(journal, /min-w-\[1680px\]/);
   assert.match(journal, /gridTemplateColumns/);
   assert.match(journal, /overflow-x-auto/);
   assert.doesNotMatch(journal, /grid-cols-1 md:grid-cols-14/);
