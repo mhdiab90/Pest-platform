@@ -9373,23 +9373,26 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   const openingDateInvalid=Boolean(accountingStartMonth&&/^(\d{4})-(\d{2})$/.test(accountingStartMonth)&&openingBalanceDate>=accountingStartMonth+"-01");
   const updateOpeningDetail=(code,index,patch)=>setOpeningBalanceDetails(previous=>Object.assign({},previous,{[code]:(previous[code]||[]).map((row,rowIndex)=>rowIndex===index?Object.assign({},row,patch):row)}));
   const detailAccount=openingAccounts.find(account=>String(account.code)===String(openingDetailAccount));
+  const detailAccountAnalytic=Boolean(detailAccount&&detailAccount.subledgerType),detailAccountCheque=Boolean(detailAccount&&["1130","2140"].includes(String(detailAccount.code)));
   const detailModal=detailAccount?h("div",{className:"fixed inset-0 z-[180] flex items-center justify-center bg-slate-950/60 p-3",onClick:()=>{setOpeningDetailAccount("");setJournalPickerOpen({});}},
    h("section",{className:"w-full max-w-5xl max-h-[92vh] overflow-auto rounded-2xl bg-white p-4 md:p-5 shadow-2xl space-y-3",onClick:event=>event.stopPropagation()},
     h("div",{className:"flex flex-wrap items-center justify-between gap-3"},
-     h("div",null,h("h3",{className:"text-lg font-extrabold"},"تحليل الرصيد الافتتاحي: "+detailAccount.code+" — "+detailAccount.name),h("p",{className:"text-sm text-slate-500"},"أدخل رصيد كل "+analyticPartyLabel(detailAccount.subledgerType)+" بصورة مستقلة.")),
+     h("div",null,h("h3",{className:"text-lg font-extrabold"},"تفاصيل الرصيد والاستحقاقات: "+detailAccount.code+" — "+detailAccount.name),h("p",{className:"text-sm text-slate-500"},detailAccountAnalytic?"أدخل رصيد كل طرف تحليلي وتاريخ استحقاقه بصورة مستقلة.":"أدخل كل شيك وارد أو صادر وتاريخ استحقاقه ورقمه بصورة مستقلة.")),
      button("إغلاق",()=>{setOpeningDetailAccount("");setJournalPickerOpen({});},"muted")
     ),
     h("div",{className:"space-y-2"},
      ...(openingBalanceDetails[detailAccount.code]||[]).map((detail,index)=>h("div",{key:detailAccount.code+"-"+index,className:"grid grid-cols-1 md:grid-cols-12 gap-2 items-end rounded-xl border bg-slate-50 p-3"},
-      h("div",{className:"md:col-span-6"},analyticPickerWithAdd("الطرف التحليلي",detailAccount.subledgerType,detail.partyId||"",value=>updateOpeningDetail(detailAccount.code,index,{partyId:value}),openingAnalyticOptions(detailAccount.subledgerType,detailAccount.code,detail.partyId),"opening-balance-"+detailAccount.code+"-"+index)),
+      h("div",{className:"md:col-span-4"},detailAccountAnalytic?analyticPickerWithAdd("الطرف التحليلي",detailAccount.subledgerType,detail.partyId||"",value=>updateOpeningDetail(detailAccount.code,index,{partyId:value}),openingAnalyticOptions(detailAccount.subledgerType,detailAccount.code,detail.partyId),"opening-balance-"+detailAccount.code+"-"+index):field("رقم الشيك",detail.checkNumber||"",value=>updateOpeningDetail(detailAccount.code,index,{checkNumber:value}))),
       h("div",{className:"md:col-span-2"},select("طبيعة الرصيد",detail.side||detailAccount.nature||"debit",value=>updateOpeningDetail(detailAccount.code,index,{side:value}),[{value:"debit",label:"مدين"},{value:"credit",label:"دائن"}])),
-      h("div",{className:"md:col-span-3"},field("المبلغ",detail.amount||"",value=>updateOpeningDetail(detailAccount.code,index,{amount:value}),"number",{min:"0"})),
+      h("div",{className:"md:col-span-2"},field("المبلغ",detail.amount||"",value=>updateOpeningDetail(detailAccount.code,index,{amount:value}),"number",{min:"0"})),
+      h("div",{className:"md:col-span-2"},field("تاريخ الاستحقاق",detail.dueDate||"",value=>updateOpeningDetail(detailAccount.code,index,{dueDate:value}),"date")),
+      h("div",{className:"md:col-span-1"},field("المرجع",detail.dueReference||"",value=>updateOpeningDetail(detailAccount.code,index,{dueReference:value}))),
       h("div",{className:"md:col-span-1 flex items-end"},button("حذف",()=>setOpeningBalanceDetails(previous=>Object.assign({},previous,{[detailAccount.code]:(previous[detailAccount.code]||[]).filter((row,rowIndex)=>rowIndex!==index)})),"danger"))
      ))
     ),
     h("div",{className:"flex flex-wrap items-center justify-between gap-2"},
-     button("＋ إضافة طرف",()=>setOpeningBalanceDetails(previous=>Object.assign({},previous,{[detailAccount.code]:(previous[detailAccount.code]||[]).concat([{partyId:"",side:detailAccount.nature==="credit"?"credit":"debit",amount:""}])})),"primary"),
-     h("div",{className:"text-sm font-bold text-slate-700"},"عدد الأطراف: "+(openingBalanceDetails[detailAccount.code]||[]).filter(row=>row.partyId||row.amount).length)
+     button(detailAccountAnalytic?"＋ إضافة طرف":"＋ إضافة شيك",()=>setOpeningBalanceDetails(previous=>Object.assign({},previous,{[detailAccount.code]:(previous[detailAccount.code]||[]).concat([{partyId:"",side:detailAccount.nature==="credit"?"credit":"debit",amount:"",dueDate:"",checkNumber:"",dueReference:""}])})),"primary"),
+     h("div",{className:"text-sm font-bold text-slate-700"},"عدد التفاصيل: "+(openingBalanceDetails[detailAccount.code]||[]).filter(row=>row.partyId||row.amount||row.dueDate||row.checkNumber).length)
     )
    )
   ):null;
