@@ -45,7 +45,7 @@ const DEFAULT_PARTY_ADVANCE_ACCOUNTS = [
 const DEFAULT_BANK_ACCOUNT_CODE = "BDE-EGP";
 const DEFAULT_BANK_ACCOUNTS = [
  {code:"BDE-EGP",name:"بنك تنمية الصادرات المصري — جنيه مصري",accountCode:"1120",currency:"EGP",isDefault:true,active:true},
- {code:"BDE-USD",name:"بنك تنمية الصادرات — دولار أمريكي",accountCode:"1120",currency:"USD",isDefault:false,active:true}
+ {code:"BDE-USD",name:"بنك تنمية الصادرات المصري — دولار أمريكي",accountCode:"1120",currency:"USD",isDefault:false,active:true}
 ];
 const DEFAULT_CHEQUE_ACCOUNTS = [
  {code:"1130",name:"شيكات واردة تحت التحصيل",type:"asset",nature:"debit",parentCode:"11"},
