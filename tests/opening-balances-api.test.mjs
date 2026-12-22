@@ -72,3 +72,118 @@ test("opening balances cannot be submitted twice while a prior opening journal r
  await harness.invoke(input);
  await assert.rejects(()=>harness.invoke(input),/لا يمكن إنشاء قيد افتتاحي مكرر/);
 });
+
+
+test("opening balances preserve due dates, check numbers and references for analytical lines",async()=>{
+ const harness=makeHarness();
+ const result=await harness.invoke({
+  action:"submitOpeningBalances",date:"2025-12-31",
+  lines:[
+   {accountCode:"281",debit:0,credit:70,partyType:"vendor",partyId:"VENDOR-01",dueDate:"2026-02-15",dueReference:"BILL-OPEN-01"},
+   {accountCode:"1210",debit:40,credit:0,partyType:"customer",partyId:"CUSTOMER-01",dueDate:"2026-01-20",dueReference:"INV-OPEN-01"}
+  ]
+ });
+ assert.equal(result.status,"pending_review");
+ const journal=harness.read("documents/"+result.id);
+ const vendorLine=journal.lines.find(line=>line.accountCode==="281");
+ const customerLine=journal.lines.find(line=>line.accountCode==="1210");
+ assert.equal(vendorLine.dueDate,"2026-02-15");
+ assert.equal(vendorLine.dueReference,"BILL-OPEN-01");
+ assert.equal(customerLine.dueDate,"2026-01-20");
+ assert.equal(customerLine.dueReference,"INV-OPEN-01");
+ assert.equal(journal.status,"pending_review");
+ assert.equal(harness.read("reviewQueue/"+result.id).status,"pending_review");
+});
+
+
+test("opening bank balance is assigned to the Egyptian Development Export Bank analytic code",async()=>{
+ const harness=makeHarness();
+ const result=await harness.invoke({
+  action:"submitOpeningBalances",date:"2025-12-31",reference:"OPENING-BANK-EGP",
+  lines:[{accountCode:"1120",debit:250000,credit:0}]
+ });
+ assert.equal(result.status,"pending_review");
+ const journal=harness.read("documents/"+result.id);
+ const bankLine=journal.lines.find(line=>line.accountCode==="1120");
+ assert.ok(bankLine);
+ assert.equal(bankLine.partyType,"bankAccount");
+ assert.equal(bankLine.partyId,"BDE-EGP");
+ assert.equal(bankLine.partyName,"بنك تنمية الصادرات المصري — جنيه مصري");
+ assert.equal(bankLine.debit,250000);
+ assert.equal(bankLine.credit,0);
+});
+
+
+test("bank master supports separate EGP and USD analytic bank codes under GL 1120",async()=>{
+ const harness=makeHarness();
+ const egp=await harness.invoke({
+  action:"saveMaster",kind:"bankAccounts",
+  item:{code:"BDE-EGP",name:"بنك تنمية الصادرات المصري — جنيه مصري",accountCode:"1120",currency:"EGP",isDefault:true}
+ });
+ const usd=await harness.invoke({
+  action:"saveMaster",kind:"bankAccounts",
+  item:{code:"BDE-USD",name:"بنك تنمية الصادرات — دولار أمريكي",accountCode:"1120",currency:"USD",isDefault:false}
+ });
+ assert.equal(egp.success,true);
+ assert.equal(usd.success,true);
+ assert.equal(harness.read("bankAccounts/BDE-EGP").accountCode,"1120");
+ assert.equal(harness.read("bankAccounts/BDE-EGP").currency,"EGP");
+ assert.equal(harness.read("bankAccounts/BDE-EGP").isDefault,true);
+ assert.equal(harness.read("bankAccounts/BDE-USD").accountCode,"1120");
+ assert.equal(harness.read("bankAccounts/BDE-USD").currency,"USD");
+ assert.equal(harness.read("bankAccounts/BDE-USD").isDefault,false);
+});
+
+test("bank analytic records must use the bank control account and Egyptian pounds as program default",async()=>{
+ const harness=makeHarness();
+ await assert.rejects(()=>harness.invoke({
+  action:"saveMaster",kind:"bankAccounts",
+  item:{code:"BANK-WRONG",name:"حساب غير مرتبط بالبنوك",accountCode:"1110",currency:"EGP"}
+ }),/الأستاذ التحليلي للبنوك/);
+ await assert.rejects(()=>harness.invoke({
+  action:"saveMaster",kind:"bankAccounts",
+  item:{code:"BANK-USD-DEFAULT",name:"حساب دولار افتراضي",accountCode:"1120",currency:"USD",isDefault:true}
+ }),/BDE-EGP فقط/);
+});
+
+
+test("bank opening balances always post to the Egyptian-pound BDE-EGP analytic",async()=>{
+ const harness=makeHarness();
+ const result=await harness.invoke({
+  action:"submitOpeningBalances",date:"2025-12-31",
+  lines:[
+   {accountCode:"1120",debit:100,credit:0},
+   {accountCode:"1120",debit:80,credit:0,partyType:"bankAccount",partyId:"BDE-USD"},
+   {accountCode:"1110",debit:0,credit:180}
+  ]
+ });
+ assert.equal(result.status,"pending_review");
+ const journal=harness.read("documents/"+result.id);
+ const bankLines=journal.lines.filter(line=>line.accountCode==="1120");
+ assert.equal(bankLines.length,2);
+ assert.ok(bankLines.every(line=>line.partyType==="bankAccount"&&line.partyId==="BDE-EGP"));
+ assert.deepEqual(bankLines.map(line=>line.debit).sort((a,b)=>a-b),[80,100]);
+});
+
+
+test("refundable third-party deposit opening balances require and preserve the due date",async()=>{
+ const harness=makeHarness();
+ harness.database.chartOfAccounts["1202"]={
+  code:"1202",name:"تأمينات مستردة لدى الغير",type:"asset",nature:"debit",isControl:true,
+  subledgerType:"securityDepositParty",parentCode:"12",active:true
+ };
+ harness.database.securityDepositParties={"DEP-1202":{code:"DEP-1202",name:"جهة تأمينات تجريبية",active:true}};
+ await assert.rejects(()=>harness.invoke({
+  action:"submitOpeningBalances",date:"2025-12-31",
+  lines:[{accountCode:"1202",debit:100,credit:0,partyType:"securityDepositParty",partyId:"DEP-1202"}]
+ }),/يجب تحديد تاريخ الاستحقاق/);
+ const result=await harness.invoke({
+  action:"submitOpeningBalances",date:"2025-12-31",
+  lines:[{accountCode:"1202",debit:100,credit:0,partyType:"securityDepositParty",partyId:"DEP-1202",dueDate:"2026-06-30"}]
+ });
+ const journal=harness.read("documents/"+result.id);
+ const dueLine=journal.lines.find(line=>line.accountCode==="1202");
+ assert.equal(dueLine.dueDate,"2026-06-30");
+ assert.equal(dueLine.partyType,"securityDepositParty");
+ assert.equal(dueLine.partyId,"DEP-1202");
+});

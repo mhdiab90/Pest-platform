@@ -248,7 +248,7 @@ test("journal entry account, cost center and analytic party fields support typin
 
 test("journal entry lines remain on one horizontal row and scroll horizontally on narrow screens", () => {
   const journal = source.slice(source.indexOf("const renderJournal = function() {"), source.indexOf("const renderOpeningBalances="));
-  assert.match(journal, /min-w-\[1320px\]/);
+  assert.match(journal, /min-w-\[1680px\]/);
   assert.match(journal, /gridTemplateColumns/);
   assert.match(journal, /overflow-x-auto/);
   assert.doesNotMatch(journal, /grid-cols-1 md:grid-cols-14/);
@@ -257,11 +257,27 @@ test("journal entry lines remain on one horizontal row and scroll horizontally o
 test("opening balances screen supports account and analytical party balances with one reviewable journal", () => {
   assert.match(source, /\['openingBalances','الأرصدة الافتتاحية','Opening Balances'\]/);
   assert.match(source, /const renderOpeningBalances=\(\)=>\{/);
-  assert.match(source, /openingAnalyticOptions\(detailAccount\.subledgerType/);
-  assert.match(source, /partyType:account\.subledgerType,partyId:String\(detail\.partyId\)/);
+  assert.match(source, /openingAnalyticOptions\(detailAccountAnalyticType/);
+  assert.match(source, /line\.partyType=analyticType;line\.partyId=String\(detail\.partyId\)/);
   assert.match(source, /action:"submitOpeningBalances"/);
   assert.match(source, /حساب موازن تلقائي/);
   assert.match(source, /if\(tab==='openingBalances'\)content=renderOpeningBalances\(\)/);
+});
+
+test("refundable third-party deposit opening balances require due dates and the due screen is monitoring-only",()=>{
+  assert.match(source,/field\("تاريخ الاستحقاق"/);
+  assert.match(source,/analyticType==="securityDepositParty"&&side==="debit"&&!dueDate/);
+  assert.match(source,/\['dueCollections','التحصيلات والاستحقاقات','Due Collections'\]/);
+  assert.match(source,/const renderDueCollections=\(\)=>/);
+  assert.match(source,/dueCollectionFilter/);
+  assert.match(source,/شاشة متابعة ورقابة فقط، مستقلة عن الخزينة والتحصيل والسداد/);
+  assert.match(source,/لا تُنشأ سندات أو قيود من هذه الشاشة/);
+  const dueScreen=source.slice(source.indexOf("const renderDueCollections=()=>"),source.indexOf(" let content=null;",source.indexOf("const renderDueCollections=()=>")));
+  assert.doesNotMatch(dueScreen,/submitDueCollection|تسجيل تحصيل/);
+  assert.match(apiSource,/if\(res==="dueCollections"\)/);
+  assert.match(apiSource,/buildFinancialDueCollections/);
+  assert.doesNotMatch(apiSource,/action==="submitDueCollection"/);
+  assert.match(apiSource,/يجب تحديد تاريخ الاستحقاق لكل رصيد مدين في حساب التأمينات المستردة/);
 });
 
 test("daily journal entry combines header, lines and attachments in one editor panel", () => {
@@ -605,7 +621,15 @@ test("analytical party selectors support quick creation of customers and financi
   assert.match(source, /const analyticPickerWithAdd=/);
   assert.match(source, /openQuickAdd\("parties",onChange,\{partyType:partyKind\}\)/);
   assert.match(source, /analyticPickerWithAdd\('الطرف التحليلي — '\+analyticPartyLabel\(analyticType\)/);
-  assert.match(source, /analyticPickerWithAdd\("الطرف التحليلي",detailAccount\.subledgerType/);
+  assert.match(source, /analyticPickerWithAdd\("الطرف التحليلي",detailAccountAnalyticType/);
+  assert.match(source, /else if\(type==="bankAccount"\)\{\s*records=rows\(master\.bankAccounts\)\.filter\(item=>item&&item\.active!==false\)\.map/);
+  assert.match(source, /String\(item\.currency\|\|"EGP"\)\.toUpperCase\(\)/);
+  assert.match(source, /partyId:"BDE-EGP"/);
+  assert.match(source, /value:"BDE-USD",label:"BDE-USD — بنك تنمية الصادرات المصري — دولار أمريكي \(USD\)"/);
+  assert.match(source, /const journalAnalyticPartyOptions=\(type,accountCode,currentPartyId\)=>/);
+  assert.match(source, /options\.filter\(option=>!option\.value\|\|String\(option\.value\)==="BDE-EGP"/);
+  assert.match(source, /openingAnalyticOptions[\s\S]*?String\(item\.code\|\|item\.id\)==="BDE-EGP"/);
+  assert.match(source, /const bankAnalyticOptionsFor=type=>[\s\S]*?String\(item\.code\|\|item\.id\)==="BDE-EGP"/);
   assert.match(source, /editable&&analyticType\?analyticPickerWithAdd\(/);
 });
 

@@ -480,7 +480,7 @@ async function sendFcmToDevice(deviceToken, accessToken, eventType, eventId, dev
   const appBase = isAllowedOrigin(deviceOrigin)
     ? (deviceOrigin === ALLOWED_ORIGIN ? APP_PUBLIC_URL : deviceOrigin + "/")
     : APP_PUBLIC_URL;
-  const route = eventType === "cashCustody" ? "cashCustody" : eventType === "userRequest" ? "userRequests" : eventType === "financialReviewRequired" ? "financialReview" : (eventType === "financialAssignment" || eventType === "financialAssignmentReturned") ? "financialAssignments" : "messages";
+  const route = eventType === "cashCustody" ? "cashCustody" : eventType === "userRequest" ? "userRequests" : eventType === "financialReviewRequired" ? "financialReview" : eventType === "financialDueCollection" ? "financialDueCollections" : (eventType === "financialAssignment" || eventType === "financialAssignmentReturned") ? "financialAssignments" : "messages";
   const clickUrl = new URL(appBase);
   clickUrl.searchParams.set("pushType", eventType);
   clickUrl.searchParams.set("pushId", String(eventId || ""));
@@ -3240,14 +3240,159 @@ async function handleGoogleDriveRequest(request,url,body,claims,profile,token,en
   throw new Error("Unsupported Google Drive attachment operation.");
 }
 
+
+async function dispatchFinancialDueCollectionAlerts(env, scheduledTime) {
+  if (!env.FCM_SERVICE_ACCOUNT_JSON) {
+    console.log("Financial due alerts skipped: FCM service account is not configured.");
+    return { sent: 0, reason: "push-not-configured" };
+  }
+  const runDate = new Date(Number(scheduledTime) || Date.now());
+  const today = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit"
+  }).format(runDate);
+  const localTimeParts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Africa/Cairo", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+  }).formatToParts(runDate);
+  const localHour = Number(localTimeParts.find(part => part.type === "hour")?.value);
+  const localMinute = Number(localTimeParts.find(part => part.type === "minute")?.value);
+  if (localHour !== 8 || localMinute > 5) return { sent: 0, today, reason: "outside-daily-notification-window" };
+  const accessToken = await getFirebaseDatabaseAccessToken(env);
+  const runPath = "financial/dueCollectionAlertRuns/" + today;
+  const previousRun = await adminDatabaseRequest(runPath, accessToken, "GET");
+  if (previousRun && previousRun.completedAt) return { sent: 0, today, reason: "already-notified-today" };
+  const [journals, chart, users] = await Promise.all([
+    adminDatabaseRequest("financial/journals", accessToken, "GET"),
+    adminDatabaseRequest("financial/chartOfAccounts", accessToken, "GET"),
+    adminDatabaseRequest("users", accessToken, "GET")
+  ]);
+  const balances = new Map(), candidates = [];
+  const validDate = value => {
+    const text = String(value || "");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+    const parsed = new Date(text + "T00:00:00Z");
+    return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === text;
+  };
+  Object.entries(journals || {}).forEach(([journalKey, journal]) => {
+    if (!journal || journal.status !== "posted" || !Array.isArray(journal.lines)) return;
+    journal.lines.forEach((line, index) => {
+      if (!line || typeof line !== "object") return;
+      const accountCode = String(line.accountCode || "");
+      const account = (chart || {})[accountCode] || {};
+      if (!accountCode || account.isGroup) return;
+      const accountName = String(account.name || "");
+      const isSecurityDeposit = /تأمينات.*(مسترده|مستردة).*(الغير|لدى الغير)|security.*deposit/i.test(accountName);
+      const partyType = String(line.partyType || account.subledgerType || (isSecurityDeposit ? "securityDepositParty" : "")).trim();
+      const partyId = String(line.partyId || "").trim();
+      const chequeAccount = accountCode === "1130" || accountCode === "2140";
+      const checkNumber = String(line.checkNumber || journal.checkNumber || "").trim();
+      const reference = String(line.dueReference || line.reference || journal.reference || "").trim();
+      const journalId = String(journal.id || journalKey);
+      const lineNo = index + 1;
+      const groupKey = partyType && partyId
+        ? "party|" + accountCode + "|" + partyType + "|" + partyId
+        : chequeAccount
+          ? "check|" + accountCode + "|" + (checkNumber || reference || ("journal:" + journalId + ":" + lineNo))
+          : "account|" + accountCode + "|" + (reference || ("journal:" + journalId + ":" + lineNo));
+      const debit = Math.max(0, Number(line.debit) || 0);
+      const credit = Math.max(0, Number(line.credit) || 0);
+      const creditNature = account.nature === "credit" ||
+        (!account.nature && ["liability", "equity", "revenue"].includes(String(account.type || "")));
+      const movement = creditNature ? credit - debit : debit - credit;
+      balances.set(groupKey, (balances.get(groupKey) || 0) + movement);
+      const dueDate = String(line.dueDate || "").trim();
+      const amount = creditNature ? credit : debit;
+      if (!validDate(dueDate) || dueDate > today || amount <= 0.005) return;
+      candidates.push({
+        groupKey, dueDate, amount, accountCode,
+        partyName: String(line.partyName || line.analyticPartyName || ""),
+        partyId, checkNumber, reference,
+        journalId, lineNo
+      });
+    });
+  });
+  candidates.sort((a, b) => a.dueDate.localeCompare(b.dueDate) ||
+    a.journalId.localeCompare(b.journalId) || a.lineNo - b.lineNo);
+  const dueGroups = new Map();
+  candidates.forEach(item => {
+    if (!dueGroups.has(item.groupKey)) dueGroups.set(item.groupKey, []);
+    dueGroups.get(item.groupKey).push(item);
+  });
+  const dueItems = [];
+  dueGroups.forEach((groupItems, groupKey) => {
+    const totalDue = groupItems.reduce((sum, item) => sum + item.amount, 0);
+    const openBalance = Math.max(0, balances.get(groupKey) || 0);
+    let cleared = Math.max(0, totalDue - openBalance);
+    groupItems.forEach(item => {
+      const clearedFromItem = Math.min(item.amount, cleared);
+      cleared = Math.max(0, cleared - clearedFromItem);
+      const remainingAmount = Math.max(0, item.amount - clearedFromItem);
+      if (remainingAmount > 0.005) dueItems.push({ ...item, remainingAmount: Math.round(remainingAmount * 100) / 100 });
+    });
+  });
+  if (!dueItems.length) {
+    if (localMinute >= 5) await adminDatabaseRequest(runPath, accessToken, "PUT", { completedAt: Date.now(), today, dueItems: 0, recipients: 0 });
+    return { sent: 0, dueItems: 0, today };
+  }
+  const recipients = Object.entries(users || {}).filter(([, user]) => {
+    if (!active(user)) return false;
+    if (user.role === "admin") return true;
+    const permissions = user.permissions || {};
+    const hasScopedPermissions = FINANCIAL_PERMISSION_AREAS.some(key =>
+      permissions[key] && typeof permissions[key] === "object");
+    return hasScopedPermissions
+      ? hasPermission(user, "financial_accounts", "view")
+      : hasPermission(user, "financial", "view");
+  }).map(([uid]) => uid);
+  if (!recipients.length) {
+    if (localMinute >= 5) await adminDatabaseRequest(runPath, accessToken, "PUT", { completedAt: Date.now(), today, dueItems: dueItems.length, recipients: 0 });
+    return { sent: 0, dueItems: dueItems.length, today, reason: "no-accounting-recipients" };
+  }
+  const notificationId = "FIN-DUE-" + today.replace(/-/g, "");
+  const description = "لديك " + dueItems.length + " حركة مالية مستحقة أو متأخرة. افتح شاشة التحصيلات لمراجعة التفاصيل.";
+  const notification = {
+    id: notificationId,
+    type: "financialDueCollection",
+    title: "استحقاقات مالية وصلت إلى موعدها",
+    description,
+    dueDate: today,
+    route: "financialDueCollections",
+    dueItemCount: dueItems.length,
+    createdAt: Date.now(),
+    read: false
+  };
+  for (const uid of recipients) {
+    const path = "cashCustodyNotifications/" + uid + "/" + notificationId;
+    const existing = await adminDatabaseRequest(path, accessToken, "GET");
+    if (!existing) await adminDatabaseRequest(path, accessToken, "PUT", { ...notification, recipientUid: uid });
+  }
+  const push = { recipients: 0, sent: 0, failed: 0, skipped: 0, removedTokens: 0 };
+  for (let index = 0; index < recipients.length; index += 100) {
+    const batch = await dispatchPushToUsers(
+      env, recipients.slice(index, index + 100), "financialDueCollection", today,
+      "finance:due-collections:" + today,
+      { title: notification.title, body: description }
+    );
+    Object.keys(push).forEach(key => { push[key] += Number(batch[key] || 0); });
+  }
+  await adminDatabaseRequest(runPath, accessToken, "PUT", { completedAt: Date.now(), today, dueItems: dueItems.length, recipients: recipients.length });
+  console.log("Financial due collection alerts:", JSON.stringify({
+    today, dueItems: dueItems.length, recipients: recipients.length, push
+  }));
+  return { today, dueItems: dueItems.length, recipients: recipients.length, push };
+}
+
 export default {
   async scheduled(controller,env,ctx) {
+    try { await dispatchFinancialDueCollectionAlerts(env, controller.scheduledTime); }
+    catch (error) { console.error("Financial due collection notification failed:", error); }
     if (!env.AI_AGENT_SCHEDULER) {
       console.error("AI Agent scheduled trigger ran without AI_AGENT_SCHEDULER binding.");
       return;
     }
-    const output=await schedulerBindingRequest(env,"/tick","POST",{cron:controller.cron,scheduledTime:controller.scheduledTime});
-    console.log("AI Agent scheduled tick:",JSON.stringify(output));
+    try {
+      const output=await schedulerBindingRequest(env,"/tick","POST",{cron:controller.cron,scheduledTime:controller.scheduledTime});
+      console.log("AI Agent scheduled tick:",JSON.stringify(output));
+    } catch (error) { console.error("AI Agent scheduled tick failed:", error); }
   },
   async fetch(request, env) {
     const origin = request.headers.get("Origin") || "";

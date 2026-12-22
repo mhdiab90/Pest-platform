@@ -2919,6 +2919,11 @@ function App(){
       setNotificationOpen(false);
       if(detail.type==='message'||detail.route==='messages')navigateToTab('messages');
       else if(detail.type==='cashCustody'||detail.route==='cashCustody')navigateToTab('cashCustody');
+      else if(detail.type==='financialDueCollection'||detail.route==='financialDueCollections'){
+        window.PEST_PENDING_FINANCE_DUE_COLLECTIONS='1';
+        window.dispatchEvent(new Event('pest-finance-route'));
+        navigateToTab('financial');
+      }
       else if(detail.type==='financialAssignment'){
         window.PEST_PENDING_FINANCE_ASSIGNMENT_ID=detail.eventId||detail.id||'';
         window.dispatchEvent(new Event('pest-finance-route'));
@@ -2973,6 +2978,11 @@ function App(){
       if(type){
         if(type==='message')navigateToTab('messages');
         else if(type==='cashCustody')navigateToTab('cashCustody');
+        else if(type==='financialDueCollection'||params.get('pushRoute')==='financialDueCollections'){
+          window.PEST_PENDING_FINANCE_DUE_COLLECTIONS='1';
+          window.dispatchEvent(new Event('pest-finance-route'));
+          navigateToTab('financial');
+        }
         else if(type==='financialAssignment'){
           window.PEST_PENDING_FINANCE_ASSIGNMENT_ID=params.get('pushId')||'';
           window.dispatchEvent(new Event('pest-finance-route'));
@@ -3458,8 +3468,9 @@ function App(){
     const prefs=notificationPreferencesRef.current;
     const assignmentNotice=item.type==='financialAssignment'||item.type==='financialAssignmentReturned';
     const reviewNotice=item.type==='financialReviewRequired';
-    const title=reviewNotice?(item.assignment.title|| (rtl?'فاتورة بانتظار مراجعتك واعتمادك':'Invoice awaiting your review and approval')):assignmentNotice?(item.assignment.title||(item.type==='financialAssignment'?(rtl?'فاتورة محولة إليك':'Invoice assigned to you'):(rtl?'اكتمل استكمال الفاتورة':'Invoice completion returned'))):item.type==='cashCustody'?(rtl?'حركة مالية جديدة تخص عهدتك':'New financial movement for your custody'):item.type==='message'?(rtl?'رسالة جديدة من '+(item.message.senderName||'مستخدم'):'New message from '+(item.message.senderName||'user')):(rtl?'طلب مستخدم جديد':'New user request');
-    const body=reviewNotice?(item.assignment.description||item.assignment.invoiceId||''):assignmentNotice?(item.assignment.description||item.assignment.invoiceId||'') :item.type==='cashCustody'?[item.cashCustody.senderName,money(item.cashCustody.amount)+' '+(item.cashCustody.currency||'EGP'),item.cashCustody.description].filter(Boolean).join(' · '):item.type==='message'?String(item.message.body||item.message.subject||'').slice(0,160):String(item.request.fullName||item.request.username||item.request.email||'');
+    const dueCollectionNotice=item.type==='financialDueCollection';
+    const title=dueCollectionNotice?(rtl?'استحقاقات مالية وصلت إلى موعدها':'Financial due items reached maturity'):reviewNotice?(item.assignment.title|| (rtl?'فاتورة بانتظار مراجعتك واعتمادك':'Invoice awaiting your review and approval')):assignmentNotice?(item.assignment.title||(item.type==='financialAssignment'?(rtl?'فاتورة محولة إليك':'Invoice assigned to you'):(rtl?'اكتمل استكمال الفاتورة':'Invoice completion returned'))):item.type==='cashCustody'?(rtl?'حركة مالية جديدة تخص عهدتك':'New financial movement for your custody'):item.type==='message'?(rtl?'رسالة جديدة من '+(item.message.senderName||'مستخدم'):'New message from '+(item.message.senderName||'user')):(rtl?'طلب مستخدم جديد':'New user request');
+    const body=dueCollectionNotice?(item.assignment.description|| (rtl?'لديك حركات مالية مستحقة. افتح شاشة التحصيلات لمراجعتها.':'You have due financial items. Open Due Collections to review.')):reviewNotice?(item.assignment.description||item.assignment.invoiceId||''):assignmentNotice?(item.assignment.description||item.assignment.invoiceId||'') :item.type==='cashCustody'?[item.cashCustody.senderName,money(item.cashCustody.amount)+' '+(item.cashCustody.currency||'EGP'),item.cashCustody.description].filter(Boolean).join(' · '):item.type==='message'?String(item.message.body||item.message.subject||'').slice(0,160):String(item.request.fullName||item.request.username||item.request.email||'');
     if(window.PEST_NATIVE?.isNative&&typeof window.PEST_NATIVE.showForegroundNotification==='function'){
       window.PEST_NATIVE.showForegroundNotification({id:item.id,type:item.type,title,body})
         .catch(error=>console.warn('Android foreground notification:',error));
@@ -3469,9 +3480,10 @@ function App(){
       const popup=new Notification(title,{body,tag:'pest-'+item.id,renotify:true,silent:true});
       popup.onclick=()=>{
         window.focus();
-        if(item.type==='financialAssignment'||item.type==='financialAssignmentReturned'||item.type==='financialReviewRequired'){
+        if(item.type==='financialDueCollection'||item.type==='financialAssignment'||item.type==='financialAssignmentReturned'||item.type==='financialReviewRequired'){
           setNotificationOpen(false);
-          if(item.type==='financialAssignment')window.PEST_PENDING_FINANCE_ASSIGNMENT_ID=item.assignment.assignmentId||item.assignment.id;
+          if(item.type==='financialDueCollection')window.PEST_PENDING_FINANCE_DUE_COLLECTIONS='1';
+          else if(item.type==='financialAssignment')window.PEST_PENDING_FINANCE_ASSIGNMENT_ID=item.assignment.assignmentId||item.assignment.id;
           else if(item.type==='financialAssignmentReturned')window.PEST_PENDING_FINANCE_INVOICE_ID=item.assignment.invoiceId||'';
           else window.PEST_PENDING_FINANCE_REVIEW_ID=item.assignment.invoiceId||'';
           window.dispatchEvent(new Event('pest-finance-route'));navigateToTab('financial');
@@ -6995,7 +7007,7 @@ function App(){
     ...unreadMessages.map(m=>({id:'message:'+m.id,type:'message',title:m.subject|| (rtl?'رسالة جديدة':'New message'),description:(rtl?'من: ':'From: ')+(m.senderName||m.senderUid||''),createdAt:Number(m.createdAt||0),message:m})),
     ...cashCustodyNotifications.filter(n=>n.read!==true).map(n=>{
       const type=n.type||'cashCustody';
-      const title=n.title||(type==='financialAssignment'?(rtl?'فاتورة محولة إليك للاستكمال':'Invoice assigned to you'):type==='financialAssignmentReturned'?(rtl?'اكتمل استكمال الفاتورة وعادت إليك':'Invoice completion returned to you'):type==='financialReviewRequired'?(rtl?'فاتورة بانتظار المراجعة والاعتماد':'Invoice awaiting review and approval'):(rtl?'حركة مالية تخص عهدتك':'Financial movement for your custody'));
+      const title=n.title||(type==='financialDueCollection'?(rtl?'استحقاقات مالية وصلت إلى موعدها':'Financial due items reached maturity'):type==='financialAssignment'?(rtl?'فاتورة محولة إليك للاستكمال':'Invoice assigned to you'):type==='financialAssignmentReturned'?(rtl?'اكتمل استكمال الفاتورة وعادت إليك':'Invoice completion returned to you'):type==='financialReviewRequired'?(rtl?'فاتورة بانتظار المراجعة والاعتماد':'Invoice awaiting review and approval'):(rtl?'حركة مالية تخص عهدتك':'Financial movement for your custody'));
       const description=n.description||[n.senderName,n.amount!=null?money(n.amount)+' '+(n.currency||'EGP'):'',n.description].filter(Boolean).join(' · ');
       return {id:'cashCustody:'+n.id,type,title,description,createdAt:Number(n.createdAt||0),cashCustody:n,assignment:n};
     }),
@@ -7037,12 +7049,13 @@ function App(){
   function markRequestNotificationSeen(uid){setSeenRequestIds(old=>{const next=old.includes(uid)?old:[...old,uid];try{localStorage.setItem('pestSeenAdminRequests:'+currentUser.uid,JSON.stringify(next));}catch(err){console.warn('Could not save notification read state:',err);}return next;});}
   async function openNotification(item){
     setNotificationOpen(false);
-    if(item.type==='financialAssignment'||item.type==='financialAssignmentReturned'||item.type==='financialReviewRequired'){
+    if(item.type==='financialDueCollection'||item.type==='financialAssignment'||item.type==='financialAssignmentReturned'||item.type==='financialReviewRequired'){
       try{
         const notification=item.assignment||item.cashCustody;
         await db.ref('cashCustodyNotifications/'+currentUser.uid+'/'+notification.id).update({read:true,readAt:firebase.database.ServerValue.TIMESTAMP});
         setCashCustodyNotifications(old=>old.map(n=>n.id===notification.id?{...n,read:true}:n));
-        if(item.type==='financialAssignment')window.PEST_PENDING_FINANCE_ASSIGNMENT_ID=notification.assignmentId||notification.id;
+        if(item.type==='financialDueCollection')window.PEST_PENDING_FINANCE_DUE_COLLECTIONS='1';
+        else if(item.type==='financialAssignment')window.PEST_PENDING_FINANCE_ASSIGNMENT_ID=notification.assignmentId||notification.id;
         else if(item.type==='financialAssignmentReturned')window.PEST_PENDING_FINANCE_INVOICE_ID=notification.invoiceId||'';
         else window.PEST_PENDING_FINANCE_REVIEW_ID=notification.invoiceId||'';
         window.dispatchEvent(new Event('pest-finance-route'));navigateToTab('financial');

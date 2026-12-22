@@ -42,6 +42,11 @@ const DEFAULT_PARTY_ADVANCE_ACCOUNTS = [
  {code:"1240",name:"دفعات مقدمة للموردين",type:"asset",nature:"debit",parentCode:"11",isControl:true,subledgerType:"vendor"},
  {code:"2130",name:"دفعات مقدمة من العملاء",type:"liability",nature:"credit",parentCode:"21",isControl:true,subledgerType:"customer"}
 ];
+const DEFAULT_BANK_ACCOUNT_CODE = "BDE-EGP";
+const DEFAULT_BANK_ACCOUNTS = [
+ {code:"BDE-EGP",name:"بنك تنمية الصادرات المصري — جنيه مصري",accountCode:"1120",currency:"EGP",isDefault:true,active:true},
+ {code:"BDE-USD",name:"بنك تنمية الصادرات المصري — دولار أمريكي",accountCode:"1120",currency:"USD",isDefault:false,active:true}
+];
 const DEFAULT_CHEQUE_ACCOUNTS = [
  {code:"1130",name:"شيكات واردة تحت التحصيل",type:"asset",nature:"debit",parentCode:"11"},
  {code:"2140",name:"شيكات صادرة لم تقدم للبنك",type:"liability",nature:"credit",parentCode:"21"}
@@ -137,7 +142,7 @@ export const DEFAULT_FINANCE_ACCOUNTS = [
 {code:"1",name:"الأصول",type:"asset",nature:"debit",isGroup:true},
 {code:"11",name:"الأصول المتداولة",type:"asset",nature:"debit",isGroup:true,parentCode:"1"},
 {code:"1110",name:"الخزينة",type:"asset",nature:"debit",parentCode:"11",isControl:true},
-{code:"1120",name:"البنوك",type:"asset",nature:"debit",parentCode:"11",isControl:true},
+{code:"1120",name:"البنوك",type:"asset",nature:"debit",parentCode:"11",isControl:true,subledgerType:"bankAccount"},
 {code:"1210",name:"العملاء",type:"asset",nature:"debit",parentCode:"11",isControl:true,subledgerType:"customer"},
 {code:"1220",name:"العهد لدى العاملين",type:"asset",nature:"debit",parentCode:"11",isControl:true,subledgerType:"employeeCustody"},
 {code:"1230",name:"السلف لدى العاملين",type:"asset",nature:"debit",parentCode:"11",isControl:true,subledgerType:"employeeAdvance"},
@@ -192,9 +197,67 @@ function journalUpdates(j){
  if(!j.type)j.type="journal";
  if(!j.number)j.number=journalNumberFor(j.date,j.id);
  const u={},m=month(j.date);u["journals/"+j.id]=j;u["periods/"+m+"/entries/"+j.id]=j;
- (j.lines||[]).forEach((l,i)=>{const row={journalId:j.id,journalNumber:j.number,lineNo:i+1,date:j.date,description:l.description||j.description||"",accountCode:l.accountCode,debit:Number(l.debit||0),credit:Number(l.credit||0),currency:l.currency||j.currency||"EGP",costCenterId:l.costCenterId||"",projectCode:l.projectCode||"",partyType:l.partyType||"",partyId:l.partyId||"",partyName:l.partyName||l.analyticPartyName||"",linkedInvoiceId:l.linkedInvoiceId||"",linkedInvoiceNumber:l.linkedInvoiceNumber||"",linkedInvoiceSourceType:l.linkedInvoiceSourceType||"",sourceType:j.sourceType||"manual",sourceId:j.sourceId||"",reference:j.reference||"",checkNumber:j.checkNumber||"",invoiceNumber:j.invoiceNumber||"",documentNumber:j.documentNumber||"",taxCode:l.taxCode||"",taxType:l.taxType||"",sourceLineNo:l.sourceLineNo||"",sourceAccountCode:l.sourceAccountCode||"",sourceAccountName:l.sourceAccountName||"",sourceAnalyticCode:l.sourceAnalyticCode||"",sourceAnalyticName:l.sourceAnalyticName||"",sourceAdditionalDescription:l.sourceAdditionalDescription||"",sourceEndorsement:l.sourceEndorsement||"",sourceProjectOrChequeRef:l.sourceProjectOrChequeRef||"",sourceInvoiceNumber:l.sourceInvoiceNumber||"",sourceDateOriginal:l.sourceDateOriginal||"",stockIssueId:l.stockIssueId||"",supplierId:l.supplierId||"",supplierName:l.supplierName||"",sourcePurchaseInvoiceId:l.sourcePurchaseInvoiceId||"",sourcePurchaseInvoiceNumber:l.sourcePurchaseInvoiceNumber||"",stockLotAllocations:Array.isArray(l.stockLotAllocations)?l.stockLotAllocations:[]};u["ledger/"+l.accountCode+"/"+m+"/"+j.id+"_"+(i+1)]=row;if(l.partyType&&l.partyId)u["partyLedger/"+l.partyType+"/"+l.partyId+"/"+m+"/"+j.id+"_"+(i+1)]=row;if(l.costCenterId)u["costLedger/"+l.costCenterId+"/"+m+"/"+j.id+"_"+(i+1)]=row;});
+ (j.lines||[]).forEach((l,i)=>{const row={journalId:j.id,journalNumber:j.number,lineNo:i+1,date:j.date,description:l.description||j.description||"",accountCode:l.accountCode,debit:Number(l.debit||0),credit:Number(l.credit||0),currency:l.currency||j.currency||"EGP",costCenterId:l.costCenterId||"",projectCode:l.projectCode||"",partyType:l.partyType||"",partyId:l.partyId||"",partyName:l.partyName||l.analyticPartyName||"",linkedInvoiceId:l.linkedInvoiceId||"",linkedInvoiceNumber:l.linkedInvoiceNumber||"",linkedInvoiceSourceType:l.linkedInvoiceSourceType||"",sourceType:j.sourceType||"manual",sourceId:j.sourceId||"",reference:l.dueReference||l.reference||j.reference||"",dueReference:l.dueReference||"",checkNumber:l.checkNumber||j.checkNumber||"",dueDate:l.dueDate||"",invoiceNumber:j.invoiceNumber||"",documentNumber:j.documentNumber||"",taxCode:l.taxCode||"",taxType:l.taxType||"",sourceLineNo:l.sourceLineNo||"",sourceAccountCode:l.sourceAccountCode||"",sourceAccountName:l.sourceAccountName||"",sourceAnalyticCode:l.sourceAnalyticCode||"",sourceAnalyticName:l.sourceAnalyticName||"",sourceAdditionalDescription:l.sourceAdditionalDescription||"",sourceEndorsement:l.sourceEndorsement||"",sourceProjectOrChequeRef:l.sourceProjectOrChequeRef||"",sourceInvoiceNumber:l.sourceInvoiceNumber||"",sourceDateOriginal:l.sourceDateOriginal||"",stockIssueId:l.stockIssueId||"",supplierId:l.supplierId||"",supplierName:l.supplierName||"",sourcePurchaseInvoiceId:l.sourcePurchaseInvoiceId||"",sourcePurchaseInvoiceNumber:l.sourcePurchaseInvoiceNumber||"",stockLotAllocations:Array.isArray(l.stockLotAllocations)?l.stockLotAllocations:[]};u["ledger/"+l.accountCode+"/"+m+"/"+j.id+"_"+(i+1)]=row;if(l.partyType&&l.partyId)u["partyLedger/"+l.partyType+"/"+l.partyId+"/"+m+"/"+j.id+"_"+(i+1)]=row;if(l.costCenterId)u["costLedger/"+l.costCenterId+"/"+m+"/"+j.id+"_"+(i+1)]=row;});
  if(j.sourceType&&j.sourceId)u["sourceLocks/"+j.sourceType+"_"+j.sourceId]={journalId:j.id,postedAt:Number(j.postedAt||j.approvedAt||j.createdAt||Date.now())};return u;
 }
+
+export function buildFinancialDueCollections(journals,chart,asOfDate){
+ const candidates=[],groupBalances=new Map();
+ const validDate=value=>{const text=String(value||"");if(!/^\d{4}-\d{2}-\d{2}$/.test(text))return false;const parsed=new Date(text+"T00:00:00Z");return Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===text;};
+ Object.entries(journals||{}).forEach(([key,journal])=>{
+  if(!journal||journal.status!=="posted"||!Array.isArray(journal.lines))return;
+  journal.lines.forEach((line,index)=>{
+   if(!line||typeof line!=="object")return;
+   const accountCode=String(line.accountCode||""),account=(chart||{})[accountCode]||{};
+   if(!accountCode||account.isGroup)return;
+   const nature=account.nature==="credit"||(!account.nature&&["liability","equity","revenue"].includes(account.type))?"credit":"debit";
+   const partyType=String(line.partyType||account.subledgerType||(isRefundableThirdPartyDepositAccount(account)?"securityDepositParty":"")).trim();
+   const partyId=String(line.partyId||"").trim(),checkNumber=String(line.checkNumber||journal.checkNumber||"").trim();
+   const reference=String(line.dueReference||line.reference||journal.reference||"").trim();
+   const journalId=String(journal.id||key),lineNo=index+1,chequeAccount=accountCode==="1130"||accountCode==="2140";
+   const groupKey=partyType&&partyId
+    ?"party|"+accountCode+"|"+partyType+"|"+partyId
+    :chequeAccount
+     ?"check|"+accountCode+"|"+(checkNumber||reference||("journal:"+journalId+":"+lineNo))
+     :"account|"+accountCode+"|"+(reference||("journal:"+journalId+":"+lineNo));
+   const debit=Math.max(0,Number(line.debit)||0),credit=Math.max(0,Number(line.credit)||0);
+   const normalMovement=nature==="credit"?credit-debit:debit-credit;
+   groupBalances.set(groupKey,(groupBalances.get(groupKey)||0)+normalMovement);
+   const dueDate=String(line.dueDate||"").trim(),amount=nature==="credit"?credit:debit;
+   if(validDate(dueDate)&&amount>0.005)candidates.push({
+    groupKey,dueDate,amount,accountCode,accountName:String(account.name||accountCode),
+    direction:nature==="credit"?"payable":"receivable",
+    kind:accountCode==="1130"?"incomingCheque":accountCode==="2140"?"outgoingCheque":nature==="credit"?"payable":"receivable",
+    partyType,partyId,partyName:String(line.partyName||line.analyticPartyName||""),
+    checkNumber,reference,description:String(line.description||journal.description||""),
+    journalId,journalNumber:String(journal.number||journal.journalNumber||journalId),
+    journalDate:String(journal.date||""),lineNo,currency:String(line.currency||journal.currency||"EGP")
+   });
+  });
+ });
+ candidates.sort((a,b)=>a.dueDate.localeCompare(b.dueDate)||a.journalDate.localeCompare(b.journalDate)||a.journalId.localeCompare(b.journalId)||a.lineNo-b.lineNo);
+ const candidatesByGroup=new Map();
+ candidates.forEach(item=>{
+  if(!candidatesByGroup.has(item.groupKey))candidatesByGroup.set(item.groupKey,[]);
+  candidatesByGroup.get(item.groupKey).push(item);
+ });
+ const result=[];
+ candidatesByGroup.forEach((groupItems,groupKey)=>{
+  const totalDue=groupItems.reduce((sum,item)=>sum+item.amount,0);
+  const openBalance=Math.max(0,groupBalances.get(groupKey)||0);
+  let cleared=Math.max(0,totalDue-openBalance);
+  groupItems.forEach(item=>{
+   const amount=Math.max(0,item.amount),clearedFromItem=Math.min(amount,cleared);
+   cleared=Math.max(0,cleared-clearedFromItem);
+   const outstanding=Math.max(0,amount-clearedFromItem);
+   if(outstanding<=0.005)return;
+   const {groupKey:ignored,...row}=item;
+   result.push({...row,amount:Math.round(amount*100)/100,remainingAmount:Math.round(outstanding*100)/100});
+  });
+ });
+ return result.sort((a,b)=>a.dueDate.localeCompare(b.dueDate)||a.journalDate.localeCompare(b.journalDate)||a.journalId.localeCompare(b.journalId)||a.lineNo-b.lineNo);
+}
+
 function journalMaintenanceUpdates(previous,next){
  const updates=journalUpdates(next),newPaths=new Set(Object.keys(updates)),oldMonth=month(previous.date),newMonth=month(next.date);
  if(oldMonth!==newMonth)updates["periods/"+oldMonth+"/entries/"+previous.id]=null;
@@ -435,7 +498,7 @@ function validateStockIssueApprovalFields(doc,chart){
 }
 function validateJournal(j,chart,centers){
  const errors=[],lines=Array.isArray(j.lines)?j.lines:[];if(lines.length<2)errors.push("القيد يجب أن يحتوي على سطرين على الأقل");
- lines.forEach((l,i)=>{const rawCode=String(l&&l.accountCode!=null?l.accountCode:"").trim(),a=chart[rawCode];if(rawCode.length>32)errors.push("السطر "+(i+1)+": كود الحساب أطول من 32 حرفًا");if(!a)errors.push("السطر "+(i+1)+": الحساب غير موجود");else if(a.isGroup||a.active===false)errors.push("السطر "+(i+1)+": الحساب غير قابل للترحيل");const d=Number(l.debit||0),c=Number(l.credit||0);if(!Number.isFinite(d)||!Number.isFinite(c)||d<0||c<0||((d>0)===(c>0)))errors.push("السطر "+(i+1)+": أدخل مدين أو دائن فقط");if(l.costCenterId&&!centers[l.costCenterId])errors.push("السطر "+(i+1)+": مركز التكلفة غير موجود");const requiredSubledgerType=a&&(a.subledgerType||(isRefundableThirdPartyDepositAccount(a)?"securityDepositParty":String(l.accountCode)==="2150"?"financingParty":""));if(requiredSubledgerType&&!String(l.partyId||"").trim()){const analyticLabel={customer:"العميل",vendor:"المورد",employeeCustody:"الموظف صاحب العهدة",employeeAdvance:"الموظف صاحب السلفة",partnerCurrentAccount:"الشريك",financingParty:"جهة التمويل أو الدائن",securityDepositParty:"جهة التأمينات المستردة"}[requiredSubledgerType]||"الطرف التحليلي";errors.push("السطر "+(i+1)+": يجب اختيار الطرف التحليلي ("+analyticLabel+") للحساب "+String(a.code||l.accountCode||"").trim().slice(0,32)+" — "+String(a.name||"").trim().slice(0,120)+".");}});
+ lines.forEach((l,i)=>{const rawCode=String(l&&l.accountCode!=null?l.accountCode:"").trim(),a=chart[rawCode];if(rawCode.length>32)errors.push("السطر "+(i+1)+": كود الحساب أطول من 32 حرفًا");if(!a)errors.push("السطر "+(i+1)+": الحساب غير موجود");else if(a.isGroup||a.active===false)errors.push("السطر "+(i+1)+": الحساب غير قابل للترحيل");if(a&&rawCode==="1120"&&!String(l.partyId||"").trim()){l.partyType="bankAccount";l.partyId=DEFAULT_BANK_ACCOUNT_CODE;l.partyName="بنك تنمية الصادرات المصري — جنيه مصري";}const d=Number(l.debit||0),c=Number(l.credit||0);if(!Number.isFinite(d)||!Number.isFinite(c)||d<0||c<0||((d>0)===(c>0)))errors.push("السطر "+(i+1)+": أدخل مدين أو دائن فقط");if(l.costCenterId&&!centers[l.costCenterId])errors.push("السطر "+(i+1)+": مركز التكلفة غير موجود");const requiredSubledgerType=a&&(a.subledgerType||(isRefundableThirdPartyDepositAccount(a)?"securityDepositParty":String(l.accountCode)==="2150"?"financingParty":""));if(requiredSubledgerType&&!String(l.partyId||"").trim()){const analyticLabel={customer:"العميل",vendor:"المورد",employeeCustody:"الموظف صاحب العهدة",employeeAdvance:"الموظف صاحب السلفة",partnerCurrentAccount:"الشريك",financingParty:"جهة التمويل أو الدائن",securityDepositParty:"جهة التأمينات المستردة",bankAccount:"البنك"}[requiredSubledgerType]||"الطرف التحليلي";errors.push("السطر "+(i+1)+": يجب اختيار الطرف التحليلي ("+analyticLabel+") للحساب "+String(a.code||l.accountCode||"").trim().slice(0,32)+" — "+String(a.name||"").trim().slice(0,120)+".");}});
  const b=balance(lines);if(Math.abs(b.difference)>0.01)errors.push("القيد غير متوازن. الفرق: "+b.difference);return {errors,balance:b};
 }
 
@@ -878,6 +941,7 @@ function normalizeJournalAnalyticLines(lines,chart){
  return (Array.isArray(lines)?lines:[]).map(line=>{
   const account=chart[txt(line&&line.accountCode||"",32)];
   const analyticType=account&&(account.subledgerType||(isRefundableThirdPartyDepositAccount(account)?"securityDepositParty":String(line.accountCode)==="2150"?"financingParty":String(line.partyType||"")));
+  if(analyticType==="bankAccount"&&!String(line.partyId||"").trim())return {...line,partyType:analyticType,partyId:DEFAULT_BANK_ACCOUNT_CODE,partyName:"بنك تنمية الصادرات المصري — جنيه مصري"};
   return analyticType?{...line,partyType:analyticType}:{...line};
  });
 }
@@ -1004,6 +1068,7 @@ function applyInvoiceJournalOverride(inv,key,line){
 }
 function invoiceReviewErrors(inv,taxCodes,chart,items,warehouses={}){
  const errors=[],lines=Array.isArray(inv.lines)?inv.lines:[],rawDate=String(inv.date||"");
+ if(inv.dueDate){try{date(inv.dueDate);}catch(_){errors.push("تاريخ الاستحقاق غير صحيح.");}}
  if(!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)||!Number.isFinite(Date.parse(rawDate+"T00:00:00Z")))errors.push("تاريخ الفاتورة مطلوب أو غير صحيح.");
  if(!txt(inv.number,120))errors.push("رقم الفاتورة مطلوب.");
  if(!txt(inv.partyId,120))errors.push("يجب تحديد العميل أو المورد.");
@@ -1365,6 +1430,26 @@ export async function handleFinancialRequest(ctx){
     }
     // Upgrade only the control/subledger metadata of an existing 2150 account.
     // Preserve its current name, type, nature, parent and all historical balances.
+    if(chart["1120"]&&(
+      chart["1120"].subledgerType!=="bankAccount"||chart["1120"].isControl!==true||chart["1120"].isGroup===true
+    )){
+     updates["chartOfAccounts/1120/subledgerType"]="bankAccount";
+     updates["chartOfAccounts/1120/isControl"]=true;
+     updates["chartOfAccounts/1120/isGroup"]=false;
+     chart["1120"]={...chart["1120"],subledgerType:"bankAccount",isControl:true,isGroup:false};
+    }
+    const existingBankAccounts=(await adminRead("bankAccounts"))||{};
+    for(const bank of DEFAULT_BANK_ACCOUNTS){
+     const existing=existingBankAccounts[bank.code]||{},savedBank={
+      ...bank,...existing,code:bank.code,name:existing.name||bank.name,accountCode:"1120",
+      currency:bank.currency,isDefault:bank.isDefault,active:existing.active!==false,
+      createdAt:existing.createdAt||Date.now(),createdBy:existing.createdBy||claims.sub,
+      updatedAt:Date.now(),updatedBy:claims.sub
+     };
+     if(!existing||String(existing.accountCode||"")!=="1120"||String(existing.currency||"").toUpperCase()!==bank.currency||Boolean(existing.isDefault)!==Boolean(bank.isDefault)||!existing.code){
+      updates["bankAccounts/"+bank.code]=savedBank;
+     }
+    }
     if(chart["2150"]&&(
       chart["2150"].subledgerType!=="financingParty"||
       chart["2150"].isControl!==true||
@@ -1692,6 +1777,12 @@ export async function handleFinancialRequest(ctx){
    const imports=(await adminRead("bankImports"))||{},documents=(await adminRead("documents"))||{};
    const lines=Object.values(documents).filter(document=>document&&document.type==="bankLine"&&document.importId);
    return {items:imports,accounts:(await adminRead("bankAccounts"))||{},lines};
+  }
+  if(res==="dueCollections"){
+   requireFinanceArea("accounts","view");
+   const [journals,chart]=await Promise.all([adminRead("journals"),adminRead("chartOfAccounts")]);
+   const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Cairo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+   return {items:buildFinancialDueCollections(journals||{},chart||{},today)};
   }
   if(res==="settlements"){requireFinanceArea("partyStatements","view");return {items:(await adminRead("settlementAllocations"))||{}};}
   if(res==="accountReviews"){requireFinanceArea("reports","view");return {items:(await adminRead("accountReviewDecisions"))||{}};}
@@ -2365,7 +2456,16 @@ export async function handleFinancialRequest(ctx){
     if(previous&&previous.employeeUid){const usages=await findMasterReferences(ctx,kind,originalCode);if(usages.length)throw new Error("لا يمكن فك ربط الموظف عن الكود لوجود حركات سابقة: "+usages.join("، ")+".");}
    }
   }
-  if(kind==="bankAccounts"){const account=await adminRead("chartOfAccounts/"+id(item.accountCode||code));if(!account||account.isGroup||account.active===false||account.type!=="asset")throw new Error("اربط حساب البنك بحساب أصول نشطًا وقابلًا للترحيل في دليل الحسابات.");}
+  if(kind==="bankAccounts"){
+   const account=await adminRead("chartOfAccounts/"+id(item.accountCode||code));
+   if(!account||account.isGroup||account.active===false||account.type!=="asset")throw new Error("اربط حساب البنك بحساب أصول نشطًا وقابلًا للترحيل في دليل الحسابات.");
+   if(String(account.subledgerType||"")!=="bankAccount")throw new Error("حساب البنوك المحدد يجب أن يكون مرتبطًا بالأستاذ التحليلي للبنوك على الحساب 1120.");
+   item.currency=String(item.currency||"EGP").toUpperCase();
+   if(!["EGP","USD"].includes(item.currency))throw new Error("عملة الحساب البنكي يجب أن تكون EGP أو USD.");
+   if(item.isDefault===true&&item.code!==DEFAULT_BANK_ACCOUNT_CODE)throw new Error("الحساب الافتراضي للقيود هو BDE-EGP فقط. يمكن إضافة حسابات بنكية أخرى دون تعيينها كافتراضية.");
+   item.isDefault=item.code===DEFAULT_BANK_ACCOUNT_CODE;
+   if(item.isDefault&&item.currency!=="EGP")throw new Error("الحساب البنكي الافتراضي للقيود يجب أن يكون بالجنيه المصري.");
+  }
   let saved={...(previous||{}),...item,code,name:txt(item.name,180),active:item.active!==false,createdAt:(previous&&previous.createdAt)||item.createdAt||now,createdBy:(previous&&previous.createdBy)||item.createdBy||claims.sub,updatedAt:now,updatedBy:claims.sub};
   const audit={action:previous?"update_master":"save_master",kind,code,originalCode:previous?originalCode:"",uid:claims.sub,createdAt:now};
   let linkedExisting=false;
@@ -2881,6 +2981,14 @@ export async function handleFinancialRequest(ctx){
     credit:line.credit===""||line.credit===undefined||line.credit===null?0:num(line.credit)
    };
    for(const key of ["costCenterId","projectCode","partyType","partyId"])if(Object.prototype.hasOwnProperty.call(line,key))row[key]=txt(line[key]||"",120);
+   const dueDate=txt(line.dueDate||"",10),sourceAccount=(chart||{})[accountCode];
+   if(dueDate){
+    const normalizedDate=date(dueDate),parsedDueDate=new Date(normalizedDate+"T00:00:00Z");
+    if(parsedDueDate.toISOString().slice(0,10)!==normalizedDate)throw new Error("تاريخ الاستحقاق غير صحيح في السطر "+(index+1)+".");
+    row.dueDate=normalizedDate;
+   }
+   if(isRefundableThirdPartyDepositAccount(sourceAccount)&&row.debit>0&&!row.dueDate)throw new Error("يجب تحديد تاريخ الاستحقاق لكل رصيد مدين في حساب التأمينات المستردة لدى الغير، السطر "+(index+1)+".");
+   for(const key of ["checkNumber","dueReference"])if(Object.prototype.hasOwnProperty.call(line,key))row[key]=txt(line[key]||"",120);
    return row;
   }).filter(line=>line.debit>0||line.credit>0);
   if(!openingLines.length)throw new Error("إجمالي الأرصدة المدخلة يساوي صفرًا.");
@@ -2891,7 +2999,7 @@ export async function handleFinancialRequest(ctx){
    id:journalId,number:journalNumberFor(openingDate,journalId),type:"journal",sourceType:"manual",openingBalance:true,
    date:openingDate,description:txt(body.description||"قيد الأرصدة الافتتاحية",500),
    reference:txt(body.reference||("OPENING-"+openingDate),120),currency:"EGP",
-   lines:normalizeJournalAnalyticLines(openingLines,chart||{}),createdAt:now,createdBy:claims.sub,
+   lines:normalizeJournalAnalyticLines(openingLines,chart||{}).map(line=>String(line.accountCode)==="1120"?{...line,partyType:"bankAccount",partyId:DEFAULT_BANK_ACCOUNT_CODE,partyName:"بنك تنمية الصادرات المصري — جنيه مصري"}:line),createdAt:now,createdBy:claims.sub,
    createdByName:txt(profile.fullName||profile.username||profile.email,120),status:"pending_review"
   };
   const validation=validateJournal(journal,chart||{},centers||{});
@@ -3296,7 +3404,7 @@ export async function handleFinancialRequest(ctx){
    if(j.currency!=="EGP")throw new Error("القيود متعددة العملات وأسعار الصرف غير مفعّلة بعد. استخدم الجنيه المصري حتى لا تختلط أرصدة العملات في القوائم.");
    await assertYearOpen(journalDate);
    const chart=(await adminRead("chartOfAccounts"))||{},centers=(await adminRead("costCenters"))||{};
-   j.lines=normalizeJournalAnalyticLines(j.lines,chart).map(line=>{const center=centers[String(line.costCenterId||"")],projectCode=String(line.projectCode||center&&(center.projectCode||(center.isProjectCenter?center.code:""))||"");return projectCode?Object.assign({},line,{projectCode}):line;});
+   j.lines=normalizeJournalAnalyticLines(j.lines,chart).map(line=>{const center=centers[String(line.costCenterId||"")],projectCode=String(line.projectCode||center&&(center.projectCode||(center.isProjectCenter?center.code:""))||""),dueDate=txt(line.dueDate||"",10),normalized=Object.assign({},line,{dueReference:txt(line.dueReference||"",120),checkNumber:txt(line.checkNumber||"",120)});if(dueDate)normalized.dueDate=date(dueDate);else delete normalized.dueDate;if(String(line.accountCode)==="1120")Object.assign(normalized,{partyType:"bankAccount",partyId:DEFAULT_BANK_ACCOUNT_CODE,partyName:"بنك تنمية الصادرات المصري — جنيه مصري"});return projectCode?Object.assign(normalized,{projectCode}):normalized;});
    if(j.lines.some(line=>String(line.accountCode||"")==="1300"&&(Math.abs(Number(line.debit||0))>0.005||Math.abs(Number(line.credit||0))>0.005)))throw new Error("لا يجوز تسجيل حركة على حساب المخزون 1300 من شاشة قيود اليومية بشكل مستقل. أنشئ الإضافة أو الصرف أو التسوية من شاشة المخازن، وسيُنشئ النظام قيد اليومية ويربطه بحركة الصنف تلقائيًا.");
    const v=validateJournal(j,chart,centers);
    v.errors.push(...await financingPartyRegistryErrors(j.lines,adminRead));
@@ -4694,7 +4802,8 @@ if(action==="forwardInvoiceAssignment"){
   }
   if(action==="submitInvoice"){
    if(!["purchase","sales"].includes(body.type))throw new Error("حدد هل الفاتورة مشتريات من مورد أم مبيعات لعميل.");
-   const inv={...body,id:id(body.id||uid("INV")),type:"invoice",invoiceType:body.type,date:txt(body.date||"",10),number:txt(body.number||"",120),partyId:txt(body.partyId||"",120),partyName:txt(body.partyName||"",180),currency:txt(body.currency||"EGP",3),lines:Array.isArray(body.lines)?body.lines.slice(0,100):[],createdAt:now,createdBy:claims.sub,createdByName:txt(profile.fullName||profile.username||profile.email,120)},errors=[];
+   const inv={...body,id:id(body.id||uid("INV")),type:"invoice",invoiceType:body.type,date:txt(body.date||"",10),dueDate:txt(body.dueDate||"",10),number:txt(body.number||"",120),partyId:txt(body.partyId||"",120),partyName:txt(body.partyName||"",180),currency:txt(body.currency||"EGP",3),lines:Array.isArray(body.lines)?body.lines.slice(0,100):[],createdAt:now,createdBy:claims.sub,createdByName:txt(profile.fullName||profile.username||profile.email,120)},errors=[];
+   if(inv.dueDate){try{inv.dueDate=date(inv.dueDate);}catch(_){errors.push("تاريخ الاستحقاق غير صحيح.");inv.dueDate="";}}
    let previous=null;
    if(body.id){
     previous=await adminRead("documents/"+inv.id);requireFinanceArea("invoices","edit");
@@ -5791,7 +5900,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     }
    }else throw new Error("نوع حركة الخزينة غير مدعوم.");
    if(Array.isArray(doc.journalLines)&&doc.journalLines.length){
-    const centers=(await adminRead("costCenters"))||{},editedLines=normalizeJournalAnalyticLines(doc.journalLines,chart),editedCheck=validateJournal({date:doc.date,description:doc.description,lines:editedLines},chart,centers);
+    const centers=(await adminRead("costCenters"))||{},editedLines=normalizeJournalAnalyticLines(doc.journalLines,chart).map(line=>String(line.accountCode)==="1120"?{...line,partyType:"bankAccount",partyId:DEFAULT_BANK_ACCOUNT_CODE,partyName:"بنك تنمية الصادرات المصري — جنيه مصري"}:line),editedCheck=validateJournal({date:doc.date,description:doc.description,lines:editedLines},chart,centers);
     if(editedCheck.errors.length)throw new Error("القيد المعدل غير صالح: "+editedCheck.errors.join("؛ "));
     const incoming=["customer_receipt","supplier_refund","other_receipt","vat_refund","bank_to_cash","employee_custody_return","employee_advance_recovery"].includes(movement)||(movement==="other"&&doc.cashDirection==="in"),cashDelta=editedLines.filter(line=>String(line.accountCode)===cash).reduce((sum,line)=>sum+Number(line.debit||0)-Number(line.credit||0),0);
     if(Math.abs(cashDelta-(incoming?amount:-amount))>0.01)throw new Error("القيد المعدل لا يطابق مبلغ السند واتجاه الخزينة.");
@@ -5810,6 +5919,9 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     }
     lines=editedLines;
    }
+   lines=normalizeJournalAnalyticLines(lines,chart).map(line=>String(line.accountCode)==="1120"?{...line,partyType:"bankAccount",partyId:DEFAULT_BANK_ACCOUNT_CODE,partyName:"بنك تنمية الصادرات المصري — جنيه مصري"}:line);
+   const finalCashValidation=validateJournal({date:doc.date,description:doc.description,lines},chart,(await adminRead("costCenters"))||{});
+   if(finalCashValidation.errors.length)throw new Error("قيد الخزينة غير صالح بعد ربط الحساب البنكي: "+finalCashValidation.errors.join("؛ "));
    j={id:uid("JRN"),date:doc.date,description:doc.description,reference:doc.reference||"",sourceType:"cash",sourceId:doc.id,currency:doc.currency||"EGP",lines,status:"posted",createdAt:doc.createdAt,createdBy:doc.createdBy,approvedAt:now,approvedBy:claims.sub,postedAt:now};
    Object.assign(updates,journalUpdates(j));
    if(advanceRecord){advanceRecord.journalId=j.id;advanceRecord.journalNumber=j.number||j.id;advanceRecord.documentNumber=doc.documentNumber||"";updates["employeeAdvanceRecords/"+advanceRecord.employeeUid+"/"+doc.id]=advanceRecord;}
@@ -5848,9 +5960,10 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
    if(requiredType&&String(doc.partyType||"")!==String(requiredType))throw new Error("الحساب "+offset+" يتطلب طرفًا تحليليًا من نوع "+requiredType+".");
    if(doc.partyId&&!doc.partyType)throw new Error("نوع الطرف التحليلي غير محدد.");
    const analytic={partyType:doc.partyType||"",partyId:doc.partyId||"",costCenterId:doc.costCenterId||""};
+   const bankAnalytic={partyType:"bankAccount",partyId:DEFAULT_BANK_ACCOUNT_CODE,partyName:"بنك تنمية الصادرات المصري — جنيه مصري"};
    const lines=incoming?
-    [{accountCode:bank,debit:amount,credit:0,description:doc.description},{accountCode:offset,debit:0,credit:amount,description:doc.description,...analytic}]:
-    [{accountCode:offset,debit:amount,credit:0,description:doc.description,...analytic},{accountCode:bank,debit:0,credit:amount,description:doc.description}];
+    [{accountCode:bank,debit:amount,credit:0,description:doc.description,...bankAnalytic},{accountCode:offset,debit:0,credit:amount,description:doc.description,...analytic}]:
+    [{accountCode:offset,debit:amount,credit:0,description:doc.description,...analytic},{accountCode:bank,debit:0,credit:amount,description:doc.description,...bankAnalytic}];
    const validation=validateJournal({date:doc.date,lines},chart,centers),analyticErrors=[
     ...await financingPartyRegistryErrors(lines,chart,adminRead),
     ...await securityDepositPartyRegistryErrors(lines,chart,adminRead)
@@ -5912,13 +6025,13 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     const overridden=applyInvoiceJournalOverride(inv,"otherTax:"+index,generated);if(overridden)lines.push(overridden);
    });
    if(purchase){
-    const partyLine=applyInvoiceJournalOverride(inv,"party",{accountCode:"281",debit:0,credit:tot.total,description:"فاتورة مشتريات",partyType:"vendor",partyId});if(partyLine)lines.push(partyLine);
+    const partyLine=applyInvoiceJournalOverride(inv,"party",{accountCode:"281",debit:0,credit:tot.total,description:"فاتورة مشتريات",partyType:"vendor",partyId,partyName:inv.partyName,dueDate:inv.dueDate||"",dueReference:inv.number||""});if(partyLine)lines.push(partyLine);
     const supplierControlCode=txt(invoiceJournalOverrideRow(inv,"party")&&invoiceJournalOverrideRow(inv,"party").accountCode||"281",32),supplierLedger=await readAnalyticPartyLedger("vendor",partyId);
     const supplierAdvance=Object.values(supplierLedger).reduce((sum,periodRows)=>sum+Object.values(periodRows||{}).reduce((part,row)=>part+(row.accountCode==="1240"?Number(row.debit||0)-Number(row.credit||0):0),0),0);
     const applied=rnd(Math.min(tot.total,Math.max(0,supplierAdvance)));
     if(applied)lines.push({accountCode:supplierControlCode,debit:applied,credit:0,description:"تسوية دفعة مقدمة للمورد",partyType:"vendor",partyId},{accountCode:"1240",debit:0,credit:applied,description:"تسوية دفعة مقدمة للمورد",partyType:"vendor",partyId});
    }else{
-    const partyLine=applyInvoiceJournalOverride(inv,"party",{accountCode:"1210",debit:tot.total,credit:0,description:"فاتورة مبيعات",partyType:"customer",partyId});if(partyLine)lines.push(partyLine);
+    const partyLine=applyInvoiceJournalOverride(inv,"party",{accountCode:"1210",debit:tot.total,credit:0,description:"فاتورة مبيعات",partyType:"customer",partyId,partyName:inv.partyName,dueDate:inv.dueDate||"",dueReference:inv.number||""});if(partyLine)lines.push(partyLine);
     const customerControlCode=txt(invoiceJournalOverrideRow(inv,"party")&&invoiceJournalOverrideRow(inv,"party").accountCode||"1210",32),customerLedger=await readAnalyticPartyLedger("customer",partyId);
     const customerAdvance=Object.values(customerLedger).reduce((sum,periodRows)=>sum+Object.values(periodRows||{}).reduce((part,row)=>part+(row.accountCode==="2130"?Number(row.credit||0)-Number(row.debit||0):0),0),0);
     const applied=rnd(Math.min(tot.total,Math.max(0,customerAdvance)));
