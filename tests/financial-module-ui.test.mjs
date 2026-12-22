@@ -257,8 +257,8 @@ test("journal entry lines remain on one horizontal row and scroll horizontally o
 test("opening balances screen supports account and analytical party balances with one reviewable journal", () => {
   assert.match(source, /\['openingBalances','الأرصدة الافتتاحية','Opening Balances'\]/);
   assert.match(source, /const renderOpeningBalances=\(\)=>\{/);
-  assert.match(source, /openingAnalyticOptions\(detailAccount\.subledgerType/);
-  assert.match(source, /partyType:account\.subledgerType,partyId:String\(detail\.partyId\)/);
+  assert.match(source, /openingAnalyticOptions\(detailAccountAnalyticType/);
+  assert.match(source, /line\.partyType=analyticType;line\.partyId=String\(detail\.partyId\)/);
   assert.match(source, /action:"submitOpeningBalances"/);
   assert.match(source, /حساب موازن تلقائي/);
   assert.match(source, /if\(tab==='openingBalances'\)content=renderOpeningBalances\(\)/);
