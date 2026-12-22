@@ -3251,6 +3251,9 @@ async function dispatchFinancialDueCollectionAlerts(env, scheduledTime) {
     timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit"
   }).format(runDate);
   const accessToken = await getFirebaseDatabaseAccessToken(env);
+  const runPath = "financial/dueCollectionAlertRuns/" + today;
+  const previousRun = await adminDatabaseRequest(runPath, accessToken, "GET");
+  if (previousRun && previousRun.completedAt) return { sent: 0, today, reason: "already-notified-today" };
   const [journals, chart, users] = await Promise.all([
     adminDatabaseRequest("financial/journals", accessToken, "GET"),
     adminDatabaseRequest("financial/chartOfAccounts", accessToken, "GET"),
@@ -3332,9 +3335,6 @@ async function dispatchFinancialDueCollectionAlerts(env, scheduledTime) {
       : hasPermission(user, "financial", "view");
   }).map(([uid]) => uid).slice(0, 100);
   if (!recipients.length) return { sent: 0, dueItems: dueItems.length, today, reason: "no-accounting-recipients" };
-  const runPath = "financial/dueCollectionAlertRuns/" + today;
-  const previousRun = await adminDatabaseRequest(runPath, accessToken, "GET");
-  if (previousRun && previousRun.completedAt) return { sent: 0, dueItems: dueItems.length, today, reason: "already-notified-today" };
   const notificationId = "FIN-DUE-" + today.replace(/-/g, "");
   const description = "لديك " + dueItems.length + " حركة مالية مستحقة أو متأخرة. افتح شاشة التحصيلات لمراجعة التفاصيل.";
   const notification = {
