@@ -204,7 +204,8 @@ test("opening balance drafts save incomplete data and can be restored for the sa
  const result=await harness.invoke({
   action:"saveOpeningBalancesDraft",date:"",
   values:{"1110":{debit:"5000",credit:""},"1120":{debit:"not-finished",credit:""}},
-  details:{"1202":[{partyId:"DEP-1202",side:"debit",amount:"250",dueDate:"",dueReference:"TEMP"}]}
+  details:{"1202":[{partyId:"DEP-1202",side:"debit",amount:"250",dueDate:"",dueReference:"TEMP"}]},
+  inventoryLines:[{itemCode:"ITEM-01",warehouseCode:"MAIN",quantity:"5",value:"750"}]
  });
  assert.equal(result.success,true);
  assert.equal(result.status,"draft");
@@ -214,9 +215,11 @@ test("opening balance drafts save incomplete data and can be restored for the sa
  assert.equal(saved.values["1120"].debit,"not-finished");
  assert.equal(saved.details["1202"][0].partyId,"DEP-1202");
  assert.equal(saved.details["1202"][0].dueDate,"");
+ assert.deepEqual(saved.inventoryLines,[{itemCode:"ITEM-01",warehouseCode:"MAIN",quantity:"5",value:"750"}]);
  const restored=await harness.invokeGet("openingBalancesDraft");
  assert.equal(restored.draft.id,result.draftId);
  assert.equal(restored.draft.values["1120"].debit,"not-finished");
+ assert.equal(restored.draft.inventoryLines[0].itemCode,"ITEM-01");
 });
 
 test("opening bank balances preserve a selected USD analytical bank instead of forcing EGP",async()=>{
@@ -282,3 +285,112 @@ test("default chart separates paid-in capital, opening clearing, retained earnin
  }
  assert.equal(chart["2120"].name,"ضريبة الخصم والإضافة");
 });
+
+
+test("opening inventory balances are added by item and warehouse to the same review journal",async()=>{
+ const harness=makeHarness();
+ harness.database.items={
+  "ITEM-OPEN-01":{code:"ITEM-OPEN-01",name:"صنف افتتاحي أول",active:true},
+  "ITEM-OPEN-02":{code:"ITEM-OPEN-02",name:"صنف افتتاحي ثان",active:true}
+ };
+ harness.database.warehouses={"MAIN":{code:"MAIN",name:"المخزن الرئيسي",active:true}};
+ const result=await harness.invoke({
+  action:"submitOpeningBalances",date:"2025-12-31",
+  lines:[],
+  inventoryLines:[
+   {itemCode:"ITEM-OPEN-01",warehouseCode:"MAIN",quantity:4,value:400},
+   {itemCode:"ITEM-OPEN-02",warehouseCode:"default",quantity:2,value:100}
+  ]
+ });
+ assert.equal(result.success,true);
+ assert.equal(result.status,"pending_review");
+ const journal=harness.read("documents/"+result.id);
+ assert.equal(journal.openingBalance,true);
+ assert.equal(journal.inventoryOpeningBalancesChange.lines.length,2);
+ assert.equal(journal.inventoryOpeningBalancesChange.totalValue,500);
+ const stockLines=journal.lines.filter(line=>line.accountCode==="1300");
+ assert.equal(stockLines.length,2);
+ assert.deepEqual(stockLines.map(line=>[line.itemCode,line.warehouseCode,line.debit]).sort(),[
+  ["ITEM-OPEN-01","MAIN",400],["ITEM-OPEN-02","default",100]
+ ]);
+ const offset=journal.lines.find(line=>line.accountCode==="3900");
+ assert.equal(offset.credit,500);
+ assert.equal(journal.balance.difference,0);
+ assert.equal(harness.read("reviewQueue/"+result.id).status,"pending_review");
+ assert.deepEqual(harness.read("inventory/movements"),null,"inventory movements are applied only after the opening journal is approved");
+ assert.equal(Object.keys(harness.read("documents")||{}).length,1,"no separate stock journal is created per item");
+});
+
+test("opening inventory lines reject duplicate item and warehouse pairs",async()=>{
+ const harness=makeHarness();
+ harness.database.items={"ITEM-OPEN-01":{code:"ITEM-OPEN-01",name:"صنف",active:true}};
+ harness.database.warehouses={"MAIN":{code:"MAIN",name:"المخزن الرئيسي",active:true}};
+ await assert.rejects(()=>harness.invoke({
+  action:"submitOpeningBalances",date:"2025-12-31",lines:[],
+  inventoryLines:[
+   {itemCode:"ITEM-OPEN-01",warehouseCode:"MAIN",quantity:1,value:50},
+   {itemCode:"ITEM-OPEN-01",warehouseCode:"MAIN",quantity:2,value:100}
+  ]
+ }),/لا تكرر الصنف نفسه في المخزن نفسه/);
+});
+
+test("opening inventory lines require valid active items, warehouses, quantity and value",async()=>{
+ const harness=makeHarness();
+ harness.database.items={"ITEM-OPEN-01":{code:"ITEM-OPEN-01",name:"صنف",active:true}};
+ harness.database.warehouses={"MAIN":{code:"MAIN",name:"المخزن الرئيسي",active:true}};
+ await assert.rejects(()=>harness.invoke({
+  action:"submitOpeningBalances",date:"2025-12-31",lines:[],
+  inventoryLines:[{itemCode:"ITEM-UNKNOWN",warehouseCode:"MAIN",quantity:1,value:50}]
+ }),/اختر صنفًا موجودًا ونشطًا/);
+ await assert.rejects(()=>harness.invoke({
+  action:"submitOpeningBalances",date:"2025-12-31",lines:[],
+  inventoryLines:[{itemCode:"ITEM-OPEN-01",warehouseCode:"UNKNOWN",quantity:1,value:50}]
+ }),/اختر مخزنًا موجودًا ونشطًا/);
+ await assert.rejects(()=>harness.invoke({
+  action:"submitOpeningBalances",date:"2025-12-31",lines:[],
+  inventoryLines:[{itemCode:"ITEM-OPEN-01",warehouseCode:"MAIN",quantity:0,value:50}]
+ }),/الكمية الافتتاحية يجب أن تكون أكبر من صفر/);
+ await assert.rejects(()=>harness.invoke({
+  action:"submitOpeningBalances",date:"2025-12-31",lines:[],
+  inventoryLines:[{itemCode:"ITEM-OPEN-01",warehouseCode:"MAIN",quantity:1,value:0}]
+ }),/القيمة الافتتاحية يجب أن تكون أكبر من صفر/);
+});
+
+
+test("approving an opening journal creates linked item/warehouse stock movements and reversal restores stock",async()=>{
+ const harness=makeHarness();
+ harness.database.items={"ITEM-OPEN-01":{code:"ITEM-OPEN-01",name:"صنف افتتاحي",active:true}};
+ harness.database.warehouses={"MAIN":{code:"MAIN",name:"المخزن الرئيسي",active:true}};
+ const result=await harness.invoke({
+  action:"submitOpeningBalances",date:"2025-12-31",lines:[],
+  inventoryLines:[{itemCode:"ITEM-OPEN-01",warehouseCode:"MAIN",quantity:6,value:900}]
+ });
+ const pending=harness.read("documents/"+result.id);
+ const movementId=pending.inventoryOpeningBalancesChange.lines[0].movementId;
+ assert.equal(harness.read("inventory/movements/"+movementId),null);
+ const approved=await harness.invoke({action:"review",id:result.id,decision:"approve"});
+ assert.equal(approved.status,"posted");
+ const movement=harness.read("inventory/movements/"+movementId);
+ assert.equal(movement.journalId,result.id);
+ assert.equal(movement.openingBalanceJournalId,result.id);
+ assert.equal(movement.openingBalance,true);
+ assert.equal(movement.quantity,6);
+ assert.equal(movement.value,900);
+ assert.deepEqual(harness.read("inventory/balances/MAIN/ITEM-OPEN-01"),{
+  quantity:6,value:900,averageCost:150,
+  updatedAt:harness.read("inventory/balances/MAIN/ITEM-OPEN-01").updatedAt,
+  updatedBy:"opening-test-admin",
+  lastOpeningBalanceJournalId:result.id
+ });
+ const reversal=await harness.invoke({action:"reverseJournal",id:result.id,date:"2025-12-31"});
+ assert.equal(reversal.status,"pending_review");
+ const reversed=await harness.invoke({action:"review",id:reversal.id,decision:"approve"});
+ assert.equal(reversed.status,"posted");
+ const reversedMovement=harness.read("inventory/movements/"+movementId);
+ assert.equal(reversedMovement.reversedByJournalId,reversal.id);
+ assert.equal(harness.read("inventory/balances/MAIN/ITEM-OPEN-01").quantity,0);
+ assert.equal(harness.read("inventory/balances/MAIN/ITEM-OPEN-01").value,0);
+ const postedReversal=harness.read("journals/"+reversal.id);
+ assert.ok(postedReversal.lines.some(line=>line.accountCode==="1300"&&line.credit===900));
+});
+
