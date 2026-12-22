@@ -9380,7 +9380,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
      if(!Number.isFinite(amount)||amount<=0){openingErrors.push("أدخل مبلغًا أكبر من صفر في حساب "+account.code+" — "+account.name+"، السطر "+(index+1)+".");return;}
      if(analytic&&!String(detail.partyId||"").trim()){openingErrors.push("اختر الطرف التحليلي في حساب "+account.code+" — "+account.name+"، السطر "+(index+1)+".");return;}
      const dueDate=String(detail.dueDate||"").trim();
-     if(dueDate&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(dueDate)){openingErrors.push("تاريخ الاستحقاق غير صحيح في حساب "+account.code+"، السطر "+(index+1)+".");return;}
+     if(dueDate&&!/^\d{4}-\d{2}-\d{2}$/.test(dueDate)){openingErrors.push("تاريخ الاستحقاق غير صحيح في حساب "+account.code+"، السطر "+(index+1)+".");return;}
      const side=detail.side==="credit"?"credit":"debit";
      const line={accountCode:account.code,description:"رصيد افتتاحي",debit:side==="debit"?amount:0,credit:side==="credit"?amount:0};
      if(analytic){line.partyType=analyticType;line.partyId=String(detail.partyId);}
