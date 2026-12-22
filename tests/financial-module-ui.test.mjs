@@ -2265,6 +2265,6 @@ test("equity balance sheet separates current-year profit and prevents posting to
  assert.match(source,/current-year-profit-3400/);
  assert.match(source,/prior-unclosed-earnings/);
  assert.match(source,/!account\.isComputed/,"the calculated account is not offered as a retained earnings destination");
- assert.match(source,/رأس المال المصدر والمدفوع/);
+ assert.match(apiSource,/رأس المال المصدر والمدفوع/);
  assert.match(source,/3900 —/);
 });
