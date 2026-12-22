@@ -2462,7 +2462,7 @@ export async function handleFinancialRequest(ctx){
    if(String(account.subledgerType||"")!=="bankAccount")throw new Error("حساب البنوك المحدد يجب أن يكون مرتبطًا بالأستاذ التحليلي للبنوك على الحساب 1120.");
    item.currency=String(item.currency||"EGP").toUpperCase();
    if(!["EGP","USD"].includes(item.currency))throw new Error("عملة الحساب البنكي يجب أن تكون EGP أو USD.");
-   item.isDefault=item.code===DEFAULT_BANK_ACCOUNT_CODE||item.isDefault===true;
+   item.isDefault=item.code===DEFAULT_BANK_ACCOUNT_CODE;
    if(item.isDefault&&item.currency!=="EGP")throw new Error("الحساب البنكي الافتراضي للقيود يجب أن يكون بالجنيه المصري.");
   }
   let saved={...(previous||{}),...item,code,name:txt(item.name,180),active:item.active!==false,createdAt:(previous&&previous.createdAt)||item.createdAt||now,createdBy:(previous&&previous.createdBy)||item.createdBy||claims.sub,updatedAt:now,updatedBy:claims.sub};
@@ -2992,7 +2992,7 @@ export async function handleFinancialRequest(ctx){
    id:journalId,number:journalNumberFor(openingDate,journalId),type:"journal",sourceType:"manual",openingBalance:true,
    date:openingDate,description:txt(body.description||"قيد الأرصدة الافتتاحية",500),
    reference:txt(body.reference||("OPENING-"+openingDate),120),currency:"EGP",
-   lines:normalizeJournalAnalyticLines(openingLines,chart||{}),createdAt:now,createdBy:claims.sub,
+   lines:normalizeJournalAnalyticLines(openingLines,chart||{}).map(line=>String(line.accountCode)==="1120"?{...line,partyType:"bankAccount",partyId:DEFAULT_BANK_ACCOUNT_CODE,partyName:"بنك تنمية الصادرات المصري — جنيه مصري"}:line),createdAt:now,createdBy:claims.sub,
    createdByName:txt(profile.fullName||profile.username||profile.email,120),status:"pending_review"
   };
   const validation=validateJournal(journal,chart||{},centers||{});
