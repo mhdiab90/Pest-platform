@@ -154,7 +154,7 @@ test("bank analytic records must use the bank control account and Egyptian pound
 });
 
 
-test("bank opening balances always post to the Egyptian-pound BDE-EGP analytic",async()=>{
+test("bank opening balances default to EGP but preserve an explicitly selected USD analytic",async()=>{
  const harness=makeHarness();
  const result=await harness.invoke({
   action:"submitOpeningBalances",date:"2025-12-31",
@@ -168,7 +168,9 @@ test("bank opening balances always post to the Egyptian-pound BDE-EGP analytic",
  const journal=harness.read("documents/"+result.id);
  const bankLines=journal.lines.filter(line=>line.accountCode==="1120");
  assert.equal(bankLines.length,2);
- assert.ok(bankLines.every(line=>line.partyType==="bankAccount"&&line.partyId==="BDE-EGP"));
+ assert.ok(bankLines.every(line=>line.partyType==="bankAccount"));
+ assert.deepEqual(bankLines.map(line=>line.partyId).sort(),["BDE-EGP","BDE-USD"]);
+ assert.deepEqual(bankLines.map(line=>line.bankCurrency).sort(),["EGP","USD"]);
  assert.deepEqual(bankLines.map(line=>line.debit).sort((a,b)=>a-b),[80,100]);
 });
 
