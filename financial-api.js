@@ -1440,9 +1440,15 @@ export async function handleFinancialRequest(ctx){
     }
     const existingBankAccounts=(await adminRead("bankAccounts"))||{};
     for(const bank of DEFAULT_BANK_ACCOUNTS){
-     if(existingBankAccounts[bank.code])continue;
-     const savedBank={...bank,createdAt:Date.now(),createdBy:claims.sub,updatedAt:Date.now(),updatedBy:claims.sub};
-     updates["bankAccounts/"+bank.code]=savedBank;
+     const existing=existingBankAccounts[bank.code]||{},savedBank={
+      ...bank,...existing,code:bank.code,name:existing.name||bank.name,accountCode:"1120",
+      currency:bank.currency,isDefault:bank.isDefault,active:existing.active!==false,
+      createdAt:existing.createdAt||Date.now(),createdBy:existing.createdBy||claims.sub,
+      updatedAt:Date.now(),updatedBy:claims.sub
+     };
+     if(!existing||String(existing.accountCode||"")!=="1120"||String(existing.currency||"").toUpperCase()!==bank.currency||Boolean(existing.isDefault)!==Boolean(bank.isDefault)||!existing.code){
+      updates["bankAccounts/"+bank.code]=savedBank;
+     }
     }
     if(chart["2150"]&&(
       chart["2150"].subledgerType!=="financingParty"||
