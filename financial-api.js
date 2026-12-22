@@ -231,14 +231,24 @@ export function buildFinancialDueCollections(journals,chart,asOfDate){
   });
  });
  candidates.sort((a,b)=>a.dueDate.localeCompare(b.dueDate)||a.journalDate.localeCompare(b.journalDate)||a.journalId.localeCompare(b.journalId)||a.lineNo-b.lineNo);
- const availableByGroup=new Map(Array.from(groupBalances.entries()).map(([key,value])=>[key,Math.max(0,Math.round(value*100)/100)]));
- const result=[];
+ const candidatesByGroup=new Map();
  candidates.forEach(item=>{
-  const available=availableByGroup.get(item.groupKey)||0,outstanding=Math.min(item.amount,available);
-  availableByGroup.set(item.groupKey,Math.max(0,Math.round((available-outstanding)*100)/100));
-  if(outstanding<=0.005)return;
-  const {groupKey,...row}=item;
-  result.push({...row,amount:Math.round(item.amount*100)/100,remainingAmount:Math.round(outstanding*100)/100});
+  if(!candidatesByGroup.has(item.groupKey))candidatesByGroup.set(item.groupKey,[]);
+  candidatesByGroup.get(item.groupKey).push(item);
+ });
+ const result=[];
+ candidatesByGroup.forEach((groupItems,groupKey)=>{
+  const totalDue=groupItems.reduce((sum,item)=>sum+item.amount,0);
+  const openBalance=Math.max(0,groupBalances.get(groupKey)||0);
+  let cleared=Math.max(0,totalDue-openBalance);
+  groupItems.forEach(item=>{
+   const amount=Math.max(0,item.amount),clearedFromItem=Math.min(amount,cleared);
+   cleared=Math.max(0,cleared-clearedFromItem);
+   const outstanding=Math.max(0,amount-clearedFromItem);
+   if(outstanding<=0.005)return;
+   const {groupKey:ignored,...row}=item;
+   result.push({...row,amount:Math.round(amount*100)/100,remainingAmount:Math.round(outstanding*100)/100});
+  });
  });
  return result.sort((a,b)=>a.dueDate.localeCompare(b.dueDate)||a.journalDate.localeCompare(b.journalDate)||a.journalId.localeCompare(b.journalId)||a.lineNo-b.lineNo);
 }
