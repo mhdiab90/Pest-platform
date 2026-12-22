@@ -5855,7 +5855,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
   setNotice("تم ربط اختيار الأصناف وتكلفة صرفها بفاتورة المبيعات. احفظ واعتمد الفاتورة لترحيل قيد تكلفة المبيعات المستقل.");
  };
  const openInventoryMovementEditor=movement=>{
-  setInventoryMovementModal({mode:"editMovement",movementId:movement.id,itemCode:movement.itemCode,warehouseCode:movement.warehouseCode||"default",
+  setInventoryMovementModal({mode:"editMovement",movementId:movement.id,itemCode:movement.itemCode,warehouseCode:movement.warehouseCode||"default",openingBalance:Boolean(movement.openingBalance),
    date:movement.date||today(),kind:movement.kind==="sale"?"sale":"purchase",quantity:String(Math.abs(n(movement.quantity))),value:String(Math.abs(n(movement.value)))});
  };
  const openInventoryBalanceEditor=(itemCode,warehouseCode,stock)=>{
@@ -6160,7 +6160,7 @@ const submitStockIssueDraft=async(issueId)=>{
    return h("tr",{key:item.id,className:"border-t hover:bg-slate-50 align-middle "+(item.balanceOnly?"bg-amber-50":"")},
     h("td",{className:"px-2 py-1 text-center whitespace-nowrap"},h("input",{type:"checkbox",checked:selectedInventoryMovementIds.includes(String(item.id)),disabled:!canFinance("inventory","add")||!movementSelectable,onChange:event=>toggleInventoryMovementSelection(item.id,event.target.checked),"aria-label":"تحديد الصنف "+String(item.itemCode||"")})),
     h("td",{className:"px-2 py-1 text-xs whitespace-nowrap"},item.balanceOnly?"—":item.date||"—"),
-    h("td",{className:"px-2 py-1 text-xs whitespace-nowrap"},item.balanceOnly?"رصيد بدون حركة مسجلة":item.kind==="purchase"?"إضافة / وارد":item.kind==="sale"?"صرف / صادر":item.kind==="saleReturn"?"مرتجع مبيعات":item.kind==="adjustment"?"تسوية يدوية":item.kind||"حركة"),
+    h("td",{className:"px-2 py-1 text-xs whitespace-nowrap"},item.balanceOnly?"رصيد بدون حركة مسجلة":item.openingBalance?"رصيد افتتاحي":item.kind==="purchase"?"إضافة / وارد":item.kind==="sale"?"صرف / صادر":item.kind==="saleReturn"?"مرتجع مبيعات":item.kind==="adjustment"?"تسوية يدوية":item.kind||"حركة"),
     h("td",{className:"px-2 py-1 text-xs whitespace-nowrap"},item.itemCode||"—"),
     h("td",{className:"px-2 py-1 text-xs"},h("span",{className:"block max-w-[150px] truncate",title:movementItemName},movementItemName)),
     h("td",{className:"px-2 py-1 text-xs whitespace-nowrap"},h("span",{className:"block max-w-[90px] truncate",title:String(item.warehouseCode||"—")},item.warehouseCode||"—")),
@@ -6326,7 +6326,7 @@ const submitStockIssueDraft=async(issueId)=>{
      field("كود الصنف",inventoryMovementModal.itemCode,()=>{},"text",{disabled:true}),
      field("المخزن",inventoryMovementModal.warehouseCode,()=>{},"text",{disabled:true}),
      inventoryMovementModal.mode==="setBalance"?null:field("تاريخ الحركة",inventoryMovementModal.date,value=>setInventoryMovementModal(old=>Object.assign({},old,{date:value})),"date",inventoryMovementModal.mode==="viewMovement"?{disabled:true}:{}),
-     inventoryMovementModal.mode==="viewMovement"?field("نوع الحركة",inventoryMovementModal.kind==="purchase"?"إضافة / وارد":inventoryMovementModal.kind==="sale"?"صرف / صادر":inventoryMovementModal.kind==="saleReturn"?"مرتجع مبيعات":inventoryMovementModal.kind==="adjustment"?"تسوية يدوية":String(inventoryMovementModal.kind||"—"),()=>{},"text",{disabled:true}):select("نوع الحركة",inventoryMovementModal.kind,value=>setInventoryMovementModal(old=>Object.assign({},old,{kind:value})),[{value:"purchase",label:"إضافة / وارد"},{value:"sale",label:"صرف / صادر"}]),
+     inventoryMovementModal.mode==="viewMovement"?field("نوع الحركة",inventoryMovementModal.openingBalance?"رصيد افتتاحي":inventoryMovementModal.kind==="purchase"?"إضافة / وارد":inventoryMovementModal.kind==="sale"?"صرف / صادر":inventoryMovementModal.kind==="saleReturn"?"مرتجع مبيعات":inventoryMovementModal.kind==="adjustment"?"تسوية يدوية":String(inventoryMovementModal.kind||"—"),()=>{},"text",{disabled:true}):select("نوع الحركة",inventoryMovementModal.kind,value=>setInventoryMovementModal(old=>Object.assign({},old,{kind:value})),[{value:"purchase",label:"إضافة / وارد"},{value:"sale",label:"صرف / صادر"}]),
      field(inventoryMovementModal.mode==="setBalance"?"الكمية النهائية":"الكمية",inventoryMovementModal.quantity,value=>setInventoryMovementModal(old=>Object.assign({},old,{quantity:value})),"number",inventoryMovementModal.mode==="viewMovement"?{disabled:true}:{min:"0"}),
      field(inventoryMovementModal.mode==="setBalance"?"القيمة النهائية":"إجمالي قيمة الحركة",inventoryMovementModal.value,value=>setInventoryMovementModal(old=>Object.assign({},old,{value:value})),"number",inventoryMovementModal.mode==="viewMovement"?{disabled:true}:{min:"0"})
     ),
