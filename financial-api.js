@@ -2462,6 +2462,7 @@ export async function handleFinancialRequest(ctx){
    if(String(account.subledgerType||"")!=="bankAccount")throw new Error("حساب البنوك المحدد يجب أن يكون مرتبطًا بالأستاذ التحليلي للبنوك على الحساب 1120.");
    item.currency=String(item.currency||"EGP").toUpperCase();
    if(!["EGP","USD"].includes(item.currency))throw new Error("عملة الحساب البنكي يجب أن تكون EGP أو USD.");
+   if(item.isDefault===true&&item.code!==DEFAULT_BANK_ACCOUNT_CODE)throw new Error("الحساب الافتراضي للقيود هو BDE-EGP فقط. يمكن إضافة حسابات بنكية أخرى دون تعيينها كافتراضية.");
    item.isDefault=item.code===DEFAULT_BANK_ACCOUNT_CODE;
    if(item.isDefault&&item.currency!=="EGP")throw new Error("الحساب البنكي الافتراضي للقيود يجب أن يكون بالجنيه المصري.");
   }
