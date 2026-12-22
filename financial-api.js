@@ -2450,7 +2450,15 @@ export async function handleFinancialRequest(ctx){
     if(previous&&previous.employeeUid){const usages=await findMasterReferences(ctx,kind,originalCode);if(usages.length)throw new Error("لا يمكن فك ربط الموظف عن الكود لوجود حركات سابقة: "+usages.join("، ")+".");}
    }
   }
-  if(kind==="bankAccounts"){const account=await adminRead("chartOfAccounts/"+id(item.accountCode||code));if(!account||account.isGroup||account.active===false||account.type!=="asset")throw new Error("اربط حساب البنك بحساب أصول نشطًا وقابلًا للترحيل في دليل الحسابات.");}
+  if(kind==="bankAccounts"){
+   const account=await adminRead("chartOfAccounts/"+id(item.accountCode||code));
+   if(!account||account.isGroup||account.active===false||account.type!=="asset")throw new Error("اربط حساب البنك بحساب أصول نشطًا وقابلًا للترحيل في دليل الحسابات.");
+   if(String(account.subledgerType||"")!=="bankAccount")throw new Error("حساب البنوك المحدد يجب أن يكون مرتبطًا بالأستاذ التحليلي للبنوك على الحساب 1120.");
+   item.currency=String(item.currency||"EGP").toUpperCase();
+   if(!["EGP","USD"].includes(item.currency))throw new Error("عملة الحساب البنكي يجب أن تكون EGP أو USD.");
+   item.isDefault=item.code===DEFAULT_BANK_ACCOUNT_CODE||item.isDefault===true;
+   if(item.isDefault&&item.currency!=="EGP")throw new Error("الحساب البنكي الافتراضي للقيود يجب أن يكون بالجنيه المصري.");
+  }
   let saved={...(previous||{}),...item,code,name:txt(item.name,180),active:item.active!==false,createdAt:(previous&&previous.createdAt)||item.createdAt||now,createdBy:(previous&&previous.createdBy)||item.createdBy||claims.sub,updatedAt:now,updatedBy:claims.sub};
   const audit={action:previous?"update_master":"save_master",kind,code,originalCode:previous?originalCode:"",uid:claims.sub,createdAt:now};
   let linkedExisting=false;
@@ -2978,7 +2986,7 @@ export async function handleFinancialRequest(ctx){
    id:journalId,number:journalNumberFor(openingDate,journalId),type:"journal",sourceType:"manual",openingBalance:true,
    date:openingDate,description:txt(body.description||"قيد الأرصدة الافتتاحية",500),
    reference:txt(body.reference||("OPENING-"+openingDate),120),currency:"EGP",
-   lines:normalizeJournalAnalyticLines(openingLines,chart||{}),createdAt:now,createdBy:claims.sub,
+   lines:normalizeJournalAnalyticLines(openingLines,chart||{}).map(line=>String(line.accountCode)==="1120"?{...line,partyType:"bankAccount",partyId:DEFAULT_BANK_ACCOUNT_CODE,partyName:"بنك تنمية الصادرات المصري — جنيه مصري"}:line),createdAt:now,createdBy:claims.sub,
    createdByName:txt(profile.fullName||profile.username||profile.email,120),status:"pending_review"
   };
   const validation=validateJournal(journal,chart||{},centers||{});
@@ -3383,7 +3391,7 @@ export async function handleFinancialRequest(ctx){
    if(j.currency!=="EGP")throw new Error("القيود متعددة العملات وأسعار الصرف غير مفعّلة بعد. استخدم الجنيه المصري حتى لا تختلط أرصدة العملات في القوائم.");
    await assertYearOpen(journalDate);
    const chart=(await adminRead("chartOfAccounts"))||{},centers=(await adminRead("costCenters"))||{};
-   j.lines=normalizeJournalAnalyticLines(j.lines,chart).map(line=>{const center=centers[String(line.costCenterId||"")],projectCode=String(line.projectCode||center&&(center.projectCode||(center.isProjectCenter?center.code:""))||""),dueDate=txt(line.dueDate||"",10),normalized=Object.assign({},line,{dueReference:txt(line.dueReference||"",120),checkNumber:txt(line.checkNumber||"",120)});if(dueDate)normalized.dueDate=date(dueDate);else delete normalized.dueDate;return projectCode?Object.assign(normalized,{projectCode}):normalized;});
+   j.lines=normalizeJournalAnalyticLines(j.lines,chart).map(line=>{const center=centers[String(line.costCenterId||"")],projectCode=String(line.projectCode||center&&(center.projectCode||(center.isProjectCenter?center.code:""))||""),dueDate=txt(line.dueDate||"",10),normalized=Object.assign({},line,{dueReference:txt(line.dueReference||"",120),checkNumber:txt(line.checkNumber||"",120)});if(dueDate)normalized.dueDate=date(dueDate);else delete normalized.dueDate;if(String(line.accountCode)==="1120")Object.assign(normalized,{partyType:"bankAccount",partyId:DEFAULT_BANK_ACCOUNT_CODE,partyName:"بنك تنمية الصادرات المصري — جنيه مصري"});return projectCode?Object.assign(normalized,{projectCode}):normalized;});
    if(j.lines.some(line=>String(line.accountCode||"")==="1300"&&(Math.abs(Number(line.debit||0))>0.005||Math.abs(Number(line.credit||0))>0.005)))throw new Error("لا يجوز تسجيل حركة على حساب المخزون 1300 من شاشة قيود اليومية بشكل مستقل. أنشئ الإضافة أو الصرف أو التسوية من شاشة المخازن، وسيُنشئ النظام قيد اليومية ويربطه بحركة الصنف تلقائيًا.");
    const v=validateJournal(j,chart,centers);
    v.errors.push(...await financingPartyRegistryErrors(j.lines,adminRead));
@@ -5879,7 +5887,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     }
    }else throw new Error("نوع حركة الخزينة غير مدعوم.");
    if(Array.isArray(doc.journalLines)&&doc.journalLines.length){
-    const centers=(await adminRead("costCenters"))||{},editedLines=normalizeJournalAnalyticLines(doc.journalLines,chart),editedCheck=validateJournal({date:doc.date,description:doc.description,lines:editedLines},chart,centers);
+    const centers=(await adminRead("costCenters"))||{},editedLines=normalizeJournalAnalyticLines(doc.journalLines,chart).map(line=>String(line.accountCode)==="1120"?{...line,partyType:"bankAccount",partyId:DEFAULT_BANK_ACCOUNT_CODE,partyName:"بنك تنمية الصادرات المصري — جنيه مصري"}:line),editedCheck=validateJournal({date:doc.date,description:doc.description,lines:editedLines},chart,centers);
     if(editedCheck.errors.length)throw new Error("القيد المعدل غير صالح: "+editedCheck.errors.join("؛ "));
     const incoming=["customer_receipt","supplier_refund","other_receipt","vat_refund","bank_to_cash","employee_custody_return","employee_advance_recovery"].includes(movement)||(movement==="other"&&doc.cashDirection==="in"),cashDelta=editedLines.filter(line=>String(line.accountCode)===cash).reduce((sum,line)=>sum+Number(line.debit||0)-Number(line.credit||0),0);
     if(Math.abs(cashDelta-(incoming?amount:-amount))>0.01)throw new Error("القيد المعدل لا يطابق مبلغ السند واتجاه الخزينة.");
@@ -5898,6 +5906,9 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     }
     lines=editedLines;
    }
+   lines=normalizeJournalAnalyticLines(lines,chart).map(line=>String(line.accountCode)==="1120"?{...line,partyType:"bankAccount",partyId:DEFAULT_BANK_ACCOUNT_CODE,partyName:"بنك تنمية الصادرات المصري — جنيه مصري"}:line);
+   const finalCashValidation=validateJournal({date:doc.date,description:doc.description,lines},chart,(await adminRead("costCenters"))||{});
+   if(finalCashValidation.errors.length)throw new Error("قيد الخزينة غير صالح بعد ربط الحساب البنكي: "+finalCashValidation.errors.join("؛ "));
    j={id:uid("JRN"),date:doc.date,description:doc.description,reference:doc.reference||"",sourceType:"cash",sourceId:doc.id,currency:doc.currency||"EGP",lines,status:"posted",createdAt:doc.createdAt,createdBy:doc.createdBy,approvedAt:now,approvedBy:claims.sub,postedAt:now};
    Object.assign(updates,journalUpdates(j));
    if(advanceRecord){advanceRecord.journalId=j.id;advanceRecord.journalNumber=j.number||j.id;advanceRecord.documentNumber=doc.documentNumber||"";updates["employeeAdvanceRecords/"+advanceRecord.employeeUid+"/"+doc.id]=advanceRecord;}
@@ -5936,9 +5947,10 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
    if(requiredType&&String(doc.partyType||"")!==String(requiredType))throw new Error("الحساب "+offset+" يتطلب طرفًا تحليليًا من نوع "+requiredType+".");
    if(doc.partyId&&!doc.partyType)throw new Error("نوع الطرف التحليلي غير محدد.");
    const analytic={partyType:doc.partyType||"",partyId:doc.partyId||"",costCenterId:doc.costCenterId||""};
+   const bankAnalytic={partyType:"bankAccount",partyId:DEFAULT_BANK_ACCOUNT_CODE,partyName:"بنك تنمية الصادرات المصري — جنيه مصري"};
    const lines=incoming?
-    [{accountCode:bank,debit:amount,credit:0,description:doc.description},{accountCode:offset,debit:0,credit:amount,description:doc.description,...analytic}]:
-    [{accountCode:offset,debit:amount,credit:0,description:doc.description,...analytic},{accountCode:bank,debit:0,credit:amount,description:doc.description}];
+    [{accountCode:bank,debit:amount,credit:0,description:doc.description,...bankAnalytic},{accountCode:offset,debit:0,credit:amount,description:doc.description,...analytic}]:
+    [{accountCode:offset,debit:amount,credit:0,description:doc.description,...analytic},{accountCode:bank,debit:0,credit:amount,description:doc.description,...bankAnalytic}];
    const validation=validateJournal({date:doc.date,lines},chart,centers),analyticErrors=[
     ...await financingPartyRegistryErrors(lines,chart,adminRead),
     ...await securityDepositPartyRegistryErrors(lines,chart,adminRead)
