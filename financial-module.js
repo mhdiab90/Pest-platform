@@ -462,7 +462,7 @@ function FinanceModule(props){
   return React.createElement(type,nextAttributes,...children.map(translateChild));
  };
 
- const financeTabAreas={legacyImport:"journal",inventoryMovements:'inventory',overview:"overview",journal:"journal",openingBalances:"journal",review:"review",invoices:"invoices",assignments:"assignments",partyStatements:"partyStatements",settlement:"partyStatements",partnerCurrent:"partyStatements",masters:"masters",accounts:"accounts",centers:"centers",inventory:"inventory",cash:"cash",bank:"bank",tax:"tax",reports:"reports",accountAnalysis:"reports",accountReview:"reports",smartClosingReview:"reports"};
+ const financeTabAreas={legacyImport:"journal",inventoryMovements:'inventory',overview:"overview",journal:"journal",openingBalances:"journal",review:"review",invoices:"invoices",assignments:"assignments",partyStatements:"partyStatements",settlement:"partyStatements",dues:"cash",partnerCurrent:"partyStatements",masters:"masters",accounts:"accounts",centers:"centers",inventory:"inventory",cash:"cash",bank:"bank",tax:"tax",reports:"reports",accountAnalysis:"reports",accountReview:"reports",smartClosingReview:"reports"};
  const financeMasterAreas={parties:"masters",financingParties:"masters",securityDepositParties:"masters",employeeAdvances:"masters",employeeCustodies:"masters",chartOfAccounts:"accounts",costCenters:"centers",items:"inventory",itemGroups:"inventory",warehouses:"inventory",bankAccounts:"bank",taxCodes:"tax"};
  const canFinance=(area,action="view")=>{
   if(currentUser&&currentUser.role==="admin")return true;
@@ -525,6 +525,7 @@ function FinanceModule(props){
  const [partyStatementAnalyticParty,setPartyStatementAnalyticParty]=React.useState({accountCode:'',value:''});
  const [settlementAllocations,setSettlementAllocations]=React.useState([]),[settlementPartyType,setSettlementPartyType]=React.useState("customer"),[settlementPartyId,setSettlementPartyId]=React.useState(""),[settlementSearch,setSettlementSearch]=React.useState(""),[settlementSelectedInvoice,setSettlementSelectedInvoice]=React.useState(""),[settlementSelectedPayment,setSettlementSelectedPayment]=React.useState(""),[settlementAllocationAmount,setSettlementAllocationAmount]=React.useState("");
  const [settlementCashBackup,setSettlementCashBackup]=React.useState(null);
+ const [dueItems,setDueItems]=React.useState([]),[dueSearch,setDueSearch]=React.useState(""),[dueCollectionTarget,setDueCollectionTarget]=React.useState(null),[dueCollectionAmount,setDueCollectionAmount]=React.useState(""),[dueCollectionDate,setDueCollectionDate]=React.useState(today()),[dueCollectionCashAccount,setDueCollectionCashAccount]=React.useState("1110"),[dueCollectionReference,setDueCollectionReference]=React.useState(""),[dueCollectionDescription,setDueCollectionDescription]=React.useState("");
  const [partyStatementView,setPartyStatementView]=React.useState("details");
  const [partnerCurrentAccounts,setPartnerCurrentAccounts]=React.useState([]),[partnerCurrentSelectedUid,setPartnerCurrentSelectedUid]=React.useState(''),[partnerCurrentSearch,setPartnerCurrentSearch]=React.useState(''),[partnerCurrentAttachmentView,setPartnerCurrentAttachmentView]=React.useState(null);
  const [accountDetailCode,setAccountDetailCode]=React.useState(''),[statementJournalId,setStatementJournalId]=React.useState('');
@@ -863,13 +864,15 @@ function FinanceModule(props){
   if(!silent)setError('');
   try{
    const b=await api('?resource=bootstrap');
-   const [r,d,j]=await Promise.all([
+   const [r,d,j,dues]=await Promise.all([
     !initialOnly&&canFinance('review','view')?api('?resource=review'):Promise.resolve({items:{}}),
     !initialOnly&&(['invoices','journal','cash','bank'].some(area=>canFinance(area,'view'))||(tab==='settlement'&&canFinance('partyStatements','view'))||((tab==='accountReview'||tab==='smartClosingReview'||tab==='review')&&canFinance('reports','view')))?api('?resource=documents'):Promise.resolve({items:{}}),
-    !initialOnly&&(canFinance('journal','view')||(tab==='settlement'&&canFinance('partyStatements','view'))||((tab==='accountReview'||tab==='smartClosingReview'||tab==='review')&&canFinance('reports','view')))?api('?resource=journals').catch(()=>({items:{}})):Promise.resolve({items:{}})
+    !initialOnly&&(canFinance('journal','view')||(tab==='settlement'&&canFinance('partyStatements','view'))||((tab==='accountReview'||tab==='smartClosingReview'||tab==='review')&&canFinance('reports','view')))?api('?resource=journals').catch(()=>({items:{}})):Promise.resolve({items:{}}),
+    !initialOnly&&tab==='dues'&&canFinance('cash','view')?api('?resource=dues').catch(()=>({items:[]})):Promise.resolve({items:[]})
    ]);
    setMaster(previous=>Object.assign({chartOfAccounts:{},costCenters:{},items:{},itemGroups:{},warehouses:{},bankAccounts:{},taxCodes:{},parties:{},financingParties:{},securityDepositParties:{},employeeAdvances:{},employeeCustodies:{},settings:{},inventory:{balances:{},movements:{}}},previous,b,{inventory:Object.assign({},previous.inventory||{},{balances:previous.inventory&&previous.inventory.balances||{},movements:previous.inventory&&previous.inventory.movements||{}})}));
    setSettlementAllocations(rows(b.settlementAllocations||{}));
+   if(tab==='dues')setDueItems(rows(dues.items||{}));
    const partyRows=rows(b.parties||{});
    setClients(partyRows.filter(item=>item.partyType==='customer'));
    setVendors(partyRows.filter(item=>item.partyType==='vendor'));
@@ -3719,7 +3722,7 @@ const submitJournal=async()=>{
    setInvoiceDecisionDoc(doc);setTab('invoices');
   };
   const nav=[
- ['overview','ملخص مالي','Financial Summary'],['journal','القيود اليومية','Journal Entries'],['openingBalances','الأرصدة الافتتاحية','Opening Balances'],['review','المراجعة والاعتماد','Review & Approval'],['smartClosingReview','الإقفال والمراجعة الذكية','Smart Closing & Review'],['invoices','فواتير العملاء والموردين','Customer & Supplier Invoices'],['assignments','الإجراءات المحولة إليّ','Tasks Assigned to Me'],['partyStatements','كشوف الحسابات والأطراف','Account & Party Statements'],['settlement','سداد وأرصدة','Payments & Balances'],['partnerCurrent','جاري الشركاء',"Partners' Current Accounts"],['masters','دليل الأكواد والبيانات الأساسية','Master Codes & Master Data'],['inventory','حركة المخزن','Inventory Movements'],['cash','الخزينة والتحصيل والسداد','Cash, Receipts & Payments'],['bank','كشوف البنوك','Bank Statements'],['tax','الضرائب','Taxes'],['accountAnalysis','تحليل الحسابات','Account Analysis'],['reports','القوائم المالية','Financial Statements'],['legacyImport','استيراد أرشيف القيود','Legacy Journal Archive Import']
+ ['overview','ملخص مالي','Financial Summary'],['journal','القيود اليومية','Journal Entries'],['openingBalances','الأرصدة الافتتاحية','Opening Balances'],['review','المراجعة والاعتماد','Review & Approval'],['smartClosingReview','الإقفال والمراجعة الذكية','Smart Closing & Review'],['invoices','فواتير العملاء والموردين','Customer & Supplier Invoices'],['assignments','الإجراءات المحولة إليّ','Tasks Assigned to Me'],['partyStatements','كشوف الحسابات والأطراف','Account & Party Statements'],['settlement','سداد وأرصدة','Payments & Balances'],['dues','الاستحقاقات والتحصيلات','Due Dates & Collections'],['partnerCurrent','جاري الشركاء',"Partners' Current Accounts"],['masters','دليل الأكواد والبيانات الأساسية','Master Codes & Master Data'],['inventory','حركة المخزن','Inventory Movements'],['cash','الخزينة والتحصيل والسداد','Cash, Receipts & Payments'],['bank','كشوف البنوك','Bank Statements'],['tax','الضرائب','Taxes'],['accountAnalysis','تحليل الحسابات','Account Analysis'],['reports','القوائم المالية','Financial Statements'],['legacyImport','استيراد أرشيف القيود','Legacy Journal Archive Import']
  ];
  const canViewMasterDirectory=()=>["masters","accounts","centers","inventory","bank","tax"].some(area=>canFinance(area,"view"));
  const visibleNav=masterDirectoryOnly?[]:nav.filter(item=>item[0]!=="masters"&&(item[0]==="legacyImport"?(currentUser&&currentUser.role==="admin"):canFinance(financeTabAreas[item[0]],"view"))); window.PEST_FINANCE_NAV=nav.map(x=>({id:x[0],ar:x[1],en:x[2]})); window.PEST_FINANCE_SET_TAB=id=>{ if(nav.some(x=>x[0]===id)){ setTab(id); setNotice(""); setError(""); } }; React.useEffect(()=>{ try{ window.dispatchEvent(new CustomEvent("pest:finance-tab",{detail:{id:tab}})); }catch(_){} },[tab]);
@@ -4271,7 +4274,81 @@ const renderJournal = function() {
   ));
   return h("div",{className:"space-y-4"},inbox,sentOutbox,archivedInbox,archivedSent,detail);
  };
-  const renderSettlementBalances=()=>{
+  const renderDues=()=>{
+  const cashOptions=posting.filter(account=>account&&account.type==="asset"&&account.isGroup!==true&&account.active!==false&&(account.isCash===true||account.isBank===true||["1110","1120"].includes(String(account.code))||/خزين|نقدية|بنك|cash|bank/i.test(String(account.name||"")))).map(account=>({value:String(account.code),label:String(account.code)+" — "+String(account.name||"")}));
+  const query=normalizeMatch(dueSearch||""),visible=dueItems.filter(item=>!query||normalizeMatch([item.accountCode,item.accountName,item.partyId,item.partyName,item.sourceJournalNumber,item.dueDate].join(" ")).includes(query));
+  const outstandingTotal=visible.reduce((sum,item)=>sum+n(item.outstandingAmount),0),collectedTotal=visible.reduce((sum,item)=>sum+n(item.collectedAmount),0),pendingTotal=visible.reduce((sum,item)=>sum+n(item.pendingAmount),0);
+  const openCollection=item=>{
+   setDueCollectionTarget(item);setDueCollectionAmount(String(item.availableAmount||""));setDueCollectionDate(today());setDueCollectionCashAccount(cashOptions.some(option=>option.value==="1110")?"1110":cashOptions[0]&&cashOptions[0].value||"");setDueCollectionReference("");setDueCollectionDescription("تحصيل استحقاق "+item.accountCode+" — "+(item.partyName||item.partyId||item.sourceJournalNumber));
+  };
+  const submitCollection=async()=>{
+   const target=dueCollectionTarget,amount=n(dueCollectionAmount);
+   if(!target){setError("حدد بند الاستحقاق المطلوب تحصيله.");return;}
+   if(!dueCollectionDate){setError("أدخل تاريخ التحصيل.");return;}
+   if(!dueCollectionCashAccount){setError("اختر حساب الخزينة أو البنك الذي استلم المبلغ.");return;}
+   if(amount<=0){setError("أدخل مبلغ تحصيل أكبر من صفر.");return;}
+   if(amount>n(target.availableAmount)+0.01){setError("مبلغ التحصيل أكبر من المتاح بعد استبعاد السندات المعلقة.");return;}
+   setBusy(true);setError("");
+   try{
+    const result=await api("","POST",{action:"submitDueCollection",dueSourceJournalId:target.sourceJournalId,dueSourceLineNo:target.sourceLineNo,amount,date:dueCollectionDate,cashAccountCode:dueCollectionCashAccount,reference:dueCollectionReference,description:dueCollectionDescription,partyName:target.partyName||""});
+    setNotice("تم إنشاء سند التحصيل "+(result.documentNumber||result.id)+" وإرساله إلى المراجعة. لن يُخفض رصيد التأمينات إلا بعد اعتماد السند وترحيله.");
+    setDueCollectionTarget(null);
+    await refresh();
+   }catch(error){setError(error.message||String(error));}
+   finally{setBusy(false);}
+  };
+  const rowsForTable=visible.map(item=>{
+   const overdue=n(item.outstandingAmount)>0.01&&String(item.dueDate||"")<today(),noAvailable=n(item.availableAmount)<=0.009;
+   return h("tr",{key:item.id,className:"border-t"},
+    h("td",{className:"p-2 whitespace-nowrap font-bold"},String(item.accountCode)+" — "+String(item.accountName||"")),
+    h("td",{className:"p-2 min-w-[150px]"},item.partyName||item.partyId||"—"),
+    h("td",{className:"p-2 whitespace-nowrap text-end tabular-nums"},fmt(item.amount)),
+    h("td",{className:"p-2 whitespace-nowrap"},item.dueDate||"—"),
+    h("td",{className:"p-2 whitespace-nowrap text-end tabular-nums"},fmt(item.collectedAmount)),
+    h("td",{className:"p-2 whitespace-nowrap text-end tabular-nums font-bold"},fmt(item.outstandingAmount)),
+    h("td",{className:"p-2 whitespace-nowrap"},fmt(item.pendingAmount)),
+    h("td",{className:"p-2 whitespace-nowrap"},overdue?h("span",{className:"font-bold text-rose-700"},"متأخر"):n(item.outstandingAmount)<=0.009?h("span",{className:"font-bold text-emerald-700"},"تم التحصيل"):h("span",{className:"text-slate-600"},"مستحق")),
+    h("td",{className:"p-2 whitespace-nowrap"},noAvailable?button("لا يوجد متاح",()=>{},"muted",true):button("تسجيل تحصيل",()=>openCollection(item),"primary"))
+   );
+  });
+  const modal=dueCollectionTarget?h("div",{className:"fixed inset-0 z-[190] flex items-center justify-center bg-slate-950/60 p-3",onClick:()=>setDueCollectionTarget(null)},
+   h("section",{className:"w-full max-w-2xl rounded-2xl bg-white p-4 md:p-5 shadow-2xl space-y-3",onClick:event=>event.stopPropagation()},
+    h("div",{className:"flex items-center justify-between gap-3"},
+     h("div",null,h("h3",{className:"text-lg font-extrabold"},"تسجيل تحصيل استحقاق"),h("p",{className:"text-xs text-slate-500"},dueCollectionTarget.accountCode+" — "+(dueCollectionTarget.partyName||dueCollectionTarget.partyId||"بدون طرف تحليلي"))),
+     button("إغلاق",()=>setDueCollectionTarget(null),"muted")
+    ),
+    h("div",{className:"grid grid-cols-1 sm:grid-cols-2 gap-3"},
+     h("div",{className:"rounded-lg bg-slate-50 border p-3"},h("div",{className:"text-xs text-slate-500"},"المتبقي على الاستحقاق"),h("div",{className:"font-extrabold tabular-nums"},fmt(dueCollectionTarget.outstandingAmount))),
+     h("div",{className:"rounded-lg bg-slate-50 border p-3"},h("div",{className:"text-xs text-slate-500"},"المتاح للتحصيل الآن"),h("div",{className:"font-extrabold tabular-nums"},fmt(dueCollectionTarget.availableAmount)))
+    ),
+    field("تاريخ التحصيل",dueCollectionDate,setDueCollectionDate,"date"),
+    field("مبلغ التحصيل",dueCollectionAmount,setDueCollectionAmount,"number",{min:"0",max:String(dueCollectionTarget.availableAmount||0),step:"0.01"}),
+    select("حساب استلام النقدية / البنك",dueCollectionCashAccount,value=>setDueCollectionCashAccount(value),cashOptions),
+    field("رقم الإيصال / المرجع",dueCollectionReference,setDueCollectionReference,"text"),
+    field("البيان",dueCollectionDescription,setDueCollectionDescription,"text"),
+    h("div",{className:"flex justify-end gap-2"},button("إلغاء",()=>setDueCollectionTarget(null),"muted"),button(busy?"جارٍ الحفظ...":"إنشاء سند التحصيل وإرساله للمراجعة",submitCollection,"primary",busy))
+   )
+  ):null;
+  return h("div",{className:"space-y-4"},
+   panel("الاستحقاقات والتحصيلات","تعرض الأرصدة الافتتاحية ذات تاريخ الاستحقاق، وتفصل المحصل فعليًا عن التحصيلات التي ما زالت بانتظار المراجعة.",h("div",{className:"space-y-3"},
+    h("div",{className:"grid grid-cols-1 sm:grid-cols-3 gap-3"},
+     metric("إجمالي المستحق المتبقي",moneyLabel(outstandingTotal)),
+     metric("إجمالي المحصل المرحّل",moneyLabel(collectedTotal)),
+     metric("تحصيلات بانتظار المراجعة",moneyLabel(pendingTotal))
+    ),
+    field("ابحث بالحساب أو الجهة أو رقم القيد",dueSearch,setDueSearch,"search"),
+    table(["الحساب","جهة التأمين / الطرف","قيمة الاستحقاق","تاريخ الاستحقاق","المحصل","المتبقي","معلق للمراجعة","الحالة","الإجراء"],rowsForTable,null,{hideSearch:true})
+   ),{expandedByDefault:true}),
+   modal
+  );
+ };
+ React.useEffect(()=>{
+  if(tab!=="dues"||!canFinance("cash","view"))return;
+  let active=true;
+  api("?resource=dues").then(result=>{if(active)setDueItems(rows(result&&result.items||[]));}).catch(error=>{if(active)setError(error.message||String(error));});
+  return()=>{active=false;};
+ },[tab,currentUser&&currentUser.uid]);
+ const renderSettlementBalances=()=>{
  const type=settlementPartyType,partyList=type==="customer"?allClients:allVendors,expectedCode=type==="customer"?"1210":"281",expectedMovement=type==="customer"?"customer_receipt":"supplier_payment";
  const activeAllocations=activeSettlementAllocations;
  const allocatedForInvoice=invoiceId=>activeAllocations.filter(item=>String(item.invoiceId||"")===String(invoiceId||"")).reduce((sum,item)=>sum+n(item.amount),0);
@@ -5404,7 +5481,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
  const renderCash=()=>{
   const movementLabels={customer_receipt:"تحصيل من عميل",supplier_payment:"سداد إلى مورد",employee_custody:"العهد — تسليم عهدة لموظف",employee_advance:"السلف — صرف سلفة لموظف",employee_custody_return:"استرداد عهدة من موظف",employee_advance_recovery:"تحصيل سلفة من موظف",supplier_refund:"استلام رد من مورد",customer_refund:"رد مبلغ إلى عميل",other_receipt:"استلام نقدية / إيراد آخر",other_payment:"مصروف / مدفوعات أخرى",tax_payment:"سداد ضريبة (قيمة مضافة / خصم وإضافة)",vat_refund:"استرداد قيمة مضافة",cash_to_bank:"إيداع نقدية بالبنك",bank_to_cash:"سحب نقدية من البنك",other:"أخرى",employee_advance_expense:"سلفة كمصروف لموظف"};
   const movement=cash.movementType||"customer_receipt";
-  const incomingTypes=["customer_receipt","supplier_refund","other_receipt","vat_refund","bank_to_cash","employee_custody_return","employee_advance_recovery"];
+  const incomingTypes=["customer_receipt","supplier_refund","other_receipt","vat_refund","bank_to_cash","employee_custody_return","employee_advance_recovery","due_collection"];
   const outgoingTypes=["supplier_payment","customer_refund","other","other_payment","tax_payment","cash_to_bank","employee_custody","employee_advance","employee_advance_expense"];
   const cashMovementIncoming=doc=>incomingTypes.includes(doc&&doc.movementType)||(doc&&doc.movementType==="other"&&doc.cashDirection==="in");
   const activeEmployees=(userDirectory||[]).filter(u=>u.uid&&["active","نشط","مفعل","enabled"].includes(String(u.status||"").toLowerCase()));
@@ -9340,8 +9417,10 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
      const amount=amountOf(detail.amount);
      if(!Number.isFinite(amount)||amount<=0){openingErrors.push("أدخل مبلغًا أكبر من صفر في حساب "+account.code+" — "+account.name+"، السطر "+(index+1)+".");return;}
      if(!String(detail.partyId||"").trim()){openingErrors.push("اختر الطرف التحليلي في حساب "+account.code+" — "+account.name+"، السطر "+(index+1)+".");return;}
-     const side=detail.side==="credit"?"credit":"debit";
+     const side=detail.side==="credit"?"credit":"debit",dueDate=String(detail.dueDate||"").trim();
+     if(account.subledgerType==="securityDepositParty"&&side==="debit"&&!dueDate){openingErrors.push("حدد تاريخ الاستحقاق لحساب التأمينات المستردة لدى الغير، السطر "+(index+1)+".");return;}
      const line={accountCode:account.code,description:"رصيد افتتاحي",debit:side==="debit"?amount:0,credit:side==="credit"?amount:0,partyType:account.subledgerType,partyId:String(detail.partyId)};
+     if(dueDate)line.dueDate=dueDate;
      openingLines.push(line);openingDebit+=line.debit;openingCredit+=line.credit;
     });
    }else{
@@ -9350,7 +9429,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
      const debit=amountOf(value.debit),credit=amountOf(value.credit);
      if(!Number.isFinite(debit)||!Number.isFinite(credit)||debit<0||credit<0){openingErrors.push("راجع قيم المدين والدائن للحساب "+account.code+" — "+account.name+".");return;}
      if(debit>0&&credit>0){openingErrors.push("لا يجوز إدخال مدين ودائن معًا لنفس الحساب "+account.code+" — "+account.name+".");return;}
-     if(debit>0||credit>0){const line={accountCode:account.code,description:"رصيد افتتاحي",debit,credit};openingLines.push(line);openingDebit+=debit;openingCredit+=credit;}
+     if(debit>0||credit>0){const line={accountCode:account.code,description:"رصيد افتتاحي",debit,credit};if(account.type==="asset"&&String(value.dueDate||"").trim())line.dueDate=String(value.dueDate).trim();openingLines.push(line);openingDebit+=debit;openingCredit+=credit;}
     }
    }
   });
@@ -9366,14 +9445,15 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
     ),
     h("div",{className:"space-y-2"},
      ...(openingBalanceDetails[detailAccount.code]||[]).map((detail,index)=>h("div",{key:detailAccount.code+"-"+index,className:"grid grid-cols-1 md:grid-cols-12 gap-2 items-end rounded-xl border bg-slate-50 p-3"},
-      h("div",{className:"md:col-span-6"},analyticPickerWithAdd("الطرف التحليلي",detailAccount.subledgerType,detail.partyId||"",value=>updateOpeningDetail(detailAccount.code,index,{partyId:value}),openingAnalyticOptions(detailAccount.subledgerType,detailAccount.code,detail.partyId),"opening-balance-"+detailAccount.code+"-"+index)),
+      h("div",{className:detailAccount.type==="asset"?"md:col-span-4":"md:col-span-6"},analyticPickerWithAdd("الطرف التحليلي",detailAccount.subledgerType,detail.partyId||"",value=>updateOpeningDetail(detailAccount.code,index,{partyId:value}),openingAnalyticOptions(detailAccount.subledgerType,detailAccount.code,detail.partyId),"opening-balance-"+detailAccount.code+"-"+index)),
       h("div",{className:"md:col-span-2"},select("طبيعة الرصيد",detail.side||detailAccount.nature||"debit",value=>updateOpeningDetail(detailAccount.code,index,{side:value}),[{value:"debit",label:"مدين"},{value:"credit",label:"دائن"}])),
-      h("div",{className:"md:col-span-3"},field("المبلغ",detail.amount||"",value=>updateOpeningDetail(detailAccount.code,index,{amount:value}),"number",{min:"0"})),
+      h("div",{className:detailAccount.type==="asset"?"md:col-span-2":"md:col-span-3"},field("المبلغ",detail.amount||"",value=>updateOpeningDetail(detailAccount.code,index,{amount:value}),"number",{min:"0"})),
+      detailAccount.type==="asset"?h("div",{className:"md:col-span-3"},field("تاريخ الاستحقاق",detail.dueDate||"",value=>updateOpeningDetail(detailAccount.code,index,{dueDate:value}),"date")):null,
       h("div",{className:"md:col-span-1 flex items-end"},button("حذف",()=>setOpeningBalanceDetails(previous=>Object.assign({},previous,{[detailAccount.code]:(previous[detailAccount.code]||[]).filter((row,rowIndex)=>rowIndex!==index)})),"danger"))
      ))
     ),
     h("div",{className:"flex flex-wrap items-center justify-between gap-2"},
-     button("＋ إضافة طرف",()=>setOpeningBalanceDetails(previous=>Object.assign({},previous,{[detailAccount.code]:(previous[detailAccount.code]||[]).concat([{partyId:"",side:detailAccount.nature==="credit"?"credit":"debit",amount:""}])})),"primary"),
+     button("＋ إضافة طرف",()=>setOpeningBalanceDetails(previous=>Object.assign({},previous,{[detailAccount.code]:(previous[detailAccount.code]||[]).concat([{partyId:"",side:detailAccount.nature==="credit"?"credit":"debit",amount:"",dueDate:""}])})),"primary"),
      h("div",{className:"text-sm font-bold text-slate-700"},"عدد الأطراف: "+(openingBalanceDetails[detailAccount.code]||[]).filter(row=>row.partyId||row.amount).length)
     )
    )
@@ -9402,7 +9482,8 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
     h("div",{className:"md:col-span-3"},
      analytic?h("div",{className:"rounded-lg border bg-slate-50 px-3 py-2"},h("div",{className:"text-xs text-slate-500"},"إجمالي الدائن"),h("b",{className:"tabular-nums"},fmt(accountCredit))):
       field("دائن",values.credit||"",value=>setOpeningBalanceValues(previous=>Object.assign({},previous,{[account.code]:Object.assign({},previous[account.code]||{},{credit:value})})),"number",{min:"0"})
-    )
+    ),
+    !analytic&&account.type==="asset"?h("div",{className:"md:col-span-12"},field("تاريخ الاستحقاق (اختياري)",values.dueDate||"",value=>setOpeningBalanceValues(previous=>Object.assign({},previous,{[account.code]:Object.assign({},previous[account.code]||{},{dueDate:value})})),"date")):null
    );
   });
   const submitOpeningBalance=async()=>{
@@ -9465,6 +9546,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
  if(tab==='assignments')content=renderAssignments();
  if(tab==='partyStatements')content=renderPartyStatements();
  if(tab==='settlement')content=renderSettlementBalances();
+ if(tab==='dues')content=renderDues();
  if(tab==='partnerCurrent')content=renderPartnerCurrent();
  if(tab==='legacyImport')content=renderLegacyImport();
  if(tab==='masters')content=renderMasters();
