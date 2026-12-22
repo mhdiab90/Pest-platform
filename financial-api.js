@@ -77,13 +77,13 @@ const DEFAULT_EQUITY_ACCOUNTS = [
 ];
 
 const DEFAULT_OTHER_CREDITORS_ACCOUNTS = [
- {code:"22",name:"الدائنون وأرصدة دائنة أخرى",type:"liability",nature:"credit",isGroup:true,parentCode:"2"},
- {code:"2210",name:"مصروفات مستحقة",type:"liability",nature:"credit",parentCode:"22"},
- {code:"2220",name:"ضريبة كسب العمل",type:"liability",nature:"credit",parentCode:"22"},
- {code:"2230",name:"المساهمة التكافلية للشهداء",type:"liability",nature:"credit",parentCode:"22"},
- {code:"2240",name:"المساهمة التكافلية للتأمين الصحي الشامل",type:"liability",nature:"credit",parentCode:"22"},
- {code:"2250",name:"ضريبة الدخل",type:"liability",nature:"credit",parentCode:"22"},
- {code:"2260",name:"أتعاب مراقب الحسابات",type:"liability",nature:"credit",parentCode:"22"}
+ {code:"219",name:"الدائنون وأرصدة دائنة أخرى",type:"liability",nature:"credit",isGroup:true,parentCode:"21"},
+ {code:"2191",name:"مصروفات مستحقة",type:"liability",nature:"credit",parentCode:"219"},
+ {code:"2192",name:"ضريبة كسب العمل",type:"liability",nature:"credit",parentCode:"219"},
+ {code:"2193",name:"المساهمة التكافلية للشهداء",type:"liability",nature:"credit",parentCode:"219"},
+ {code:"2194",name:"المساهمة التكافلية للتأمين الصحي الشامل",type:"liability",nature:"credit",parentCode:"219"},
+ {code:"2195",name:"ضريبة الدخل",type:"liability",nature:"credit",parentCode:"219"},
+ {code:"2196",name:"أتعاب مراقب الحسابات",type:"liability",nature:"credit",parentCode:"219"}
 ];
 
 const DEFAULT_EXPENSE_ACCOUNTS = [
