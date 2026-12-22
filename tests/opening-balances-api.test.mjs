@@ -145,3 +145,22 @@ test("bank analytic records must use the bank control account and Egyptian pound
   item:{code:"BANK-USD-DEFAULT",name:"حساب دولار افتراضي",accountCode:"1120",currency:"USD",isDefault:true}
  }),/بالجنيه المصري/);
 });
+
+
+test("bank opening balances default to BDE-EGP and preserve an explicitly selected USD bank",async()=>{
+ const harness=makeHarness();
+ const result=await harness.invoke({
+  action:"submitOpeningBalances",date:"2025-12-31",
+  lines:[
+   {accountCode:"1120",debit:100,credit:0},
+   {accountCode:"1120",debit:80,credit:0,partyType:"bankAccount",partyId:"BDE-USD"},
+   {accountCode:"1110",debit:0,credit:180}
+  ]
+ });
+ assert.equal(result.status,"pending_review");
+ const journal=harness.read("documents/"+result.id);
+ const bankLines=journal.lines.filter(line=>line.accountCode==="1120");
+ assert.equal(bankLines.length,2);
+ assert.ok(bankLines.some(line=>line.partyType==="bankAccount"&&line.partyId==="BDE-EGP"&&line.debit===100));
+ assert.ok(bankLines.some(line=>line.partyType==="bankAccount"&&line.partyId==="BDE-USD"&&line.debit===80));
+});
