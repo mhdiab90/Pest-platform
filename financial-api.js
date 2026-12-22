@@ -3463,7 +3463,8 @@ export async function handleFinancialRequest(ctx){
    const journalDate=date(body.date),j={id:journalId,number:previous&&previous.number||journalNumberFor(journalDate,journalId),type:"journal",date:journalDate,description:txt(body.description,500),reference:txt(body.reference,120),checkNumber:txt(body.checkNumber!==undefined?body.checkNumber:(previous&&previous.checkNumber)||"",120),invoiceNumber:txt(body.invoiceNumber!==undefined?body.invoiceNumber:(previous&&previous.invoiceNumber)||"",120),documentNumber:txt(body.documentNumber!==undefined?body.documentNumber:(previous&&previous.documentNumber)||"",120),currency:txt(body.currency||"EGP",3),lines:Array.isArray(body.lines)?body.lines.slice(0,100):[],createdAt:previous&&previous.createdAt||now,createdBy:previous&&previous.createdBy||claims.sub,createdByName:previous&&previous.createdByName||txt(profile.fullName||profile.username||profile.email,120)};
    if(j.currency!=="EGP")throw new Error("القيود متعددة العملات وأسعار الصرف غير مفعّلة بعد. استخدم الجنيه المصري حتى لا تختلط أرصدة العملات في القوائم.");
    await assertYearOpen(journalDate);
-   const [chart,centers,bankAccounts]=await Promise.all([adminRead("chartOfAccounts"),adminRead("costCenters"),adminRead("bankAccounts")]);
+   const [chartSource,centerSource,bankSource]=await Promise.all([adminRead("chartOfAccounts"),adminRead("costCenters"),adminRead("bankAccounts")]);
+   const chart=chartSource||{},centers=centerSource||{},bankAccounts=bankSource||{};
    j.lines=normalizeJournalAnalyticLines(j.lines,chart).map(line=>{
     const center=centers[String(line.costCenterId||"")],projectCode=String(line.projectCode||center&&(center.projectCode||(center.isProjectCenter?center.code:""))||""),dueDate=txt(line.dueDate||"",10),normalized=Object.assign({},line,{dueReference:txt(line.dueReference||"",120),checkNumber:txt(line.checkNumber||"",120)});
     if(dueDate)normalized.dueDate=date(dueDate);else delete normalized.dueDate;
