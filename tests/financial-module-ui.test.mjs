@@ -278,6 +278,20 @@ test("opening due dates connect to a dedicated collection screen and a reviewabl
   assert.match(apiSource,/مبلغ التحصيل أكبر من المتاح/);
 });
 
+test("opening due dates connect to a dedicated collection screen and reviewable receipt workflow",()=>{
+  assert.match(source,/field\("تاريخ الاستحقاق"/);
+  assert.match(source,/const renderDues=\(\)=>/);
+  assert.match(source,/\['dues','الاستحقاقات والتحصيلات','Due Dates & Collections'\]/);
+  assert.match(source,/if\(tab==='dues'\)content=renderDues\(\)/);
+  assert.match(source,/action:"submitDueCollection"/);
+  assert.match(source,/dueSourceJournalId/);
+  assert.match(source,/due_collection:"تحصيل استحقاق \/ تأمينات مستردة"/);
+  assert.match(apiSource,/if\(res==="dues"\)/);
+  assert.match(apiSource,/if\(action==="submitDueCollection"\)/);
+  assert.match(apiSource,/يجب تحديد تاريخ الاستحقاق/);
+  assert.match(apiSource,/مبلغ التحصيل أكبر من المتاح/);
+});
+
 test("daily journal entry combines header, lines and attachments in one editor panel", () => {
   assert.match(source, /const journalEditorPanel=panel\('القيد اليومي'/);
   assert.match(source, /const headerSection\s*=\s*h\('section'/);
