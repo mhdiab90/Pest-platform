@@ -94,3 +94,21 @@ test("opening balances preserve due dates, check numbers and references for anal
  assert.equal(journal.status,"pending_review");
  assert.equal(harness.read("reviewQueue/"+result.id).status,"pending_review");
 });
+
+
+test("opening bank balance is assigned to the Egyptian Development Export Bank analytic code",async()=>{
+ const harness=makeHarness();
+ const result=await harness.invoke({
+  action:"submitOpeningBalances",date:"2025-12-31",reference:"OPENING-BANK-EGP",
+  lines:[{accountCode:"1120",debit:250000,credit:0}]
+ });
+ assert.equal(result.status,"pending_review");
+ const journal=harness.read("documents/"+result.id);
+ const bankLine=journal.lines.find(line=>line.accountCode==="1120");
+ assert.ok(bankLine);
+ assert.equal(bankLine.partyType,"bankAccount");
+ assert.equal(bankLine.partyId,"BDE-EGP");
+ assert.equal(bankLine.partyName,"بنك تنمية الصادرات المصري — جنيه مصري");
+ assert.equal(bankLine.debit,250000);
+ assert.equal(bankLine.credit,0);
+});
