@@ -355,3 +355,42 @@ test("opening inventory lines require valid active items, warehouses, quantity a
   inventoryLines:[{itemCode:"ITEM-OPEN-01",warehouseCode:"MAIN",quantity:1,value:0}]
  }),/القيمة الافتتاحية يجب أن تكون أكبر من صفر/);
 });
+
+
+test("approving an opening journal creates linked item/warehouse stock movements and reversal restores stock",async()=>{
+ const harness=makeHarness();
+ harness.database.items={"ITEM-OPEN-01":{code:"ITEM-OPEN-01",name:"صنف افتتاحي",active:true}};
+ harness.database.warehouses={"MAIN":{code:"MAIN",name:"المخزن الرئيسي",active:true}};
+ const result=await harness.invoke({
+  action:"submitOpeningBalances",date:"2025-12-31",lines:[],
+  inventoryLines:[{itemCode:"ITEM-OPEN-01",warehouseCode:"MAIN",quantity:6,value:900}]
+ });
+ const pending=harness.read("documents/"+result.id);
+ const movementId=pending.inventoryOpeningBalancesChange.lines[0].movementId;
+ assert.equal(harness.read("inventory/movements/"+movementId),null);
+ const approved=await harness.invoke({action:"review",id:result.id,decision:"approve"});
+ assert.equal(approved.status,"posted");
+ const movement=harness.read("inventory/movements/"+movementId);
+ assert.equal(movement.journalId,result.id);
+ assert.equal(movement.openingBalanceJournalId,result.id);
+ assert.equal(movement.openingBalance,true);
+ assert.equal(movement.quantity,6);
+ assert.equal(movement.value,900);
+ assert.deepEqual(harness.read("inventory/balances/MAIN/ITEM-OPEN-01"),{
+  quantity:6,value:900,averageCost:150,
+  updatedAt:harness.read("inventory/balances/MAIN/ITEM-OPEN-01").updatedAt,
+  updatedBy:"opening-test-admin",
+  lastOpeningBalanceJournalId:result.id
+ });
+ const reversal=await harness.invoke({action:"reverseJournal",id:result.id,date:"2025-12-31"});
+ assert.equal(reversal.status,"pending_review");
+ const reversed=await harness.invoke({action:"review",id:reversal.id,decision:"approve"});
+ assert.equal(reversed.status,"posted");
+ const reversedMovement=harness.read("inventory/movements/"+movementId);
+ assert.equal(reversedMovement.reversedByJournalId,reversal.id);
+ assert.equal(harness.read("inventory/balances/MAIN/ITEM-OPEN-01").quantity,0);
+ assert.equal(harness.read("inventory/balances/MAIN/ITEM-OPEN-01").value,0);
+ const postedReversal=harness.read("journals/"+reversal.id);
+ assert.ok(postedReversal.lines.some(line=>line.accountCode==="1300"&&line.credit===900));
+});
+
