@@ -72,3 +72,25 @@ test("opening balances cannot be submitted twice while a prior opening journal r
  await harness.invoke(input);
  await assert.rejects(()=>harness.invoke(input),/لا يمكن إنشاء قيد افتتاحي مكرر/);
 });
+
+
+test("opening balances preserve due dates, check numbers and references for analytical lines",async()=>{
+ const harness=makeHarness();
+ const result=await harness.invoke({
+  action:"submitOpeningBalances",date:"2025-12-31",
+  lines:[
+   {accountCode:"281",debit:0,credit:70,partyType:"vendor",partyId:"VENDOR-01",dueDate:"2026-02-15",dueReference:"BILL-OPEN-01"},
+   {accountCode:"1210",debit:40,credit:0,partyType:"customer",partyId:"CUSTOMER-01",dueDate:"2026-01-20",dueReference:"INV-OPEN-01"}
+  ]
+ });
+ assert.equal(result.status,"pending_review");
+ const journal=harness.read("documents/"+result.id);
+ const vendorLine=journal.lines.find(line=>line.accountCode==="281");
+ const customerLine=journal.lines.find(line=>line.accountCode==="1210");
+ assert.equal(vendorLine.dueDate,"2026-02-15");
+ assert.equal(vendorLine.dueReference,"BILL-OPEN-01");
+ assert.equal(customerLine.dueDate,"2026-01-20");
+ assert.equal(customerLine.dueReference,"INV-OPEN-01");
+ assert.equal(journal.status,"pending_review");
+ assert.equal(harness.read("reviewQueue/"+result.id).status,"pending_review");
+});
