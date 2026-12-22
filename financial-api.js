@@ -5987,7 +5987,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     j={...doc,status:"posted",approvedAt:now,approvedBy:claims.sub,postedAt:now};
     if(doc.sourceType==="dueCollectionSettlement"){
      const collectionKey=id(doc.dueCollectionKey||""),collection=await adminRead("dueCollectionActions/"+collectionKey);
-     if(!collection||String(collection.settlementJournalId||"")!==String(docId)||collection.status!=="pending_review")throw new Error("ارتباط قيد التحصيل/السداد ببند الاستحقاق غير مكتمل أو تغيرت حالته؛ لم يتم الترحيل.");
+     if(!collection||String(collection.settlementJournalId||"")!==String(docId)||!["pending_review","needs_correction"].includes(String(collection.status||"")))throw new Error("ارتباط قيد التحصيل/السداد ببند الاستحقاق غير مكتمل أو تغيرت حالته؛ لم يتم الترحيل.");
      updates["dueCollectionActions/"+collectionKey]={...collection,status:"completed",completedAt:now,completedBy:claims.sub,completedJournalId:docId,completedJournalNumber:j.number||docId,settlementReviewReason:"",updatedAt:now,updatedBy:claims.sub};
     }
     Object.assign(updates,journalUpdates(j));
