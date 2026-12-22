@@ -252,7 +252,7 @@ export function buildFinancialDueCollections(journals,chart,asOfDate,actions){
    }
    groupBalances.set(groupKey,(groupBalances.get(groupKey)||0)+normalMovement);
    const dueCollectionKey="DUE_"+journalId+"_"+lineNo,action=actionRecords[dueCollectionKey]&&typeof actionRecords[dueCollectionKey]==="object"?actionRecords[dueCollectionKey]:{};
-   if(action.deletedAt||action.status==="deleted"||action.status==="completed")return;
+   if(action.deletedAt||action.status==="deleted")return;
    const dueDate=String(action.dueDate!==undefined?action.dueDate:line.dueDate||"").trim(),amount=nature==="credit"?credit:debit;
    if(validDate(dueDate)&&amount>0.005)candidates.push({
     groupKey,dueCollectionKey,settlementStatus:String(action.status||"open"),settlementJournalId:String(action.settlementJournalId||""),settlementReviewReason:String(action.settlementReviewReason||""),
