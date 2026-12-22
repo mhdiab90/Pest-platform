@@ -26,7 +26,14 @@ function makeHarness(){
   hasPermission:()=>true,requirePermission:()=>true,
   adminRead,adminPatch
  });
- return {database,read,invoke};
+ const invokeGet=resource=>handleFinancialRequest({
+  request:{method:"GET"},
+  url:new URL("https://example.test/finance?resource="+encodeURIComponent(resource)),
+  body:{},claims,profile,env:{},
+  hasPermission:()=>true,requirePermission:()=>true,
+  adminRead,adminPatch
+ });
+ return {database,read,invoke,invokeGet};
 }
 
 test("opening balances create one reviewable journal and automatically offset to account 3100",async()=>{
@@ -186,4 +193,65 @@ test("refundable third-party deposit opening balances require and preserve the d
  assert.equal(dueLine.dueDate,"2026-06-30");
  assert.equal(dueLine.partyType,"securityDepositParty");
  assert.equal(dueLine.partyId,"DEP-1202");
+});
+
+
+test("opening balance drafts save incomplete data and can be restored for the same user",async()=>{
+ const harness=makeHarness();
+ const result=await harness.invoke({
+  action:"saveOpeningBalancesDraft",date:"",
+  values:{"1110":{debit:"5000",credit:""},"1120":{debit:"not-finished",credit:""}},
+  details:{"1202":[{partyId:"DEP-1202",side:"debit",amount:"250",dueDate:"",dueReference:"TEMP"}]}
+ });
+ assert.equal(result.success,true);
+ assert.equal(result.status,"draft");
+ const saved=harness.read("openingBalancesDrafts/opening-test-admin");
+ assert.equal(saved.status,"draft");
+ assert.equal(saved.values["1110"].debit,"5000");
+ assert.equal(saved.values["1120"].debit,"not-finished");
+ assert.equal(saved.details["1202"][0].partyId,"DEP-1202");
+ assert.equal(saved.details["1202"][0].dueDate,"");
+ const restored=await harness.invokeGet("openingBalancesDraft");
+ assert.equal(restored.draft.id,result.draftId);
+ assert.equal(restored.draft.values["1120"].debit,"not-finished");
+});
+
+test("opening bank balances preserve a selected USD analytical bank instead of forcing EGP",async()=>{
+ const harness=makeHarness();
+ harness.database.bankAccounts={
+  "BDE-EGP":{code:"BDE-EGP",name:"بنك تنمية الصادرات المصري — جنيه مصري",accountCode:"1120",currency:"EGP",active:true,isDefault:true},
+  "BDE-USD":{code:"BDE-USD",name:"بنك تنمية الصادرات المصري — دولار أمريكي",accountCode:"1120",currency:"USD",active:true,isDefault:false}
+ };
+ const result=await harness.invoke({
+  action:"submitOpeningBalances",date:"2025-12-31",
+  lines:[
+   {accountCode:"1120",debit:100,credit:0,partyType:"bankAccount",partyId:"BDE-USD"},
+   {accountCode:"1110",debit:0,credit:100}
+  ]
+ });
+ const journal=harness.read("documents/"+result.id);
+ const bankLine=journal.lines.find(line=>line.accountCode==="1120");
+ assert.equal(bankLine.partyType,"bankAccount");
+ assert.equal(bankLine.partyId,"BDE-USD");
+ assert.equal(bankLine.bankCurrency,"USD");
+});
+
+test("manual journal keeps the selected USD bank analytical code",async()=>{
+ const harness=makeHarness();
+ harness.database.bankAccounts={
+  "BDE-EGP":{code:"BDE-EGP",name:"بنك تنمية الصادرات المصري — جنيه مصري",accountCode:"1120",currency:"EGP",active:true,isDefault:true},
+  "BDE-USD":{code:"BDE-USD",name:"بنك تنمية الصادرات المصري — دولار أمريكي",accountCode:"1120",currency:"USD",active:true,isDefault:false}
+ };
+ const result=await harness.invoke({
+  action:"submitJournal",date:"2025-12-31",description:"اختبار بنك الدولار",
+  lines:[
+   {accountCode:"1120",debit:100,credit:0,partyType:"bankAccount",partyId:"BDE-USD"},
+   {accountCode:"3100",debit:0,credit:100}
+  ]
+ });
+ const journal=harness.read("documents/"+result.id);
+ const bankLine=journal.lines.find(line=>line.accountCode==="1120");
+ assert.equal(result.status,"pending_review");
+ assert.equal(bankLine.partyId,"BDE-USD");
+ assert.equal(bankLine.bankCurrency,"USD");
 });
