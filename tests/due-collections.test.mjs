@@ -35,8 +35,8 @@ test("due collections are FIFO, only include posted balances and exclude settled
  ]);
  const customer=items.filter(item=>item.accountCode==="1210");
  assert.equal(customer[0].amount,40);
- assert.equal(customer[0].remainingAmount,40);
- assert.equal(customer[1].remainingAmount,30);
+ assert.equal(customer[0].remainingAmount,10);
+ assert.equal(customer[1].remainingAmount,60);
  assert.equal(items.find(item=>item.accountCode==="281").remainingAmount,70);
  assert.equal(items.some(item=>item.checkNumber==="IN-1"),false);
  assert.equal(items.find(item=>item.checkNumber==="OUT-1").remainingAmount,30);
