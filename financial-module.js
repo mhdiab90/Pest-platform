@@ -539,6 +539,8 @@ function FinanceModule(props){
  const [openingBalanceDraftLoading,setOpeningBalanceDraftLoading]=React.useState(false),[openingBalanceDraftSaving,setOpeningBalanceDraftSaving]=React.useState(false),[openingBalanceDraftSavedAt,setOpeningBalanceDraftSavedAt]=React.useState(0);
  const [dueCollectionItems,setDueCollectionItems]=React.useState([]),[dueCollectionsLoading,setDueCollectionsLoading]=React.useState(false);
  const [dueCollectionSearch,setDueCollectionSearch]=React.useState(""),[dueCollectionFilter,setDueCollectionFilter]=React.useState("all");
+ const [dueCollectionEditItem,setDueCollectionEditItem]=React.useState(null),[dueCollectionEditDraft,setDueCollectionEditDraft]=React.useState({});
+ const [dueCollectionEditSaving,setDueCollectionEditSaving]=React.useState(false),[dueCollectionActionSaving,setDueCollectionActionSaving]=React.useState("");
  React.useEffect(()=>{
   const closeFinancePickers=event=>{
    const owner=event.target&&event.target.closest?event.target.closest('[data-finance-picker-root],[data-finance-picker-menu]'):null;
@@ -9636,9 +9638,59 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   const payableTotal=matched.filter(item=>item.direction==="payable").reduce((sum,item)=>sum+n(item.remainingAmount),0);
   const overdueTotal=matched.filter(item=>String(item.dueDate||"")<todayDate).reduce((sum,item)=>sum+n(item.remainingAmount),0);
   const dueCount=matched.filter(item=>String(item.dueDate||"")<=todayDate&&n(item.remainingAmount)>0.005).length;
+  const openDueEdit=item=>{
+   setDueCollectionEditItem(item);
+   setDueCollectionEditDraft({dueDate:String(item.dueDate||""),description:String(item.description||""),reference:String(item.reference||""),checkNumber:String(item.checkNumber||"")});
+  };
+  const saveDueEdit=async()=>{
+   if(!dueCollectionEditItem||dueCollectionEditSaving)return;
+   if(!dueCollectionEditDraft.dueDate||!String(dueCollectionEditDraft.description||"").trim()){setError("أدخل تاريخ الاستحقاق والبيان قبل الحفظ.");return;}
+   setDueCollectionEditSaving(true);setError("");
+   try{
+    await api("","POST",{action:"updateDueCollection",dueCollectionKey:dueCollectionEditItem.dueCollectionKey,...dueCollectionEditDraft});
+    setDueCollectionEditItem(null);
+    setNotice("تم تعديل بيان الاستحقاق وتاريخ الاستحقاق بنجاح.");
+    await loadDueCollections(true);
+   }catch(error){setError(error.message||String(error));}
+   finally{setDueCollectionEditSaving(false);}
+  };
+  const deleteDue=async item=>{
+   if(dueCollectionActionSaving)return;
+   if(typeof window!=="undefined"&&typeof window.confirm==="function"&&!window.confirm("سيتم حذف بند المتابعة من شاشة التحصيلات والاستحقاقات فقط، دون حذف القيد المحاسبي الأصلي. هل تريد المتابعة؟"))return;
+   setDueCollectionActionSaving(item.dueCollectionKey);setError("");
+   try{
+    await api("","POST",{action:"deleteDueCollection",dueCollectionKey:item.dueCollectionKey});
+    setNotice("تم حذف بند المتابعة. لم يتم حذف القيد المحاسبي الأصلي.");
+    await loadDueCollections(true);
+   }catch(error){setError(error.message||String(error));}
+   finally{setDueCollectionActionSaving("");}
+  };
+  const finishDue=async item=>{
+   if(dueCollectionActionSaving)return;
+   setDueCollectionActionSaving(item.dueCollectionKey);setError("");
+   try{
+    const result=await api("","POST",{action:"settleDueCollection",dueCollectionKey:item.dueCollectionKey,date:todayDate});
+    setNotice(result.created
+     ?"تم إنشاء قيد "+(result.number||result.id)+" للتحصيل/السداد بمبلغ "+fmt(result.amount)+" وإرساله إلى قائمة المراجعة. لن يُحدّث الرصيد إلا بعد الاعتماد."
+     :result.completed
+      ?"القيد موجود ومرحّل بالفعل؛ لم يتم إنشاء قيد مكرر."
+      :"يوجد قيد بالفعل ("+(result.number||result.id)+") وحالته "+status(result.status)+"؛ لم يتم إنشاء قيد جديد.");
+    await loadDueCollections(true);
+   }catch(error){setError(error.message||String(error));}
+   finally{setDueCollectionActionSaving("");}
+  };
+  const openSettlementJournal=item=>{
+   const journalId=String(item.settlementJournalId||""),journal=journalId&&(documents.find(row=>String(row.id)===journalId)||journalRecords.find(row=>String(row.id)===journalId));
+   if(!journal){setError("تعذر العثور على قيد التحصيل/السداد المرتبط. حدّث قائمة المراجعة ثم حاول مرة أخرى.");return;}
+   openJournalModal(journal);
+  };
   const listRows=matched.map(item=>{
-   const delta=Math.round((Date.parse(todayDate+"T00:00:00Z")-Date.parse(String(item.dueDate)+"T00:00:00Z"))/86400000),isDue=delta>=0,collectDue=item.direction==="receivable"&&isDue,kind=item.kind==="incomingCheque"?"شيك وارد":item.kind==="outgoingCheque"?"شيك صادر":item.direction==="receivable"?"مبلغ مستحق لنا":"مبلغ مستحق علينا",statusLabel=delta>0?"متأخر "+delta+" يوم":delta===0?"مستحق اليوم":"قادم";
-   return h("tr",{key:String(item.journalId)+"-"+String(item.lineNo),className:collectDue?"bg-emerald-50 text-emerald-900":isDue?"bg-amber-50 text-amber-900":"border-t"},
+   const delta=Math.round((Date.parse(todayDate+"T00:00:00Z")-Date.parse(String(item.dueDate)+"T00:00:00Z"))/86400000),isDue=delta>=0,collectDue=item.direction==="receivable"&&isDue,kind=item.kind==="incomingCheque"?"شيك وارد":item.kind==="outgoingCheque"?"شيك صادر":item.direction==="receivable"?"مبلغ مستحق لنا":"مبلغ مستحق علينا";
+   const pending=item.settlementStatus==="pending_review",needsCorrection=item.settlementStatus==="needs_correction",hasLinkedJournal=pending||needsCorrection;
+   const statusLabel=pending?"قيد التحصيل/السداد بانتظار المراجعة":needsCorrection?"قيد التحصيل/السداد يحتاج تعديل":item.lastSettlementStatus==="rejected"?"سبق رفض القيد — يمكن إعادة الإرسال":delta>0?"متأخر "+delta+" يوم":delta===0?"مستحق اليوم":"قادم";
+   const locked=hasLinkedJournal||Boolean(item.settlementJournalId),canEdit=canFinance("accounts","edit"),canSettle=canEdit&&canFinance("journal","add");
+   const rowBusy=dueCollectionActionSaving===item.dueCollectionKey;
+   return h("tr",{key:item.dueCollectionKey||String(item.journalId)+"-"+String(item.lineNo),className:pending?"bg-indigo-50 text-indigo-900":needsCorrection?"bg-amber-50 text-amber-900":collectDue?"bg-emerald-50 text-emerald-900":isDue?"bg-amber-50 text-amber-900":"border-t"},
     h("td",{className:"p-2 font-bold whitespace-nowrap"},item.dueDate||"—"),
     h("td",{className:"p-2 whitespace-nowrap"},kind),
     h("td",{className:"p-2 min-w-[180px]"},String(item.accountCode||"")+" — "+String(item.accountName||"")),
@@ -9646,25 +9698,49 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
     h("td",{className:"p-2 whitespace-nowrap"},item.checkNumber||item.reference||"—"),
     h("td",{className:"p-2 text-end whitespace-nowrap"},fmt(item.amount)),
     h("td",{className:"p-2 text-end whitespace-nowrap font-extrabold"},fmt(item.remainingAmount)),
-    h("td",{className:"p-2 whitespace-nowrap font-bold"},collectDue?h("span",{className:"text-emerald-700"},"مطلوب التحصيل · "+statusLabel):statusLabel),
-    h("td",{className:"p-2 whitespace-nowrap"},item.journalNumber||"—")
+    h("td",{className:"p-2 whitespace-nowrap font-bold"},statusLabel),
+    h("td",{className:"p-2 whitespace-nowrap"},item.journalNumber||"—"),
+    h("td",{className:"p-2"},h("div",{className:"flex flex-wrap items-center gap-1.5"},
+     button("تعديل",()=>openDueEdit(item),"muted",!canEdit||locked||Boolean(dueCollectionActionSaving)),
+     button("حذف",()=>void deleteDue(item),"danger",!canEdit||locked||Boolean(dueCollectionActionSaving)),
+     pending||needsCorrection
+      ?button("فتح القيد",()=>openSettlementJournal(item),"muted",!item.settlementJournalId)
+      :button(rowBusy?"جارٍ الإنشاء...":"انتهاء",()=>void finishDue(item),"primary",!canSettle||Boolean(dueCollectionActionSaving)||locked)
+    ))
    );
   });
+  const dueCollectionEditModal=dueCollectionEditItem?h("div",{className:"fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/50 p-3"},
+   h("div",{className:"w-full max-w-xl rounded-xl border bg-white p-4 shadow-2xl space-y-3",dir:"rtl"},
+    h("div",{className:"flex items-center justify-between gap-3"},h("h3",{className:"font-extrabold text-slate-800"},"تعديل بيان الاستحقاق"),button("إغلاق",()=>setDueCollectionEditItem(null),"muted",dueCollectionEditSaving)),
+    h("div",{className:"rounded-lg bg-slate-50 p-2 text-xs text-slate-600"},"القيد الأصلي: "+String(dueCollectionEditItem.journalNumber||dueCollectionEditItem.journalId)+" — "+String(dueCollectionEditItem.accountCode||"")+" / "+String(dueCollectionEditItem.partyName||dueCollectionEditItem.partyId||"")),
+    h("div",{className:"grid grid-cols-1 sm:grid-cols-2 gap-3"},
+     field("تاريخ الاستحقاق",dueCollectionEditDraft.dueDate||"",value=>setDueCollectionEditDraft(previous=>Object.assign({},previous,{dueDate:value})),"date"),
+     field("البيان",dueCollectionEditDraft.description||"",value=>setDueCollectionEditDraft(previous=>Object.assign({},previous,{description:value})),"text"),
+     field("رقم المرجع",dueCollectionEditDraft.reference||"",value=>setDueCollectionEditDraft(previous=>Object.assign({},previous,{reference:value})),"text"),
+     field("رقم الشيك",dueCollectionEditDraft.checkNumber||"",value=>setDueCollectionEditDraft(previous=>Object.assign({},previous,{checkNumber:value})),"text")
+    ),
+    h("div",{className:"flex flex-wrap justify-end gap-2"},
+     button("إلغاء",()=>setDueCollectionEditItem(null),"muted",dueCollectionEditSaving),
+     button(dueCollectionEditSaving?"جارٍ الحفظ...":"حفظ التعديلات",()=>void saveDueEdit(),"primary",dueCollectionEditSaving)
+    )
+   )
+  ):null;
   return h("div",{className:"space-y-4"},
    h("div",{className:"flex flex-wrap items-center justify-between gap-2"},
-    h("div",null,h("h3",{className:"text-lg font-extrabold text-slate-800"},"التحصيلات والاستحقاقات"),h("p",{className:"text-xs text-slate-500"},"شاشة متابعة ورقابة فقط، مستقلة عن الخزينة والتحصيل والسداد. تُحدّث الأرصدة بعد اعتماد وترحيل قيود التحصيل أو السداد من شاشاتها المختصة.")),
+    h("div",null,h("h3",{className:"text-lg font-extrabold text-slate-800"},"التحصيلات والاستحقاقات"),h("p",{className:"text-xs text-slate-500"},"يمكن تعديل بيان الاستحقاق وتاريخه أو حذف بند المتابعة. إجراء «انتهاء» ينشئ قيد التحصيل أو السداد ويرسله للمراجعة، ولا يحدّث الرصيد إلا بعد الاعتماد.")),
     button(dueCollectionsLoading?"جارٍ التحديث...":"تحديث القائمة",()=>void loadDueCollections(false),"muted",dueCollectionsLoading)
    ),
    h("div",{className:"grid grid-cols-1 sm:grid-cols-3 gap-3"},metric("المتبقي المستحق لنا",moneyLabel(receivableTotal)),metric("المتبقي المستحق علينا",moneyLabel(payableTotal)),metric("إجمالي المتأخرات",moneyLabel(overdueTotal))),
    dueCount?h("div",{className:"rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-bold text-amber-900"},"يوجد "+dueCount+" بندًا وصل أو تجاوز تاريخ استحقاقه، ويحتاج إلى المتابعة."):null,
-   panel("سجل متابعة الاستحقاقات","يعرض البنود المستحقة المفتوحة فقط من القيود المرحلة، بما في ذلك التأمينات المستردة لدى الغير والشيكات ومديونيات العملاء والموردين. لا تُنشأ سندات أو قيود من هذه الشاشة.",h("div",{className:"space-y-3"},
+   panel("سجل متابعة الاستحقاقات","يعرض البنود المستحقة المفتوحة فقط من القيود المرحلة، بما في ذلك التأمينات المستردة لدى الغير والشيكات ومديونيات العملاء والموردين.",h("div",{className:"space-y-3"},
     h("div",{className:"grid grid-cols-1 md:grid-cols-2 gap-2"},
      field("بحث بالحساب أو الجهة أو المرجع أو رقم القيد",dueCollectionSearch,setDueCollectionSearch,"search"),
      select("نوع المتابعة",dueCollectionFilter,setDueCollectionFilter,[{value:"all",label:"كل الاستحقاقات"},{value:"receivable",label:"مستحق لنا / مطلوب تحصيله"},{value:"payable",label:"مستحق علينا / مطلوب سداده"},{value:"overdue",label:"المتأخرات فقط"},{value:"dueToday",label:"مستحق اليوم"}],"due-collection-monitor-filter")
     ),
-    h("div",{className:"overflow-x-auto"},table(["تاريخ الاستحقاق","النوع","الحساب","الطرف / الجهة","رقم الشيك / المرجع","القيمة الأصلية","المتبقي","الحالة","رقم القيد"],listRows,{maxHeight:"min(65dvh,700px)",minHeight:"180px"})),
+    h("div",{className:"overflow-x-auto"},table(["تاريخ الاستحقاق","النوع","الحساب","الطرف / الجهة","رقم الشيك / المرجع","القيمة الأصلية","المتبقي","الحالة","رقم القيد","الإجراءات"],listRows,{maxHeight:"min(65dvh,700px)",minHeight:"180px"})),
     !matched.length&&!dueCollectionsLoading?h("div",{className:"rounded-xl border border-dashed p-5 text-center text-sm text-slate-500"},allItems.length?"لا توجد نتائج مطابقة للفلاتر المحددة.":"لا توجد حركات معتمدة لها تاريخ استحقاق ومتَبقٍ قائم حاليًا."):null
-   ),{expandedByDefault:true})
+   ),{expandedByDefault:true}),
+   dueCollectionEditModal
   );
  };
 
