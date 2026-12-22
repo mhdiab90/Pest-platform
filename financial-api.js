@@ -2992,7 +2992,7 @@ export async function handleFinancialRequest(ctx){
    id:journalId,number:journalNumberFor(openingDate,journalId),type:"journal",sourceType:"manual",openingBalance:true,
    date:openingDate,description:txt(body.description||"قيد الأرصدة الافتتاحية",500),
    reference:txt(body.reference||("OPENING-"+openingDate),120),currency:"EGP",
-   lines:normalizeJournalAnalyticLines(openingLines,chart||{}).map(line=>String(line.accountCode)==="1120"?{...line,partyType:"bankAccount",partyId:DEFAULT_BANK_ACCOUNT_CODE,partyName:"بنك تنمية الصادرات المصري — جنيه مصري"}:line),createdAt:now,createdBy:claims.sub,
+   lines:normalizeJournalAnalyticLines(openingLines,chart||{}),createdAt:now,createdBy:claims.sub,
    createdByName:txt(profile.fullName||profile.username||profile.email,120),status:"pending_review"
   };
   const validation=validateJournal(journal,chart||{},centers||{});
