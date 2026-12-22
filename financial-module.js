@@ -5479,7 +5479,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
    renderReviewJournalEditor()
   ));
  const renderCash=()=>{
-  const movementLabels={customer_receipt:"تحصيل من عميل",supplier_payment:"سداد إلى مورد",employee_custody:"العهد — تسليم عهدة لموظف",employee_advance:"السلف — صرف سلفة لموظف",employee_custody_return:"استرداد عهدة من موظف",employee_advance_recovery:"تحصيل سلفة من موظف",supplier_refund:"استلام رد من مورد",customer_refund:"رد مبلغ إلى عميل",other_receipt:"استلام نقدية / إيراد آخر",other_payment:"مصروف / مدفوعات أخرى",tax_payment:"سداد ضريبة (قيمة مضافة / خصم وإضافة)",vat_refund:"استرداد قيمة مضافة",cash_to_bank:"إيداع نقدية بالبنك",bank_to_cash:"سحب نقدية من البنك",other:"أخرى",employee_advance_expense:"سلفة كمصروف لموظف"};
+  const movementLabels={customer_receipt:"تحصيل من عميل",supplier_payment:"سداد إلى مورد",employee_custody:"العهد — تسليم عهدة لموظف",employee_advance:"السلف — صرف سلفة لموظف",employee_custody_return:"استرداد عهدة من موظف",employee_advance_recovery:"تحصيل سلفة من موظف",supplier_refund:"استلام رد من مورد",customer_refund:"رد مبلغ إلى عميل",due_collection:"تحصيل استحقاق / تأمينات مستردة",other_receipt:"استلام نقدية / إيراد آخر",other_payment:"مصروف / مدفوعات أخرى",tax_payment:"سداد ضريبة (قيمة مضافة / خصم وإضافة)",vat_refund:"استرداد قيمة مضافة",cash_to_bank:"إيداع نقدية بالبنك",bank_to_cash:"سحب نقدية من البنك",other:"أخرى",employee_advance_expense:"سلفة كمصروف لموظف"};
   const movement=cash.movementType||"customer_receipt";
   const incomingTypes=["customer_receipt","supplier_refund","other_receipt","vat_refund","bank_to_cash","employee_custody_return","employee_advance_recovery","due_collection"];
   const outgoingTypes=["supplier_payment","customer_refund","other","other_payment","tax_payment","cash_to_bank","employee_custody","employee_advance","employee_advance_expense"];
@@ -9429,7 +9429,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
      const debit=amountOf(value.debit),credit=amountOf(value.credit);
      if(!Number.isFinite(debit)||!Number.isFinite(credit)||debit<0||credit<0){openingErrors.push("راجع قيم المدين والدائن للحساب "+account.code+" — "+account.name+".");return;}
      if(debit>0&&credit>0){openingErrors.push("لا يجوز إدخال مدين ودائن معًا لنفس الحساب "+account.code+" — "+account.name+".");return;}
-     if(debit>0||credit>0){const line={accountCode:account.code,description:"رصيد افتتاحي",debit,credit};if(account.type==="asset"&&String(value.dueDate||"").trim())line.dueDate=String(value.dueDate).trim();openingLines.push(line);openingDebit+=debit;openingCredit+=credit;}
+     if(debit>0||credit>0){const line={accountCode:account.code,description:"رصيد افتتاحي",debit,credit};if(account.type==="asset"&&debit>0&&String(value.dueDate||"").trim())line.dueDate=String(value.dueDate).trim();openingLines.push(line);openingDebit+=debit;openingCredit+=credit;}
     }
    }
   });
@@ -9446,9 +9446,9 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
     h("div",{className:"space-y-2"},
      ...(openingBalanceDetails[detailAccount.code]||[]).map((detail,index)=>h("div",{key:detailAccount.code+"-"+index,className:"grid grid-cols-1 md:grid-cols-12 gap-2 items-end rounded-xl border bg-slate-50 p-3"},
       h("div",{className:detailAccount.type==="asset"?"md:col-span-4":"md:col-span-6"},analyticPickerWithAdd("الطرف التحليلي",detailAccount.subledgerType,detail.partyId||"",value=>updateOpeningDetail(detailAccount.code,index,{partyId:value}),openingAnalyticOptions(detailAccount.subledgerType,detailAccount.code,detail.partyId),"opening-balance-"+detailAccount.code+"-"+index)),
-      h("div",{className:"md:col-span-2"},select("طبيعة الرصيد",detail.side||detailAccount.nature||"debit",value=>updateOpeningDetail(detailAccount.code,index,{side:value}),[{value:"debit",label:"مدين"},{value:"credit",label:"دائن"}])),
+      h("div",{className:"md:col-span-2"},select("طبيعة الرصيد",detail.side||detailAccount.nature||"debit",value=>updateOpeningDetail(detailAccount.code,index,{side:value,...(value==="credit"?{dueDate:""}:{})}),[{value:"debit",label:"مدين"},{value:"credit",label:"دائن"}])),
       h("div",{className:detailAccount.type==="asset"?"md:col-span-2":"md:col-span-3"},field("المبلغ",detail.amount||"",value=>updateOpeningDetail(detailAccount.code,index,{amount:value}),"number",{min:"0"})),
-      detailAccount.type==="asset"?h("div",{className:"md:col-span-3"},field("تاريخ الاستحقاق",detail.dueDate||"",value=>updateOpeningDetail(detailAccount.code,index,{dueDate:value}),"date")):null,
+      detailAccount.type==="asset"&&detail.side!=="credit"?h("div",{className:"md:col-span-3"},field("تاريخ الاستحقاق",detail.dueDate||"",value=>updateOpeningDetail(detailAccount.code,index,{dueDate:value}),"date")):null,
       h("div",{className:"md:col-span-1 flex items-end"},button("حذف",()=>setOpeningBalanceDetails(previous=>Object.assign({},previous,{[detailAccount.code]:(previous[detailAccount.code]||[]).filter((row,rowIndex)=>rowIndex!==index)})),"danger"))
      ))
     ),
@@ -9483,7 +9483,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
      analytic?h("div",{className:"rounded-lg border bg-slate-50 px-3 py-2"},h("div",{className:"text-xs text-slate-500"},"إجمالي الدائن"),h("b",{className:"tabular-nums"},fmt(accountCredit))):
       field("دائن",values.credit||"",value=>setOpeningBalanceValues(previous=>Object.assign({},previous,{[account.code]:Object.assign({},previous[account.code]||{},{credit:value})})),"number",{min:"0"})
     ),
-    !analytic&&account.type==="asset"?h("div",{className:"md:col-span-12"},field("تاريخ الاستحقاق (اختياري)",values.dueDate||"",value=>setOpeningBalanceValues(previous=>Object.assign({},previous,{[account.code]:Object.assign({},previous[account.code]||{},{dueDate:value})})),"date")):null
+    !analytic&&account.type==="asset"&&n(values.credit||0)<=0?h("div",{className:"md:col-span-12"},field("تاريخ الاستحقاق (اختياري)",values.dueDate||"",value=>setOpeningBalanceValues(previous=>Object.assign({},previous,{[account.code]:Object.assign({},previous[account.code]||{},{dueDate:value})})),"date")):null
    );
   });
   const submitOpeningBalance=async()=>{
