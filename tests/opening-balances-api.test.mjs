@@ -272,9 +272,10 @@ test("default chart separates paid-in capital, opening clearing, retained earnin
  assert.equal(chart["3400"].name,"صافي أرباح العام");
  assert.equal(chart["3400"].isComputed,true);
  assert.equal(chart["3400"].isSystem,true);
- assert.equal(chart["22"].name,"الدائنون وأرصدة دائنة أخرى");
- for(const code of ["2210","2220","2230","2240","2250","2260"]){
-  assert.equal(chart[code].parentCode,"22");
+ assert.equal(chart["219"].name,"الدائنون وأرصدة دائنة أخرى");
+ assert.equal(chart["219"].parentCode,"21");
+ for(const code of ["2191","2192","2193","2194","2195","2196"]){
+  assert.equal(chart[code].parentCode,"219");
   assert.equal(chart[code].type,"liability");
   assert.equal(chart[code].nature,"credit");
   assert.equal(Boolean(chart[code].subledgerType),false,"unregistered payables must not require an analytical party");
