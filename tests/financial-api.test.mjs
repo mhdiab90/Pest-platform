@@ -168,6 +168,13 @@ test("financial workflow: bootstrap, double-entry review, invoice stock costing 
   assert.equal(read("chartOfAccounts/1240").subledgerType,"vendor","supplier advances have a separate asset control account");
   assert.equal(read("chartOfAccounts/2130").subledgerType,"customer","customer advances have a separate liability control account");
   assert.ok(read("chartOfAccounts/1210"),"default customer control account is created");
+  assert.equal(read("chartOfAccounts/1120").subledgerType,"bankAccount","bank control account is analytical");
+  assert.equal(read("bankAccounts/BDE-EGP").accountCode,"1120","Egyptian-pound export-development bank account is seeded");
+  assert.equal(read("bankAccounts/BDE-EGP").currency,"EGP");
+  assert.equal(read("bankAccounts/BDE-EGP").isDefault,true,"Egyptian-pound account is the default bank analytics record");
+  assert.equal(read("bankAccounts/BDE-USD").accountCode,"1120","US-dollar export-development bank account is seeded");
+  assert.equal(read("bankAccounts/BDE-USD").currency,"USD");
+  assert.equal(read("bankAccounts/BDE-USD").isDefault,false);
   assert.equal(read("chartOfAccounts/65").isGroup,true,"maintenance expense group is created");
   assert.equal(read("chartOfAccounts/6501").type,"expense","maintenance expense ledger account is created");
   assert.equal(read("chartOfAccounts/6601").parentCode,"66","training account is nested under its expense group");
@@ -3991,4 +3998,33 @@ test("inventory reconciliation reports negative saved stock, movement difference
   assert.ok(result.report.issues.some(row=>row.code==="inventory_control_mismatch"));
   assert.ok(result.report.journalChecks.some(row=>row.journalId==="RECONCILIATION-POSTED-JOURNAL"&&row.issues.includes("movement_value_differs_from_account_1300")));
   assert.equal(read("inventory/balances/default/"+itemCode+"/value"),-405824,"the audit endpoint must not alter saved stock");
+});
+
+
+test("manual journal lines on bank account 1120 default to BDE-EGP analytical bank",async()=>{
+ await invoke("GET","?resource=bootstrap");
+ const result=await invoke("POST","",{
+  action:"submitJournal",date:"2026-11-20",description:"Default EGP bank analytic test",
+  lines:[
+   {accountCode:"1120",debit:125,credit:0,description:"إيداع بالبنك"},
+   {accountCode:"4200",debit:0,credit:125,description:"إيراد"}
+  ]
+ });
+ assert.equal(result.status,"pending_review");
+ const journal=read("documents/"+result.id);
+ const bankLine=journal.lines.find(line=>line.accountCode==="1120");
+ assert.equal(bankLine.partyType,"bankAccount");
+ assert.equal(bankLine.partyId,"BDE-EGP");
+ assert.equal(bankLine.partyName,"بنك تنمية الصادرات المصري — جنيه مصري");
+});
+
+test("additional bank analytic accounts can be added under bank control account 1120",async()=>{
+ await invoke("GET","?resource=bootstrap");
+ const result=await invoke("POST","",{
+  action:"saveMaster",kind:"bankAccounts",
+  item:{code:"BDE-USD-SECOND",name:"حساب بنك دولار إضافي",accountCode:"1120",currency:"USD",active:true}
+ });
+ assert.equal(result.success,true);
+ assert.equal(read("bankAccounts/BDE-USD-SECOND").accountCode,"1120");
+ assert.equal(read("bankAccounts/BDE-USD-SECOND").currency,"USD");
 });
