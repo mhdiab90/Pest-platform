@@ -36,7 +36,7 @@ function makeHarness(){
  return {database,read,invoke,invokeGet};
 }
 
-test("opening balances create one reviewable journal and automatically offset to account 3100",async()=>{
+test("opening balances create one reviewable journal and automatically offset to account 3900, not paid-in capital",async()=>{
  const harness=makeHarness();
  const result=await harness.invoke({
   action:"submitOpeningBalances",date:"2025-12-31",reference:"OPENING-2025-12-31",
@@ -50,7 +50,8 @@ test("opening balances create one reviewable journal and automatically offset to
  const journal=harness.read("documents/"+result.id);
  assert.equal(journal.openingBalance,true);
  assert.equal(journal.sourceType,"manual");
- const offset=journal.lines.find(line=>line.accountCode==="3100");
+ const offset=journal.lines.find(line=>line.accountCode==="3900");
+ assert.equal(journal.lines.some(line=>line.accountCode==="3100"),false,"opening balance differences must not be posted to paid-in capital");
  assert.equal(offset.debit,0);
  assert.equal(offset.credit,30);
  assert.equal(journal.balance.difference,0);
@@ -256,4 +257,28 @@ test("manual journal keeps the selected USD bank analytical code",async()=>{
  assert.equal(result.status,"pending_review");
  assert.equal(bankLine.partyId,"BDE-USD");
  assert.equal(bankLine.bankCurrency,"USD");
+});
+
+
+test("default chart separates paid-in capital, opening clearing, retained earnings and current-year profit",()=>{
+ const chart=Object.fromEntries(DEFAULT_FINANCE_ACCOUNTS.map(account=>[String(account.code),account]));
+ assert.equal(chart["3100"].name,"رأس المال المصدر والمدفوع");
+ assert.equal(chart["3100"].parentCode,"31");
+ assert.equal(chart["31"].isGroup,true);
+ assert.equal(chart["3900"].name,"حساب موازنة الأرصدة الافتتاحية وتسويات المخزون");
+ assert.equal(chart["3900"].parentCode,"39");
+ assert.equal(chart["3300"].name,"الأرباح المرحلة");
+ assert.equal(chart["3300"].isRetainedEarnings,true);
+ assert.equal(chart["3400"].name,"صافي أرباح العام");
+ assert.equal(chart["3400"].isComputed,true);
+ assert.equal(chart["3400"].isSystem,true);
+ assert.equal(chart["219"].name,"الدائنون وأرصدة دائنة أخرى");
+ assert.equal(chart["219"].parentCode,"21");
+ for(const code of ["2191","2192","2193","2194","2195","2196"]){
+  assert.equal(chart[code].parentCode,"219");
+  assert.equal(chart[code].type,"liability");
+  assert.equal(chart[code].nature,"credit");
+  assert.equal(Boolean(chart[code].subledgerType),false,"unregistered payables must not require an analytical party");
+ }
+ assert.equal(chart["2120"].name,"ضريبة الخصم والإضافة");
 });

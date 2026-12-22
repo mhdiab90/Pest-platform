@@ -65,6 +65,27 @@ const DEFAULT_PARTNER_CURRENT_ACCOUNTS = [
  {code:"3202",name:"جاري شريك أ/ ثابت ربيع",type:"equity",nature:"credit",parentCode:"32",isControl:true,subledgerType:"partnerCurrentAccount"}
 ];
 
+const DEFAULT_EQUITY_ACCOUNTS = [
+ {code:"31",name:"رأس المال",type:"equity",nature:"credit",isGroup:true,parentCode:"3"},
+ {code:"3100",name:"رأس المال المصدر والمدفوع",type:"equity",nature:"credit",parentCode:"31"},
+ {code:"33",name:"الأرباح المرحلة",type:"equity",nature:"credit",isGroup:true,parentCode:"3"},
+ {code:"3300",name:"الأرباح المرحلة",type:"equity",nature:"credit",parentCode:"33",isRetainedEarnings:true},
+ {code:"34",name:"أرباح العام الحالي",type:"equity",nature:"credit",isGroup:true,parentCode:"3"},
+ {code:"3400",name:"صافي أرباح العام",type:"equity",nature:"credit",parentCode:"34",isComputed:true,isSystem:true},
+ {code:"39",name:"تسويات الأرصدة الافتتاحية والمخزنية",type:"equity",nature:"credit",isGroup:true,parentCode:"3"},
+ {code:"3900",name:"حساب موازنة الأرصدة الافتتاحية وتسويات المخزون",type:"equity",nature:"credit",parentCode:"39"}
+];
+
+const DEFAULT_OTHER_CREDITORS_ACCOUNTS = [
+ {code:"219",name:"الدائنون وأرصدة دائنة أخرى",type:"liability",nature:"credit",isGroup:true,parentCode:"21"},
+ {code:"2191",name:"مصروفات مستحقة",type:"liability",nature:"credit",parentCode:"219"},
+ {code:"2192",name:"ضريبة كسب العمل",type:"liability",nature:"credit",parentCode:"219"},
+ {code:"2193",name:"المساهمة التكافلية للشهداء",type:"liability",nature:"credit",parentCode:"219"},
+ {code:"2194",name:"المساهمة التكافلية للتأمين الصحي الشامل",type:"liability",nature:"credit",parentCode:"219"},
+ {code:"2195",name:"ضريبة الدخل",type:"liability",nature:"credit",parentCode:"219"},
+ {code:"2196",name:"أتعاب مراقب الحسابات",type:"liability",nature:"credit",parentCode:"219"}
+];
+
 const DEFAULT_EXPENSE_ACCOUNTS = [
  {code:"65",name:"مصروفات الصيانة والإصلاحات",type:"expense",nature:"debit",isGroup:true,parentCode:"6"},
  {code:"6501",name:"صيانة وإصلاح الآلات والمعدات",type:"expense",nature:"debit",parentCode:"65",statementGroup:"operating"},
@@ -154,9 +175,10 @@ export const DEFAULT_FINANCE_ACCOUNTS = [
 {code:"281",name:"الموردون",type:"liability",nature:"credit",parentCode:"21",isControl:true,subledgerType:"vendor"},
 {code:"2110",name:"ضريبة القيمة المضافة - مخرجات",type:"liability",nature:"credit",parentCode:"21"},
 {code:"2130",name:"دفعات مقدمة من العملاء",type:"liability",nature:"credit",parentCode:"21",isControl:true,subledgerType:"customer"},
-{code:"2120",name:"ضرائب الخصم والإضافة المستحقة",type:"liability",nature:"credit",parentCode:"21"},
+{code:"2120",name:"ضريبة الخصم والإضافة",type:"liability",nature:"credit",parentCode:"21"},
+...DEFAULT_OTHER_CREDITORS_ACCOUNTS,
 {code:"3",name:"حقوق الملكية",type:"equity",nature:"credit",isGroup:true},
-{code:"3100",name:"رأس المال والأرصدة الافتتاحية",type:"equity",nature:"credit",parentCode:"3"},
+...DEFAULT_EQUITY_ACCOUNTS,
 {code:"4",name:"الإيرادات",type:"revenue",nature:"credit",isGroup:true},
 {code:"4100",name:"إيرادات المبيعات",type:"revenue",nature:"credit",parentCode:"4"},
 {code:"4200",name:"إيرادات الخدمات",type:"revenue",nature:"credit",parentCode:"4"},
@@ -498,7 +520,7 @@ function validateStockIssueApprovalFields(doc,chart){
 }
 function validateJournal(j,chart,centers){
  const errors=[],lines=Array.isArray(j.lines)?j.lines:[];if(lines.length<2)errors.push("القيد يجب أن يحتوي على سطرين على الأقل");
- lines.forEach((l,i)=>{const rawCode=String(l&&l.accountCode!=null?l.accountCode:"").trim(),a=chart[rawCode];if(rawCode.length>32)errors.push("السطر "+(i+1)+": كود الحساب أطول من 32 حرفًا");if(!a)errors.push("السطر "+(i+1)+": الحساب غير موجود");else if(a.isGroup||a.active===false)errors.push("السطر "+(i+1)+": الحساب غير قابل للترحيل");if(a&&rawCode==="1120"&&!String(l.partyId||"").trim()){l.partyType="bankAccount";l.partyId=DEFAULT_BANK_ACCOUNT_CODE;l.partyName="بنك تنمية الصادرات المصري — جنيه مصري";}const d=Number(l.debit||0),c=Number(l.credit||0);if(!Number.isFinite(d)||!Number.isFinite(c)||d<0||c<0||((d>0)===(c>0)))errors.push("السطر "+(i+1)+": أدخل مدين أو دائن فقط");if(l.costCenterId&&!centers[l.costCenterId])errors.push("السطر "+(i+1)+": مركز التكلفة غير موجود");const requiredSubledgerType=a&&(a.subledgerType||(isRefundableThirdPartyDepositAccount(a)?"securityDepositParty":String(l.accountCode)==="2150"?"financingParty":""));if(requiredSubledgerType&&!String(l.partyId||"").trim()){const analyticLabel={customer:"العميل",vendor:"المورد",employeeCustody:"الموظف صاحب العهدة",employeeAdvance:"الموظف صاحب السلفة",partnerCurrentAccount:"الشريك",financingParty:"جهة التمويل أو الدائن",securityDepositParty:"جهة التأمينات المستردة",bankAccount:"البنك"}[requiredSubledgerType]||"الطرف التحليلي";errors.push("السطر "+(i+1)+": يجب اختيار الطرف التحليلي ("+analyticLabel+") للحساب "+String(a.code||l.accountCode||"").trim().slice(0,32)+" — "+String(a.name||"").trim().slice(0,120)+".");}});
+ lines.forEach((l,i)=>{const rawCode=String(l&&l.accountCode!=null?l.accountCode:"").trim(),a=chart[rawCode];if(rawCode.length>32)errors.push("السطر "+(i+1)+": كود الحساب أطول من 32 حرفًا");if(!a)errors.push("السطر "+(i+1)+": الحساب غير موجود");else if(a.isComputed===true)errors.push("السطر "+(i+1)+": هذا حساب محسوب تلقائيًا ولا يقبل قيودًا يدوية.");else if(a.isGroup||a.active===false)errors.push("السطر "+(i+1)+": الحساب غير قابل للترحيل");if(a&&rawCode==="1120"&&!String(l.partyId||"").trim()){l.partyType="bankAccount";l.partyId=DEFAULT_BANK_ACCOUNT_CODE;l.partyName="بنك تنمية الصادرات المصري — جنيه مصري";}const d=Number(l.debit||0),c=Number(l.credit||0);if(!Number.isFinite(d)||!Number.isFinite(c)||d<0||c<0||((d>0)===(c>0)))errors.push("السطر "+(i+1)+": أدخل مدين أو دائن فقط");if(l.costCenterId&&!centers[l.costCenterId])errors.push("السطر "+(i+1)+": مركز التكلفة غير موجود");const requiredSubledgerType=a&&(a.subledgerType||(isRefundableThirdPartyDepositAccount(a)?"securityDepositParty":String(l.accountCode)==="2150"?"financingParty":""));if(requiredSubledgerType&&!String(l.partyId||"").trim()){const analyticLabel={customer:"العميل",vendor:"المورد",employeeCustody:"الموظف صاحب العهدة",employeeAdvance:"الموظف صاحب السلفة",partnerCurrentAccount:"الشريك",financingParty:"جهة التمويل أو الدائن",securityDepositParty:"جهة التأمينات المستردة",bankAccount:"البنك"}[requiredSubledgerType]||"الطرف التحليلي";errors.push("السطر "+(i+1)+": يجب اختيار الطرف التحليلي ("+analyticLabel+") للحساب "+String(a.code||l.accountCode||"").trim().slice(0,32)+" — "+String(a.name||"").trim().slice(0,120)+".");}});
  const b=balance(lines);if(Math.abs(b.difference)>0.01)errors.push("القيد غير متوازن. الفرق: "+b.difference);return {errors,balance:b};
 }
 
@@ -1342,7 +1364,7 @@ export async function handleFinancialRequest(ctx){
   const costCenterId=projectCode;
   if(movement==="opening_balance"){
    lines.push({accountCode:"1220",debit:amount,credit:0,description:transaction.description||"رصيد عهدة افتتاحي",partyType:"employeeCustody",partyId:ownerUid,costCenterId,projectCode});
-   lines.push({accountCode:"3100",debit:0,credit:amount,description:"رصيد عهدة افتتاحي",costCenterId,projectCode});
+   lines.push({accountCode:"3900",debit:0,credit:amount,description:"رصيد عهدة افتتاحي — حساب موازنة الأرصدة الافتتاحية",costCenterId,projectCode});
   }else if(incoming){
    lines.push({accountCode:"1220",debit:amount,credit:0,description:transaction.description||"حركة عهدة واردة",partyType:"employeeCustody",partyId:ownerUid,costCenterId,projectCode});
    lines.push({accountCode:movement==="refund"?"6100":"1110",debit:0,credit:amount,description:transaction.description||"حركة عهدة واردة",costCenterId,projectCode});
@@ -1419,7 +1441,7 @@ export async function handleFinancialRequest(ctx){
    if(profile.role==="admin"){
     const migrated={};
     const updates={};
-    for(const account of [...DEFAULT_PARTNER_CURRENT_ACCOUNTS,{code:'1300',name:'المخزون',type:'asset',nature:'debit',parentCode:'11',isControl:true},{code:'2150',name:'تمويل وقروض من الشركاء والغير',type:'liability',nature:'credit',parentCode:'21',isControl:true,isGroup:false,subledgerType:'financingParty'},...DEFAULT_EXPENSE_ACCOUNTS,...DEFAULT_BALANCE_ADJUSTMENT_ACCOUNTS,...DEFAULT_STAFF_ACCOUNTS,...DEFAULT_PARTY_ADVANCE_ACCOUNTS,...DEFAULT_CHEQUE_ACCOUNTS]){
+    for(const account of [...DEFAULT_PARTNER_CURRENT_ACCOUNTS,...DEFAULT_EQUITY_ACCOUNTS,...DEFAULT_OTHER_CREDITORS_ACCOUNTS,{code:'1300',name:'المخزون',type:'asset',nature:'debit',parentCode:'11',isControl:true},{code:'2150',name:'تمويل وقروض من الشركاء والغير',type:'liability',nature:'credit',parentCode:'21',isControl:true,isGroup:false,subledgerType:'financingParty'},...DEFAULT_EXPENSE_ACCOUNTS,...DEFAULT_BALANCE_ADJUSTMENT_ACCOUNTS,...DEFAULT_STAFF_ACCOUNTS,...DEFAULT_PARTY_ADVANCE_ACCOUNTS,...DEFAULT_CHEQUE_ACCOUNTS]){
      if(chart[account.code])continue;
      const parent=account.parentCode?(chart[account.parentCode]||migrated[account.parentCode]):null;
      if(account.parentCode&&(!parent||!parent.isGroup))continue;
@@ -1427,6 +1449,16 @@ export async function handleFinancialRequest(ctx){
      migrated[account.code]=saved;
      chart[account.code]=saved;
      updates["chartOfAccounts/"+account.code]=saved;
+    }
+    // Preserve all old balances and journal references while moving the capital account under its new group.
+    if(chart["3100"]&&(String(chart["3100"].name||"")!=="رأس المال المصدر والمدفوع"||String(chart["3100"].parentCode||"")!=="31")){
+     updates["chartOfAccounts/3100/name"]="رأس المال المصدر والمدفوع";
+     updates["chartOfAccounts/3100/parentCode"]="31";
+     chart["3100"]={...chart["3100"],name:"رأس المال المصدر والمدفوع",parentCode:"31"};
+    }
+    if(chart["2120"]&&String(chart["2120"].name||"")!=="ضريبة الخصم والإضافة"){
+     updates["chartOfAccounts/2120/name"]="ضريبة الخصم والإضافة";
+     chart["2120"]={...chart["2120"],name:"ضريبة الخصم والإضافة"};
     }
     // Upgrade only the control/subledger metadata of an existing 2150 account.
     // Preserve its current name, type, nature, parent and all historical balances.
@@ -2401,6 +2433,7 @@ export async function handleFinancialRequest(ctx){
   if(body.originalCode&&!previous)throw new Error("السجل المراد تعديله لم يعد موجودًا. حدّث القائمة ثم حاول مرة أخرى.");
   const sameKey=Boolean(body.originalCode)&&originalCode===code;
   const target=sameKey?previous:await adminRead(kind+"/"+code);
+  if(kind==="chartOfAccounts"&&((previous&&previous.isComputed===true)||(target&&target.isComputed===true)))throw new Error("حساب صافي أرباح العام محسوب تلقائيًا ولا يمكن تعديله يدويًا.");
   if(target&&!sameKey&&kind!=="parties")throw new Error("هذا الكود مسجل بالفعل. اختر كودًا غير مستخدم.");
   if(kind==="parties"&&target&&target.partyType&&target.partyType!==item.partyType)throw new Error("هذا الكود مسجل بالفعل لنوع طرف مختلف.");
   if(!txt(item.name,180))throw new Error("الاسم مطلوب");
@@ -2539,6 +2572,7 @@ export async function handleFinancialRequest(ctx){
      existing=existing||rootRecord;
     }
     if(!existing){notFound++;results.push({code,status:"not_found"});continue;}
+    if(kind==="chartOfAccounts"&&existing.isComputed===true)throw new Error("حساب صافي أرباح العام محسوب تلقائيًا ولا يمكن حذفه.");
     if(kind==="parties"&&existing.partyType&&existing.partyType!==body.partyType)throw new Error("نوع الطرف لا يطابق القائمة المحددة.");
     const usages=await findMasterReferences(ctx,kind,code,kind==="parties"?body.partyType:"");
     const updatedRecord={...existing,code,active:false,updatedAt:now,updatedBy:claims.sub};
@@ -2571,6 +2605,7 @@ export async function handleFinancialRequest(ctx){
    existing=existing||crmCustomer||crmVendor;
   }
   if(!existing)throw new Error("السجل غير موجود أو تم حذفه بالفعل.");
+  if(kind==="chartOfAccounts"&&existing.isComputed===true)throw new Error("حساب صافي أرباح العام محسوب تلقائيًا ولا يمكن حذفه.");
   requireFinanceMaster(kind,"delete");
   const partyType=existing.partyType||(crmVendor?"vendor":"customer");
   const usages=await findMasterReferences(ctx,kind,code,partyType);
@@ -2621,6 +2656,7 @@ export async function handleFinancialRequest(ctx){
    const rootPrevious=kind==="parties"?(legacy&&legacy[code]||null):null;
    const financePrevious=existing[code]||null;
    const previous=financePrevious||rootPrevious;
+   if(kind==="chartOfAccounts"&&previous&&previous.isComputed===true)throw new Error("الصف "+(i+2)+": حساب صافي أرباح العام محسوب تلقائيًا ولا يمكن تعديله بالاستيراد.");
    if(previous&&kind==="parties"&&previous.partyType&&previous.partyType!==body.partyType)throw new Error("الصف "+(i+2)+": الكود "+code+" مسجل بنوع طرف مختلف.");
    seen.add(code);
    if(kind==="chartOfAccounts"){
@@ -3024,7 +3060,7 @@ export async function handleFinancialRequest(ctx){
    if(!line||typeof line!=="object"||Array.isArray(line))throw new Error("بيانات السطر "+(index+1)+" غير صحيحة.");
    const accountCode=txt(line.accountCode||"",32);
    if(accountCode==="1300")throw new Error("رصيد المخزون الافتتاحي يجب إدخاله من شاشة المخازن على مستوى الصنف والمخزن، وليس بقيد إجمالي منفصل على حساب 1300.");
-   if(accountCode==="3100")throw new Error("الحساب 3100 يُضاف تلقائيًا لموازنة الأرصدة الافتتاحية ولا يُدخل يدويًا.");
+   if(accountCode==="3900")throw new Error("الحساب 3900 يُضاف تلقائيًا لموازنة الأرصدة الافتتاحية ولا يُدخل يدويًا.");
    const row={
     accountCode,description:txt(line.description||"رصيد افتتاحي",250),
     debit:line.debit===""||line.debit===undefined||line.debit===null?0:num(line.debit),
@@ -3050,9 +3086,9 @@ export async function handleFinancialRequest(ctx){
    return row;
   }).filter(line=>line.debit>0||line.credit>0);
   if(!openingLines.length)throw new Error("إجمالي الأرصدة المدخلة يساوي صفرًا.");
-  const initialBalance=balance(openingLines),offset=initialBalance.difference,openingAccount=(chart||{})["3100"];
-  if(Math.abs(offset)>0.01&&(!openingAccount||openingAccount.isGroup||openingAccount.active===false||openingAccount.type!=="equity"))throw new Error("حساب 3100 — رأس المال والأرصدة الافتتاحية غير موجود أو غير نشط أو غير قابل للترحيل.");
-  if(Math.abs(offset)>0.01)openingLines.push({accountCode:"3100",description:"حساب موازن للأرصدة الافتتاحية",debit:offset< -0.01?Math.abs(offset):0,credit:offset>0.01?offset:0});
+  const initialBalance=balance(openingLines),offset=initialBalance.difference,openingAccount=(chart||{})["3900"];
+  if(Math.abs(offset)>0.01&&(!openingAccount||openingAccount.isGroup||openingAccount.active===false||openingAccount.type!=="equity"))throw new Error("حساب 3900 — موازنة الأرصدة الافتتاحية غير موجود أو غير نشط أو غير قابل للترحيل.");
+  if(Math.abs(offset)>0.01)openingLines.push({accountCode:"3900",description:"حساب موازنة الأرصدة الافتتاحية",debit:offset< -0.01?Math.abs(offset):0,credit:offset>0.01?offset:0});
   const journalId=uid("OPENING"),journal={
    id:journalId,number:journalNumberFor(openingDate,journalId),type:"journal",sourceType:"manual",openingBalance:true,
    date:openingDate,description:txt(body.description||"قيد الأرصدة الافتتاحية",500),
@@ -3130,7 +3166,7 @@ export async function handleFinancialRequest(ctx){
   if(Math.abs(deltaValue)>0.01){
    const journalId=uid("JRN"),description=mode==="deleteMovement"?"حذف حركة مخزون":mode==="setBalance"?"تسوية رصيد مخزون":"تعديل حركة مخزون";
    const roundingAdjustment=allowZeroQuantityRoundingResidual&&Math.abs(deltaValue)<=0.02+0.000001;
-   const increaseOffsetAccount=roundingAdjustment?"4302":"3100",decreaseOffsetAccount=roundingAdjustment?"7902":"3100";
+   const increaseOffsetAccount=roundingAdjustment?"4302":"3900",decreaseOffsetAccount=roundingAdjustment?"7902":"3900";
    const chart=(await adminRead("chartOfAccounts"))||{};
    const requiredRoundingOffset=deltaValue>0?increaseOffsetAccount:decreaseOffsetAccount;
    if(roundingAdjustment&&(!chart[requiredRoundingOffset]||chart[requiredRoundingOffset].active===false))throw new Error("لا يمكن تسوية فرق التقريب قبل تفعيل حساب "+requiredRoundingOffset+".");
@@ -3264,7 +3300,7 @@ export async function handleFinancialRequest(ctx){
   if(!retained)throw new Error("اختر حساب الأرباح المحتجزة من دليل الحسابات.");
   if(retained.type!=="equity"||retained.isGroup||retained.active===false)throw new Error("حساب الأرباح المحتجزة يجب أن يكون حساب حقوق ملكية قابلًا للترحيل وغير تجميعي.");
   const retainedName=String(retained.name||"");
-  if(retainedCode==="3100"||(!/أرباح|ارباح|retained\s+earnings/i.test(retainedName)&&!retained.isRetainedEarnings))throw new Error("اختر حساب أرباح مرحلة أو أرباح محتجزة مستقلًا عن رأس المال والأرصدة الافتتاحية.");
+  if(retainedCode==="3100"||retained.isComputed===true||(!/أرباح|ارباح|retained\s+earnings/i.test(retainedName)&&!retained.isRetainedEarnings))throw new Error("اختر حساب أرباح مرحلة أو أرباح محتجزة مستقلًا عن رأس المال والحسابات المحسوبة.");
   if(retained.subledgerType||retained.isControl)throw new Error("حساب الأرباح المحتجزة يجب ألا يكون حسابًا رقابيًا مرتبطًا بأطراف تحليلية.");
   const documents=(await adminRead("documents"))||{};
   const unposted=Object.values(documents).filter(doc=>doc&&typeof doc==="object"&&financialRecordEffectiveDate(doc).slice(0,4)===year&&!["posted","cancelled"].includes(String(doc.status||"")));

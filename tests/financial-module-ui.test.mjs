@@ -2256,3 +2256,15 @@ test("opening balances provide a server-backed draft save and restore path",()=>
  assert.match(apiSource,/if\(action==="saveOpeningBalancesDraft"\)/);
  assert.match(apiSource,/if\(res==="openingBalancesDraft"\)/);
 });
+
+
+test("equity balance sheet separates current-year profit and prevents posting to its computed chart account",()=>{
+ assert.match(source,/isComputed!==true/,"calculated profit is excluded from ordinary posting account options");
+ assert.match(apiSource,/a\.isComputed===true/,"the API rejects manual journals to calculated profit");
+ assert.match(source,/const currentYearNetIncome=/);
+ assert.match(source,/current-year-profit-3400/);
+ assert.match(source,/prior-unclosed-earnings/);
+ assert.match(source,/!account\.isComputed/,"the calculated account is not offered as a retained earnings destination");
+ assert.match(apiSource,/رأس المال المصدر والمدفوع/);
+ assert.match(source,/3900 —/);
+});
