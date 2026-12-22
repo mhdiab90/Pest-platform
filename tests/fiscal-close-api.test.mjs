@@ -170,13 +170,16 @@ test("review approval refuses an inventory adjustment that changes a closed fisc
 
 test("the computed current-year profit account is view-only and cannot be posted or used as retained earnings",async()=>{
  const h=harness(seededYear("2025"));
- await assert.rejects(()=>h.invoke({
+ const attempted=await h.invoke({
   action:"submitJournal",date:"2026-02-01",description:"Manual posting to computed profit",
   lines:[
    {accountCode:"3400",debit:100,credit:0},
    {accountCode:"1110",debit:0,credit:100}
   ]
- }),/محسوب تلقائيًا/);
+ });
+ assert.equal(attempted.status,"needs_correction","the API keeps the invalid journal out of the approval queue");
+ assert.match((attempted.errors||[]).join("؛ "),/محسوب تلقائيًا/);
+ assert.equal(h.read("documents/"+attempted.id+"/status"),"needs_correction");
  await assert.rejects(()=>h.invoke({
   action:"closeFiscalYear",year:"2025",retainedEarningsCode:"3400"
  }),/حساب أرباح مرحلة أو أرباح محتجزة/);
