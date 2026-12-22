@@ -2572,6 +2572,7 @@ export async function handleFinancialRequest(ctx){
      existing=existing||rootRecord;
     }
     if(!existing){notFound++;results.push({code,status:"not_found"});continue;}
+    if(kind==="chartOfAccounts"&&existing.isComputed===true)throw new Error("حساب صافي أرباح العام محسوب تلقائيًا ولا يمكن حذفه.");
     if(kind==="parties"&&existing.partyType&&existing.partyType!==body.partyType)throw new Error("نوع الطرف لا يطابق القائمة المحددة.");
     const usages=await findMasterReferences(ctx,kind,code,kind==="parties"?body.partyType:"");
     const updatedRecord={...existing,code,active:false,updatedAt:now,updatedBy:claims.sub};
@@ -2655,6 +2656,7 @@ export async function handleFinancialRequest(ctx){
    const rootPrevious=kind==="parties"?(legacy&&legacy[code]||null):null;
    const financePrevious=existing[code]||null;
    const previous=financePrevious||rootPrevious;
+   if(kind==="chartOfAccounts"&&previous&&previous.isComputed===true)throw new Error("الصف "+(i+2)+": حساب صافي أرباح العام محسوب تلقائيًا ولا يمكن تعديله بالاستيراد.");
    if(previous&&kind==="parties"&&previous.partyType&&previous.partyType!==body.partyType)throw new Error("الصف "+(i+2)+": الكود "+code+" مسجل بنوع طرف مختلف.");
    seen.add(code);
    if(kind==="chartOfAccounts"){
