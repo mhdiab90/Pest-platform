@@ -1801,7 +1801,7 @@ const transferPartnerCustodyMovement=async(account,transaction)=>{
  catch(error){setError(error.message||String(error));}finally{setBusy(false);}
 };
 React.useEffect(()=>{if((tab==='partnerCurrent'||tab==='partyStatements'&&partyStatement.type==='partnerCurrentAccount')&&canFinance('partyStatements','view'))void loadPartnerCurrentAccounts();if(tab==='openingBalances'&&posting.some(account=>['partnerCurrentAccount','financingParty'].includes(account.subledgerType)))void loadPartnerCurrentAccounts(true);},[tab,partyStatement.type,currentUser&&currentUser.uid]);
-const posting=accounts.filter(a=>!a.isGroup&&a.active!==false);
+const posting=accounts.filter(a=>!a.isGroup&&a.active!==false&&a.isComputed!==true);
  const centers=rows(master.costCenters),activeCenters=centers.filter(x=>x.active!==false);
  const screenAccountFilterOptions=[{value:'',label:t('كل الحسابات','All accounts')}].concat(accounts.filter(account=>account&&account.code).map(account=>({value:String(account.code),label:String(account.code)+' — '+String(account.name||'')})));
  const screenCostCenterFilterOptions=[{value:'',label:t('كل مراكز التكلفة','All cost centers')}].concat(centers.filter(center=>center&&(center.code||center.id)).map(center=>({value:String(center.code||center.id),label:String(center.code||center.id)+' — '+String(center.name||'')})));
@@ -2003,6 +2003,17 @@ const posting=accounts.filter(a=>!a.isGroup&&a.active!==false);
  const expenseCategoryDifference=otherExpenses-operatingExpenses-administrativeExpenses-financeExpenses-unclassifiedExpenses;
  const grossProfit=revenue-costOfSales,profit=grossProfit-otherExpenses;
  const cumulativeRevenue=sumFrom(balanceTrial,'revenue'),cumulativeExpenses=sumFrom(balanceTrial,'expense'),accumulatedProfit=cumulativeRevenue-cumulativeExpenses;
+ const balanceSheetYear=String(period.to||today()).slice(0,4);
+ const currentYearProfitTotals=balanceFlat.reduce((total,line)=>{
+  if(String(line.date||"").slice(0,4)!==balanceSheetYear)return total;
+  const account=accountLookup.get(String(line.accountCode||""));
+  if(!account)return total;
+  if(account.type==="revenue")total.revenue+=n(line.credit)-n(line.debit);
+  else if(account.type==="expense")total.expenses+=n(line.debit)-n(line.credit);
+  return total;
+ },{revenue:0,expenses:0});
+ const currentYearNetIncome=Math.round((currentYearProfitTotals.revenue-currentYearProfitTotals.expenses)*100)/100;
+ const priorYearsUnclosedEarnings=Math.round((accumulatedProfit-currentYearNetIncome)*100)/100;
  const financialTaxCodeMap=new Map(rows(master.taxCodes).map(item=>[String(item.code),item]));
  const financialTaxTypeForLine=line=>{
   const stored=String(line&&line.taxType||"").toLowerCase(),configured=financialTaxCodeMap.get(String(line&&line.taxCode||""));
@@ -2025,7 +2036,7 @@ const posting=accounts.filter(a=>!a.isGroup&&a.active!==false);
  const vatNetReceivable=Math.max(0,vatNetPosition),vatNetPayable=Math.max(0,-vatNetPosition);
  const assets=sumFrom(balanceTrial.filter(row=>!vatAccountCodes.has(String(row.account.code))),'asset')+vatNetReceivable;
  const liabilities=balanceTrial.filter(x=>x.account.type==='liability'&&!vatAccountCodes.has(String(x.account.code))).reduce((sum,x)=>sum+x.amount.credit-x.amount.debit,0)+vatNetPayable;
- const equity=balanceTrial.filter(x=>x.account.type==='equity').reduce((sum,x)=>sum+x.amount.credit-x.amount.debit,0)+accumulatedProfit;
+ const equity=balanceTrial.filter(x=>x.account.type==='equity'&&!x.account.isComputed).reduce((sum,x)=>sum+x.amount.credit-x.amount.debit,0)+accumulatedProfit;
  const cashCodeSet=new Set(['1110','1120',...rows(master.bankAccounts).map(x=>String(x.accountCode||x.code||''))]);
  const cashAccounts=balanceTrial.filter(x=>cashCodeSet.has(String(x.account.code))||x.account.isCash);
  const cashFlowSummary=(()=>{
@@ -6392,10 +6403,13 @@ const submitStockIssueDraft=async(issueId)=>{
   }catch(error){setError(error.message||String(error));}
   finally{setBusy(false);}
  };
- const masterActions=(kind,item)=>h("div",{className:"flex items-center gap-2 whitespace-nowrap"},
-  canMasterAction(kind,"edit")?button("تعديل",()=>editMasterRecord(kind,item),"muted",busy):null,
-  canMasterAction(kind,"delete")?button("حذف",()=>deleteMasterRecord(kind,item),"danger",busy):null
- );
+ const masterActions=(kind,item)=>{
+  const protectedComputed=kind==="chartOfAccounts"&&item&&item.isComputed===true;
+  return h("div",{className:"flex items-center gap-2 whitespace-nowrap"},
+   canMasterAction(kind,"edit")&&!protectedComputed?button("تعديل",()=>editMasterRecord(kind,item),"muted",busy):null,
+   canMasterAction(kind,"delete")&&!protectedComputed?button("حذف",()=>deleteMasterRecord(kind,item),"danger",busy):null
+  );
+ };
 
  const normalizeLegacyExcelHeader=value=>String(value||"").toLowerCase().normalize("NFKD").replace(/[\u064B-\u065F\u0670\u0640]/g,"").replace(/[أإآٱ]/g,"ا").replace(/[ة]/g,"ه").replace(/[ى]/g,"ي").replace(/[^a-z0-9\u0600-\u06FF]/g,"");
  const legacyExcelDateText=(value,XLSX)=>{
@@ -8092,7 +8106,7 @@ const criticalAccountConfiguration=[
   }).slice().sort((a,b)=>accountDepth(a.account)-accountDepth(b.account)||String(a.account.code).localeCompare(String(b.account.code),undefined,{numeric:true}));
   const assetRows=balanceAccountRows.filter(row=>row.account.type==='asset'&&String(row.account.code)!=='1410');
   const liabilityRows=balanceAccountRows.filter(row=>row.account.type==='liability'&&String(row.account.code)!=='2110');
-  const equityRows=balanceAccountRows.filter(row=>row.account.type==='equity');
+  const equityRows=balanceAccountRows.filter(row=>row.account.type==='equity'&&!row.account.isComputed);
   const classifyRows=(rows,classification)=>rows.filter(row=>balanceSheetClassifyAccount(row.account)===classification);
   const netOf=row=>n(row.amount.debit)-n(row.amount.credit);
   const sumNet=rows=>rows.reduce((sum,row)=>sum+netOf(row),0);
@@ -8136,7 +8150,8 @@ const criticalAccountConfiguration=[
    sectionRow('الالتزامات غير المتداولة'),...nonCurrentLiabilities.map(accountRow),totalRow('إجمالي الالتزامات غير المتداولة',nonCurrentLiabilitiesNet,true,'credit'),
    ...(unclassifiedLiabilities.length?[sectionRow('التزامات — تصنيف الحركة غير محدد'),...unclassifiedLiabilities.map(accountRow),totalRow('إجمالي الالتزامات غير المصنفة',unclassifiedLiabilitiesNet,false,'credit')]:[]),
    sectionRow('حقوق الملكية'),...equityRows.map(accountRow),
-   h('tr',{key:'accumulated-profit',className:'border-t'},h('td',{className:'p-2'},'الأرباح / الخسائر المتراكمة منذ بداية الدفاتر'),h('td',{className:'p-2 text-end'},fmt(Math.max(-accumulatedProfit,0))),h('td',{className:'p-2 text-end'},fmt(Math.max(accumulatedProfit,0))),h('td',{className:'p-2 text-end font-bold'},fmt(Math.abs(accumulatedProfit))+(accumulatedProfit>=0?' دائن':' مدين'))),
+   h('tr',{key:'current-year-profit-3400',className:'border-t pest-statement-account-row'},h('td',{className:'p-2'},h('div',{className:'pest-statement-account-name'},h('span',{className:'pest-statement-account-code'},'3400'),h('span',{className:'pest-statement-account-link'},'صافي أرباح العام ('+balanceSheetYear+')'))),h('td',{className:'p-2 text-end tabular-nums'},fmt(Math.max(-currentYearNetIncome,0))),h('td',{className:'p-2 text-end tabular-nums'},fmt(Math.max(currentYearNetIncome,0))),h('td',{className:'p-2 text-end font-bold tabular-nums'},fmt(Math.abs(currentYearNetIncome))+(Math.abs(currentYearNetIncome)>0.004?(currentYearNetIncome>=0?' دائن':' مدين'):''))),
+   h('tr',{key:'prior-unclosed-earnings',className:'border-t'},h('td',{className:'p-2'},'أرباح / خسائر سنوات سابقة غير مقفلة'),h('td',{className:'p-2 text-end'},fmt(Math.max(-priorYearsUnclosedEarnings,0))),h('td',{className:'p-2 text-end'},fmt(Math.max(priorYearsUnclosedEarnings,0))),h('td',{className:'p-2 text-end font-bold'},fmt(Math.abs(priorYearsUnclosedEarnings))+(Math.abs(priorYearsUnclosedEarnings)>0.004?(priorYearsUnclosedEarnings>=0?' دائن':' مدين'):''))),
    sectionRow('ملخص إجماليات قائمة المركز المالي'),
    totalRow('إجمالي الأصول',assets,true),
    totalRow('إجمالي الالتزامات',liabilities,true,'credit'),
@@ -8306,7 +8321,7 @@ const creditNoteContent=()=>{
 };
 const yearCloseContent=()=>{
  const year=String(closeYear||today()).slice(0,4);
- const equityAccounts=accounts.filter(account=>account&&account.type==='equity'&&String(account.code)!=='3100'&&!account.isGroup&&account.active!==false&&!account.subledgerType&&!account.isControl&&(/أرباح|ارباح|retained\s+earnings/i.test(String(account.name||''))||account.isRetainedEarnings===true)).map(account=>({value:String(account.code),label:String(account.code)+' — '+account.name}));
+ const equityAccounts=accounts.filter(account=>account&&account.type==='equity'&&String(account.code)!=='3100'&&!account.isComputed&&!account.isGroup&&account.active!==false&&!account.subledgerType&&!account.isControl&&(/أرباح|ارباح|retained\s+earnings/i.test(String(account.name||''))||account.isRetainedEarnings===true)).map(account=>({value:String(account.code),label:String(account.code)+' — '+account.name}));
  const revenueRows=new Map(),expenseRows=new Map();
  balanceFlat.filter(line=>String(line.date||'').slice(0,4)===year).forEach(line=>{
   const account=accounts.find(item=>String(item.code)===String(line.accountCode));
@@ -9392,9 +9407,9 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
    h('div',{className:'min-h-0 flex-1 overflow-auto bg-slate-100 p-2'},statementAttachmentPreview.kind==='media'?(statementAttachmentPreview.mimeType==='application/pdf'?h('iframe',{title:statementAttachmentPreview.fileName,src:statementAttachmentPreview.url,className:'h-full min-h-[70vh] w-full rounded-lg bg-white'}):h('img',{src:statementAttachmentPreview.url,alt:statementAttachmentPreview.fileName,className:'mx-auto max-h-full max-w-full object-contain'})):statementAttachmentPreview.kind==='text'?h('pre',{className:'whitespace-pre-wrap break-words rounded-lg bg-white p-4 text-sm'},statementAttachmentPreview.text):statementAttachmentPreview.kind==='table'?table((statementAttachmentPreview.rows[0]||[]).map((_,index)=>String(index+1)),statementAttachmentPreview.rows.slice(1).map((row,index)=>h('tr',{key:index,className:'border-t'},row.map((cell,column)=>h('td',{key:column,className:'p-2'},String(cell)))))):null)
   )):null;
  const renderOpeningBalances=()=>{
-  const openingAccount=posting.find(account=>String(account.code)==="3100"&&!account.isGroup);
+  const openingAccount=posting.find(account=>String(account.code)==="3900"&&!account.isGroup);
   const openingRecord=[...journalRecords,...documents].find(record=>record&&(record.openingBalance===true||record.sourceType==="openingBalance")&&!["cancelled","deleted","rejected"].includes(String(record.status||"")));
-  const openingAccounts=posting.filter(account=>String(account.code)!=="3100");
+  const openingAccounts=posting.filter(account=>String(account.code)!=="3900");
   const normalizedSearch=normalizeMatch(openingAccountSearch);
   const visibleAccounts=openingAccounts.filter(account=>!normalizedSearch||normalizeMatch([account.code,account.name,account.subledgerType||"",account.type||""].join(" ")).includes(normalizedSearch));
   const openingLines=[],openingErrors=[];
@@ -9502,7 +9517,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
    if(openingErrors.length){setError(openingErrors[0]);return;}
    if(!openingLines.length){setError("أدخل رصيدًا واحدًا على الأقل قبل إنشاء القيد.");return;}
    if(openingLines.length>1999){setError("عدد تفاصيل الأرصدة تجاوز الحد المسموح. قسّم الإدخال إلى دفعات أصغر.");return;}
-   if(!openingAccount){setError("حساب 3100 — رأس المال والأرصدة الافتتاحية غير موجود أو غير قابل للترحيل في دليل الحسابات.");return;}
+   if(!openingAccount){setError("حساب 3900 — موازنة الأرصدة الافتتاحية غير موجود أو غير قابل للترحيل في دليل الحسابات.");return;}
    setBusy(true);setError("");
    try{
     const result=await api("","POST",{action:"submitOpeningBalances",date:openingBalanceDate,reference:"OPENING-"+openingBalanceDate,description:"قيد الأرصدة الافتتاحية حتى "+openingBalanceDate,lines:openingLines});
@@ -9519,7 +9534,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
     h("div",{className:"min-w-[230px]"},field("تاريخ الأرصدة الافتتاحية",openingBalanceDate,value=>setOpeningBalanceDate(value),"date"))
    ),
    h("div",{className:"rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"},
-    "يجب أن يسبق تاريخ القيد أول يوم في الفترة المحاسبية. الحساب 3100 — رأس المال والأرصدة الافتتاحية — يُستخدم تلقائيًا لموازنة الفرق. الحسابات التحليلية لا تُقبل كإجمالي فقط؛ أدخل رصيد كل مورد أو عميل أو موظف على حدة. إذا كنت ستستورد قيود يناير كاملة، فلا تكرر حركة الفترة نفسها داخل الرصيد الافتتاحي."
+    "يجب أن يسبق تاريخ القيد أول يوم في الفترة المحاسبية. الحساب 3900 — موازنة الأرصدة الافتتاحية — يُستخدم تلقائيًا لموازنة الفرق. الحسابات التحليلية لا تُقبل كإجمالي فقط؛ أدخل رصيد كل مورد أو عميل أو موظف على حدة. إذا كنت ستستورد قيود يناير كاملة، فلا تكرر حركة الفترة نفسها داخل الرصيد الافتتاحي."
    ),
    openingRecord?h("div",{className:"flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50 p-3"},
     h("div",null,h("b",{className:"text-indigo-900"},"يوجد قيد أرصدة افتتاحية بالفعل"),h("div",{className:"text-sm text-indigo-800"},"رقم القيد: "+(openingRecord.number||openingRecord.id)+" — التاريخ: "+(openingRecord.date||"—")+" — الحالة: "+status(openingRecord.status))),
@@ -9532,7 +9547,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
     field("ابحث عن حساب بالاسم أو الكود",openingAccountSearch,setOpeningAccountSearch,"search"),
     h("div",{className:"max-h-[58vh] overflow-auto space-y-2 pr-1"},accountRows.length?accountRows:h("div",{className:"rounded-lg border border-dashed p-4 text-center text-sm text-slate-500"},"لا توجد حسابات مطابقة للبحث.")),
     h("div",{className:"rounded-xl border border-indigo-200 bg-indigo-50 p-3"},
-     h("div",{className:"font-extrabold text-indigo-900"},"3100 — "+(openingAccount&&openingAccount.name||"رأس المال والأرصدة الافتتاحية")+" (حساب موازن تلقائي)"),
+     h("div",{className:"font-extrabold text-indigo-900"},"3900 — "+(openingAccount&&openingAccount.name||"حساب موازنة الأرصدة الافتتاحية")+" (حساب موازن تلقائي)"),
      h("div",{className:"mt-2 flex flex-wrap gap-4 text-sm font-bold text-indigo-900"},h("span",null,"مدين: "+fmt(offsetDebit)),h("span",null,"دائن: "+fmt(offsetCredit)))
     )
    )),
