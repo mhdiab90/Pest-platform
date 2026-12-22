@@ -9727,7 +9727,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   ):null;
   return h("div",{className:"space-y-4"},
    h("div",{className:"flex flex-wrap items-center justify-between gap-2"},
-    h("div",null,h("h3",{className:"text-lg font-extrabold text-slate-800"},"التحصيلات والاستحقاقات"),h("p",{className:"text-xs text-slate-500"},"يمكن تعديل بيان الاستحقاق وتاريخه أو حذف بند المتابعة. إجراء «انتهاء» ينشئ قيد التحصيل أو السداد ويرسله للمراجعة، ولا يحدّث الرصيد إلا بعد الاعتماد.")),
+    h("div",null,h("h3",{className:"text-lg font-extrabold text-slate-800"},"التحصيلات والاستحقاقات"),h("p",{className:"text-xs text-slate-500"},"شاشة متابعة ورقابة فقط، مستقلة عن الخزينة والتحصيل والسداد. يمكن تعديل بيان الاستحقاق وتاريخه أو حذف بند المتابعة. إجراء «انتهاء» ينشئ قيد التحصيل أو السداد ويرسله للمراجعة، ولا يحدّث الرصيد إلا بعد الاعتماد.")),
     button(dueCollectionsLoading?"جارٍ التحديث...":"تحديث القائمة",()=>void loadDueCollections(false),"muted",dueCollectionsLoading)
    ),
    h("div",{className:"grid grid-cols-1 sm:grid-cols-3 gap-3"},metric("المتبقي المستحق لنا",moneyLabel(receivableTotal)),metric("المتبقي المستحق علينا",moneyLabel(payableTotal)),metric("إجمالي المتأخرات",moneyLabel(overdueTotal))),
