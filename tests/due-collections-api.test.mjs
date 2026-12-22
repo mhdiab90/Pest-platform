@@ -95,6 +95,8 @@ test("returning a settlement journal keeps the row locked and rejection allows a
  const blocked=await h.invoke({action:"settleDueCollection",dueCollectionKey:dueKey,date:"2026-12-22"});
  assert.equal(blocked.created,false);
  assert.equal(blocked.id,first.id);
+ const resubmitted=await h.invoke({action:"updateReviewJournal",id:first.id,journal:{description:"تمت مراجعة بيانات السداد"}});
+ assert.equal(resubmitted.status,"pending_review");
  await h.invoke({action:"review",id:first.id,decision:"reject",reason:"رفض"});
  assert.equal(h.read("dueCollectionActions/"+dueKey).status,"open");
  assert.equal(h.read("dueCollectionActions/"+dueKey).settlementJournalId,"");
