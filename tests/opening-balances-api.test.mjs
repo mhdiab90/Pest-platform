@@ -143,7 +143,7 @@ test("bank analytic records must use the bank control account and Egyptian pound
  await assert.rejects(()=>harness.invoke({
   action:"saveMaster",kind:"bankAccounts",
   item:{code:"BANK-USD-DEFAULT",name:"حساب دولار افتراضي",accountCode:"1120",currency:"USD",isDefault:true}
- }),/بالجنيه المصري/);
+ }),/BDE-EGP فقط/);
 });
 
 
