@@ -8107,6 +8107,8 @@ const criticalAccountConfiguration=[
   const assetRows=balanceAccountRows.filter(row=>row.account.type==='asset'&&String(row.account.code)!=='1410');
   const liabilityRows=balanceAccountRows.filter(row=>row.account.type==='liability'&&String(row.account.code)!=='2110');
   const equityRows=balanceAccountRows.filter(row=>row.account.type==='equity'&&!row.account.isComputed);
+  const otherCreditorRows=currentLiabilities.filter(row=>accountIsInBranch(row.account,'219'));
+  const regularCurrentLiabilityRows=currentLiabilities.filter(row=>!accountIsInBranch(row.account,'219'));
   const classifyRows=(rows,classification)=>rows.filter(row=>balanceSheetClassifyAccount(row.account)===classification);
   const netOf=row=>n(row.amount.debit)-n(row.amount.credit);
   const sumNet=rows=>rows.reduce((sum,row)=>sum+netOf(row),0);
@@ -8144,7 +8146,8 @@ const criticalAccountConfiguration=[
    totalRow('إجمالي الأصول المتداولة',currentAssetsNet,true),
    sectionRow('الأصول غير المتداولة'),...nonCurrentAssets.map(accountRow),totalRow('إجمالي الأصول غير المتداولة',nonCurrentAssetsNet,true),
    ...(unclassifiedAssets.length?[sectionRow('أصول — تصنيف الحركة غير محدد'),...unclassifiedAssets.map(accountRow),totalRow('إجمالي الأصول غير المصنفة',unclassifiedAssetsNet,false)]:[]),
-   sectionRow('الالتزامات'),sectionRow('الالتزامات المتداولة'),...currentLiabilities.map(accountRow),
+   sectionRow('الالتزامات'),sectionRow('الالتزامات المتداولة'),...regularCurrentLiabilityRows.map(accountRow),
+   ...(otherCreditorRows.length?[sectionRow('الدائنون وأرصدة دائنة أخرى'),...otherCreditorRows.map(accountRow)]:[]),
    ...(vatNetPayable>0.005?[h('tr',{key:'vat-current-liability-net',className:'border-t'},h('td',{className:'p-2'},h('span',null,'صافي ضريبة القيمة المضافة — '),h('button',{type:'button',className:'text-blue-700 underline',onClick:()=>openStatementAccount('1410')},'1410'),h('span',null,' / '),h('button',{type:'button',className:'text-blue-700 underline',onClick:()=>openStatementAccount('2110')},'2110')),h('td',{className:'p-2 text-end'},fmt(0)),h('td',{className:'p-2 text-end'},fmt(vatNetPayable)),h('td',{className:'p-2 text-end font-bold'},fmt(vatNetPayable)+' دائن'))]:[]),
    totalRow('إجمالي الالتزامات المتداولة',currentLiabilitiesNet,true,'credit'),
    sectionRow('الالتزامات غير المتداولة'),...nonCurrentLiabilities.map(accountRow),totalRow('إجمالي الالتزامات غير المتداولة',nonCurrentLiabilitiesNet,true,'credit'),
