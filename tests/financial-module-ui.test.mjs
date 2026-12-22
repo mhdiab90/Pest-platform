@@ -610,6 +610,10 @@ test("analytical party selectors support quick creation of customers and financi
   assert.match(source, /String\(item\.currency\|\|"EGP"\)\.toUpperCase\(\)/);
   assert.match(source, /partyId:"BDE-EGP"/);
   assert.match(source, /value:"BDE-USD",label:"BDE-USD — بنك تنمية الصادرات المصري — دولار أمريكي \(USD\)"/);
+  assert.match(source, /const journalAnalyticPartyOptions=\(type,accountCode,currentPartyId\)=>/);
+  assert.match(source, /options\.filter\(option=>!option\.value\|\|String\(option\.value\)==="BDE-EGP"/);
+  assert.match(source, /openingAnalyticOptions[\s\S]*?String\(item\.code\|\|item\.id\)==="BDE-EGP"/);
+  assert.match(source, /const bankAnalyticOptionsFor=type=>[\s\S]*?String\(item\.code\|\|item\.id\)==="BDE-EGP"/);
   assert.match(source, /editable&&analyticType\?analyticPickerWithAdd\(/);
 });
 
