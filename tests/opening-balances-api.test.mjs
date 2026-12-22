@@ -164,3 +164,65 @@ test("bank opening balances always post to the Egyptian-pound BDE-EGP analytic",
  assert.ok(bankLines.every(line=>line.partyType==="bankAccount"&&line.partyId==="BDE-EGP"));
  assert.deepEqual(bankLines.map(line=>line.debit).sort((a,b)=>a-b),[80,100]);
 });
+
+
+test("refundable third-party deposit opening balances require and preserve the due date",async()=>{
+ const harness=makeHarness();
+ harness.database.chartOfAccounts["1202"]={
+  code:"1202",name:"تأمينات مستردة لدى الغير",type:"asset",nature:"debit",isControl:true,
+  subledgerType:"securityDepositParty",parentCode:"12",active:true
+ };
+ harness.database.securityDepositParties={"DEP-1202":{code:"DEP-1202",name:"جهة تأمينات تجريبية",active:true}};
+ await assert.rejects(()=>harness.invoke({
+  action:"submitOpeningBalances",date:"2025-12-31",
+  lines:[{accountCode:"1202",debit:100,credit:0,partyType:"securityDepositParty",partyId:"DEP-1202"}]
+ }),/يجب تحديد تاريخ الاستحقاق/);
+ const result=await harness.invoke({
+  action:"submitOpeningBalances",date:"2025-12-31",
+  lines:[{accountCode:"1202",debit:100,credit:0,partyType:"securityDepositParty",partyId:"DEP-1202",dueDate:"2026-06-30"}]
+ });
+ const journal=harness.read("documents/"+result.id);
+ const dueLine=journal.lines.find(line=>line.accountCode==="1202");
+ assert.equal(dueLine.dueDate,"2026-06-30");
+ assert.equal(dueLine.partyType,"securityDepositParty");
+ assert.equal(dueLine.partyId,"DEP-1202");
+});
+
+test("due collection for refundable third-party deposits is reviewable and reserves balances against duplicate overcollection",async()=>{
+ const harness=makeHarness();
+ harness.database.chartOfAccounts["1202"]={
+  code:"1202",name:"تأمينات مستردة لدى الغير",type:"asset",nature:"debit",isControl:true,
+  subledgerType:"securityDepositParty",parentCode:"12",active:true
+ };
+ harness.database.chartOfAccounts["1110"]={
+  code:"1110",name:"الخزينة الرئيسية",type:"asset",nature:"debit",isCash:true,active:true
+ };
+ harness.database.securityDepositParties={"DEP-1202":{code:"DEP-1202",name:"جهة تأمينات تجريبية",active:true}};
+ const sourceId="OPENING-DUE-1202";
+ harness.database.journals={[sourceId]:{
+  id:sourceId,number:"JE-202512-OPENING1202",type:"journal",openingBalance:true,
+  date:"2025-12-31",status:"posted",lines:[{
+   accountCode:"1202",debit:100,credit:0,partyType:"securityDepositParty",
+   partyId:"DEP-1202",partyName:"جهة تأمينات تجريبية",dueDate:"2026-06-30"
+  }]
+ }};
+ const receipt=await harness.invoke({
+  action:"submitDueCollection",dueSourceJournalId:sourceId,dueSourceLineNo:1,
+  date:"2026-12-22",amount:40,cashAccountCode:"1110",description:"تحصيل جزء من التأمينات"
+ });
+ assert.equal(receipt.success,true);
+ assert.equal(receipt.status,"pending_review");
+ const saved=harness.read("documents/"+receipt.id);
+ assert.equal(saved.movementType,"due_collection");
+ assert.equal(saved.cashDirection,"in");
+ assert.equal(saved.dueSourceJournalId,sourceId);
+ assert.equal(saved.dueSourceLineNo,1);
+ assert.equal(saved.dueAccountCode,"1202");
+ assert.equal(saved.duePartyType,"securityDepositParty");
+ assert.equal(saved.duePartyId,"DEP-1202");
+ assert.equal(harness.read("reviewQueue/"+receipt.id).status,"pending_review");
+ await assert.rejects(()=>harness.invoke({
+  action:"submitDueCollection",dueSourceJournalId:sourceId,dueSourceLineNo:1,
+  date:"2026-12-22",amount:70,cashAccountCode:"1110",description:"محاولة تحصيل أكبر من المتبقي"
+ }),/مبلغ التحصيل أكبر من المتاح/);
+});
