@@ -606,8 +606,10 @@ test("analytical party selectors support quick creation of customers and financi
   assert.match(source, /openQuickAdd\("parties",onChange,\{partyType:partyKind\}\)/);
   assert.match(source, /analyticPickerWithAdd\('الطرف التحليلي — '\+analyticPartyLabel\(analyticType\)/);
   assert.match(source, /analyticPickerWithAdd\("الطرف التحليلي",detailAccountAnalyticType/);
-  assert.match(source, /else if\(type==="bankAccount"\)\{\s*records=rows\(master\.bankAccounts\)/);
+  assert.match(source, /else if\(type==="bankAccount"\)\{\s*records=rows\(master\.bankAccounts\)\.filter\(item=>item&&item\.active!==false\)\.map/);
+  assert.match(source, /String\(item\.currency\|\|"EGP"\)\.toUpperCase\(\)/);
   assert.match(source, /partyId:"BDE-EGP"/);
+  assert.match(source, /value:"BDE-USD",label:"BDE-USD — بنك تنمية الصادرات المصري — دولار أمريكي \(USD\)"/);
   assert.match(source, /editable&&analyticType\?analyticPickerWithAdd\(/);
 });
 
