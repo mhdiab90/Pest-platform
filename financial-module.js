@@ -9341,15 +9341,22 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   let openingDebit=0,openingCredit=0;
   const amountOf=value=>{if(value===undefined||value===null||String(value).trim()==="")return 0;return Number(value);};
   openingAccounts.forEach(account=>{
-   if(account.subledgerType){
+   const analytic=Boolean(account.subledgerType),cheque=["1130","2140"].includes(String(account.code)),tracked=analytic||cheque;
+   if(tracked){
     (openingBalanceDetails[account.code]||[]).forEach((detail,index)=>{
-     const hasData=Boolean(String(detail.partyId||"").trim()||String(detail.amount||"").trim());
+     const hasData=Boolean(String(detail.partyId||"").trim()||String(detail.amount||"").trim()||String(detail.dueDate||"").trim()||String(detail.checkNumber||"").trim()||String(detail.dueReference||"").trim());
      if(!hasData)return;
      const amount=amountOf(detail.amount);
      if(!Number.isFinite(amount)||amount<=0){openingErrors.push("أدخل مبلغًا أكبر من صفر في حساب "+account.code+" — "+account.name+"، السطر "+(index+1)+".");return;}
-     if(!String(detail.partyId||"").trim()){openingErrors.push("اختر الطرف التحليلي في حساب "+account.code+" — "+account.name+"، السطر "+(index+1)+".");return;}
+     if(analytic&&!String(detail.partyId||"").trim()){openingErrors.push("اختر الطرف التحليلي في حساب "+account.code+" — "+account.name+"، السطر "+(index+1)+".");return;}
+     const dueDate=String(detail.dueDate||"").trim();
+     if(dueDate&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(dueDate)){openingErrors.push("تاريخ الاستحقاق غير صحيح في حساب "+account.code+"، السطر "+(index+1)+".");return;}
      const side=detail.side==="credit"?"credit":"debit";
-     const line={accountCode:account.code,description:"رصيد افتتاحي",debit:side==="debit"?amount:0,credit:side==="credit"?amount:0,partyType:account.subledgerType,partyId:String(detail.partyId)};
+     const line={accountCode:account.code,description:"رصيد افتتاحي",debit:side==="debit"?amount:0,credit:side==="credit"?amount:0};
+     if(analytic){line.partyType=account.subledgerType;line.partyId=String(detail.partyId);}
+     if(dueDate)line.dueDate=dueDate;
+     if(String(detail.checkNumber||"").trim())line.checkNumber=String(detail.checkNumber).trim();
+     if(String(detail.dueReference||"").trim())line.dueReference=String(detail.dueReference).trim();
      openingLines.push(line);openingDebit+=line.debit;openingCredit+=line.credit;
     });
    }else{
