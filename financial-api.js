@@ -5813,6 +5813,14 @@ if(action==="submitStockIssue"){
   if(decision==="reject"||decision==="return"){
    const status=decision==="reject"?"rejected":"needs_correction",u={};let sourceRootUpdate=null,secondaryRootUpdate=null;
    u["documents/"+docId+"/status"]=status;u["documents/"+docId+"/reviewReason"]=txt(body.reason,1000);u["documents/"+docId+"/reviewedBy"]=claims.sub;u["documents/"+docId+"/reviewedAt"]=now;u["reviewQueue/"+docId]=null;
+   if(doc.type==="journal"&&doc.sourceType==="dueCollectionSettlement"&&doc.dueCollectionKey){
+    const collectionKey=id(doc.dueCollectionKey),collection=await adminRead("dueCollectionActions/"+collectionKey);
+    if(collection&&String(collection.settlementJournalId||"")===String(docId)){
+     u["dueCollectionActions/"+collectionKey]=decision==="reject"
+      ?{...collection,status:"open",settlementJournalId:"",lastSettlementJournalId:docId,lastSettlementStatus:"rejected",settlementReviewReason:txt(body.reason,1000),updatedAt:now,updatedBy:claims.sub}
+      :{...collection,status:"needs_correction",settlementJournalId:docId,settlementReviewReason:txt(body.reason,1000),updatedAt:now,updatedBy:claims.sub};
+    }
+   }
    u["audit/"+uid("AUD")]={action:status,documentId:docId,uid:claims.sub,createdAt:now};
    if(doc.sourceType==="journalRevision"&&doc.revisionOf&&decision==="reject"){
     u["journals/"+id(doc.revisionOf)+"/pendingRevisionId"]=null;
@@ -5969,7 +5977,13 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     updates["journals/"+originalId+"/revisionApprovedBy"]=claims.sub;
     updates["audit/"+uid("AUD")]={action:"approve_posted_journal_revision",documentId:docId,originalJournalId:originalId,revisionNotes:j.revisionNotes,uid:claims.sub,createdAt:now};
    }else{
-    j={...doc,status:"posted",approvedAt:now,approvedBy:claims.sub,postedAt:now};Object.assign(updates,journalUpdates(j));
+    j={...doc,status:"posted",approvedAt:now,approvedBy:claims.sub,postedAt:now};
+    if(doc.sourceType==="dueCollectionSettlement"){
+     const collectionKey=id(doc.dueCollectionKey||""),collection=await adminRead("dueCollectionActions/"+collectionKey);
+     if(!collection||String(collection.settlementJournalId||"")!==String(docId)||collection.status!=="pending_review")throw new Error("ارتباط قيد التحصيل/السداد ببند الاستحقاق غير مكتمل أو تغيرت حالته؛ لم يتم الترحيل.");
+     updates["dueCollectionActions/"+collectionKey]={...collection,status:"completed",completedAt:now,completedBy:claims.sub,completedJournalId:docId,completedJournalNumber:j.number||docId,settlementReviewReason:"",updatedAt:now,updatedBy:claims.sub};
+    }
+    Object.assign(updates,journalUpdates(j));
     for(const link of linkedInvoiceDocumentUpdates){
      const source=await adminRead("documents/"+id(link.id));
      if(!source||source.type!=="invoice"||source.status!=="posted")throw new Error("الفاتورة المرتبطة تغيرت قبل اعتماد القيد.");
