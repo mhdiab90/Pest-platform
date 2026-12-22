@@ -3332,6 +3332,9 @@ async function dispatchFinancialDueCollectionAlerts(env, scheduledTime) {
       : hasPermission(user, "financial", "view");
   }).map(([uid]) => uid).slice(0, 100);
   if (!recipients.length) return { sent: 0, dueItems: dueItems.length, today, reason: "no-accounting-recipients" };
+  const runPath = "financial/dueCollectionAlertRuns/" + today;
+  const previousRun = await adminDatabaseRequest(runPath, accessToken, "GET");
+  if (previousRun && previousRun.completedAt) return { sent: 0, dueItems: dueItems.length, today, reason: "already-notified-today" };
   const notificationId = "FIN-DUE-" + today.replace(/-/g, "");
   const description = "لديك " + dueItems.length + " حركة مالية مستحقة أو متأخرة. افتح شاشة التحصيلات لمراجعة التفاصيل.";
   const notification = {
@@ -3355,6 +3358,7 @@ async function dispatchFinancialDueCollectionAlerts(env, scheduledTime) {
     "finance:due-collections:" + today,
     { title: notification.title, body: description }
   );
+  await adminDatabaseRequest(runPath, accessToken, "PUT", { completedAt: Date.now(), today, dueItems: dueItems.length, recipients: recipients.length });
   console.log("Financial due collection alerts:", JSON.stringify({
     today, dueItems: dueItems.length, recipients: recipients.length, push
   }));
