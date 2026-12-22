@@ -535,6 +535,8 @@ function FinanceModule(props){
  const financePickerPosition=element=>{if(!element||typeof element.getBoundingClientRect!=='function'||element.isConnected===false)return financePickerFallbackPosition();const rect=element.getBoundingClientRect();if(!rect)return financePickerFallbackPosition();const vw=window.innerWidth||320,vh=window.innerHeight||480,width=Math.max(120,Math.min(rect.width||280,vw-16)),spaceBelow=Math.max(0,vh-rect.bottom-8),spaceAbove=Math.max(0,rect.top-8),openBelow=spaceBelow>=spaceAbove,available=openBelow?spaceBelow:spaceAbove,maxHeight=Math.max(56,Math.min(280,available||56)),left=Math.max(8,Math.min(rect.left,vw-width-8)),anchor={left,width,maxHeight};if(openBelow)anchor.top=Math.max(8,Math.min(rect.bottom+4,vh-maxHeight-8));else anchor.bottom=Math.max(8,vh-rect.top+4);return anchor;};
  React.useEffect(()=>{if(!Object.values(journalPickerOpen).some(Boolean))return;const reposition=()=>{const roots=Array.from(document.querySelectorAll('[data-finance-picker-root]')),positions={};roots.forEach(root=>{const key=root.getAttribute('data-finance-picker-key');if(!key||!journalPickerOpen[key])return;const input=root.querySelector('input');if(input&&input.isConnected!==false&&typeof input.getBoundingClientRect==='function')positions[key]=financePickerPosition(input);});if(Object.keys(positions).length)setJournalPickerAnchor(old=>Object.assign({},old,positions));};reposition();window.addEventListener('resize',reposition);window.addEventListener('scroll',reposition,true);const viewport=window.visualViewport;if(viewport){viewport.addEventListener('resize',reposition);viewport.addEventListener('scroll',reposition);}return()=>{window.removeEventListener('resize',reposition);window.removeEventListener('scroll',reposition,true);if(viewport){viewport.removeEventListener('resize',reposition);viewport.removeEventListener('scroll',reposition);}};},[journalPickerOpen]);
  const [openingBalanceDate,setOpeningBalanceDate]=React.useState(''),[openingBalanceValues,setOpeningBalanceValues]=React.useState({}),[openingBalanceDetails,setOpeningBalanceDetails]=React.useState({}),[openingDetailAccount,setOpeningDetailAccount]=React.useState(''),[openingAccountSearch,setOpeningAccountSearch]=React.useState('');
+ const openingBalanceDraftLoadedFor=React.useRef("");
+ const [openingBalanceDraftLoading,setOpeningBalanceDraftLoading]=React.useState(false),[openingBalanceDraftSaving,setOpeningBalanceDraftSaving]=React.useState(false),[openingBalanceDraftSavedAt,setOpeningBalanceDraftSavedAt]=React.useState(0);
  const [dueCollectionItems,setDueCollectionItems]=React.useState([]),[dueCollectionsLoading,setDueCollectionsLoading]=React.useState(false);
  const [dueCollectionSearch,setDueCollectionSearch]=React.useState(""),[dueCollectionFilter,setDueCollectionFilter]=React.useState("all");
  React.useEffect(()=>{
@@ -895,6 +897,24 @@ function FinanceModule(props){
    catch(error){if(!silent)setError(error.message||String(error));return [];}
    finally{setDueCollectionsLoading(false);}
   };
+  React.useEffect(()=>{
+   const ownerUid=String(currentUser&&currentUser.uid||"");
+   if(tab!=="openingBalances"||!ownerUid||openingBalanceDraftLoadedFor.current===ownerUid||!canFinance("journal","view"))return;
+   openingBalanceDraftLoadedFor.current=ownerUid;
+   let active=true;
+   setOpeningBalanceDraftLoading(true);
+   api("?resource=openingBalancesDraft").then(result=>{
+    if(!active||!result||!result.draft)return;
+    const draft=result.draft;
+    setOpeningBalanceDate(previous=>String(draft.date||"")||previous||"");
+    setOpeningBalanceValues(draft.values&&typeof draft.values==="object"?draft.values:{});
+    setOpeningBalanceDetails(draft.details&&typeof draft.details==="object"?draft.details:{});
+    setOpeningBalanceDraftSavedAt(Number(draft.updatedAt)||0);
+    setNotice("تم استرجاع آخر مسودة للأرصدة الافتتاحية المحفوظة على حسابك.");
+   }).catch(error=>{if(active)setError(error.message||String(error));})
+   .finally(()=>{if(active)setOpeningBalanceDraftLoading(false);});
+   return()=>{active=false;};
+  },[tab,currentUser&&currentUser.uid]);
   React.useEffect(()=>{if(tab==="dueCollections"&&canFinance("accounts","view"))void loadDueCollections(true);},[tab,currentUser&&currentUser.uid]);
   const loadLegacyImportDocuments=async()=>{
   const request=++legacyImportDocumentsRequestRef.current;
@@ -2615,10 +2635,7 @@ const analyticPartyLabel=type=>({customer:"العميل",vendor:"المورد",e
   if(currentPartyId&&!seen.has(String(currentPartyId))){const employee=["employeeCustody","employeeAdvance"].includes(type)?(userDirectory||[]).find(user=>String(user.uid)===String(currentPartyId)):null;unique.unshift({value:String(currentPartyId),label:employee?"موظف محفوظ حاليًا دون كود — "+String(employee.fullName||employee.username||employee.email||currentPartyId)+" ("+currentPartyId+")":"الطرف المسجل حاليًا ("+currentPartyId+") — تحقق من بياناته"});}
   return [{value:"",label:"اختر "+analyticPartyLabel(type)},...unique];
  };
- const journalAnalyticPartyOptions=(type,accountCode,currentPartyId)=>{
-  const options=analyticPartyOptions(type,accountCode,currentPartyId);
-  return type==="bankAccount"?options.filter(option=>!option.value||String(option.value)==="BDE-EGP"||String(option.value)===String(currentPartyId||"")):options;
- };
+ const journalAnalyticPartyOptions=(type,accountCode,currentPartyId)=>analyticPartyOptions(type,accountCode,currentPartyId);
  const openingAnalyticOptions=(type,accountCode,currentPartyId)=>{
   let records=[];
   if(type==="customer")records=allClients.map(item=>({value:String(item.code||item.id),label:partyName(item)+" ("+(item.code||item.id)+")"}));
@@ -2636,8 +2653,10 @@ const analyticPartyLabel=type=>({customer:"العميل",vendor:"المورد",e
   }else if(type==="securityDepositParty"){
    records=registeredSecurityDepositParties.map(item=>({value:String(item.code||item.id),label:"جهة تأمينات: "+partyName(item)+" ("+(item.code||item.id)+")"+(item.active===false?" — غير نشط":"")}));
   }else if(type==="bankAccount"){
-   records=rows(master.bankAccounts).filter(item=>item&&item.active!==false&&String(item.code||item.id)==="BDE-EGP").map(item=>({value:String(item.code||item.id),label:String(item.code||item.id)+" — "+String(item.name||"بنك تنمية الصادرات المصري — جنيه مصري")+" ("+String(item.currency||"EGP").toUpperCase()+")"}));
-   if(!records.length)records=[{value:"BDE-EGP",label:"BDE-EGP — بنك تنمية الصادرات المصري — جنيه مصري (EGP)"}];
+   records=rows(master.bankAccounts).filter(item=>item&&item.active!==false).map(item=>({value:String(item.code||item.id),label:String(item.code||item.id)+" — "+String(item.name||"حساب بنكي")+" ("+String(item.currency||"EGP").toUpperCase()+")"}));
+   const existingBankCodes=new Set(records.map(item=>String(item.value)));
+   if(!existingBankCodes.has("BDE-EGP"))records.unshift({value:"BDE-EGP",label:"BDE-EGP — بنك تنمية الصادرات المصري — جنيه مصري (EGP)"});
+   if(!existingBankCodes.has("BDE-USD"))records.push({value:"BDE-USD",label:"BDE-USD — بنك تنمية الصادرات المصري — دولار أمريكي (USD)"});
   }
   const unique=[],seen=new Set();
   records.forEach(item=>{if(item.value&&!seen.has(String(item.value))){seen.add(String(item.value));unique.push(item);}});
@@ -5274,8 +5293,14 @@ const renderIntegrityAuditPanel=()=>{
   else if(type==="securityDepositParty")list=rows(master.securityDepositParties);
   else if(type==="employeeCustody"||type==="employeeAdvance")list=(userDirectory||[]).filter(user=>user&&user.uid&&["active","نشط","مفعل","enabled"].includes(String(user.status||"").toLowerCase())).map(user=>Object.assign({},user,{code:user.uid}));
   else if(type==="partnerCurrentAccount")list=(partnerCurrentAccounts||[]).map(item=>Object.assign({},item,{code:code(item)}));
-  else if(type==="bankAccount")list=rows(master.bankAccounts).filter(item=>item&&item.active!==false&&String(item.code||item.id)==="BDE-EGP");
-  return list.filter(item=>code(item)).map(item=>({value:code(item),label:code(item)+" — "+name(item)+(item.currency?" ("+item.currency+")":""),name:name(item)}));
+  else if(type==="bankAccount")list=rows(master.bankAccounts).filter(item=>item&&item.active!==false);
+  const mapped=list.filter(item=>code(item)).map(item=>({value:code(item),label:code(item)+" — "+name(item)+(item.currency?" ("+item.currency+")":""),name:name(item)}));
+  if(type==="bankAccount"){
+   const known=new Set(mapped.map(item=>String(item.value)));
+   if(!known.has("BDE-EGP"))mapped.unshift({value:"BDE-EGP",label:"BDE-EGP — بنك تنمية الصادرات المصري — جنيه مصري (EGP)",name:"بنك تنمية الصادرات المصري — جنيه مصري"});
+   if(!known.has("BDE-USD"))mapped.push({value:"BDE-USD",label:"BDE-USD — بنك تنمية الصادرات المصري — دولار أمريكي (USD)",name:"بنك تنمية الصادرات المصري — دولار أمريكي"});
+  }
+  return mapped;
  };
  const bankAnalyticTypeForAccount=account=>account&&(account.subledgerType||(account.code==="2150"?"financingParty":""))||"";
 const renderReview=()=>panel('مركز المراجعة والاعتماد','مراجعة المستندات والقيود غير المرحلة، وفحص البيانات والمرفقات، ثم اتخاذ قرار الاعتماد أو الرفض أو الإرجاع للتصحيح. لا تظهر هنا أدوات الإقفال أو فحص أرصدة الأستاذ.',h('div',{className:'space-y-3'},
@@ -9460,6 +9485,16 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
     )
    );
   });
+  const saveOpeningBalanceDraft=async()=>{
+   if(!canFinance("journal","add")){setError("ليس لديك صلاحية حفظ مسودة الأرصدة الافتتاحية.");return;}
+   setOpeningBalanceDraftSaving(true);setError("");
+   try{
+    const result=await api("","POST",{action:"saveOpeningBalancesDraft",date:openingBalanceDate,values:openingBalanceValues,details:openingBalanceDetails});
+    setOpeningBalanceDraftSavedAt(Number(result.updatedAt)||Date.now());
+    setNotice("تم حفظ مسودة الأرصدة الافتتاحية بنجاح. يمكنك الخروج والعودة لاستكمالها دون إعادة إدخال البيانات.");
+   }catch(error){setError(error.message||String(error));}
+   finally{setOpeningBalanceDraftSaving(false);}
+  };
   const submitOpeningBalance=async()=>{
    if(!canFinance("journal","add")){setError("ليس لديك صلاحية إنشاء قيد الأرصدة الافتتاحية.");return;}
    if(openingRecord){setError("يوجد قيد أرصدة افتتاحية مسجل بالفعل. افتحه من شاشة المراجعة أو القيود اليومية بدل إنشاء قيد مكرر.");return;}
@@ -9473,6 +9508,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
     const result=await api("","POST",{action:"submitOpeningBalances",date:openingBalanceDate,reference:"OPENING-"+openingBalanceDate,description:"قيد الأرصدة الافتتاحية حتى "+openingBalanceDate,lines:openingLines});
     setNotice("تم إنشاء قيد الأرصدة الافتتاحية رقم "+(result.number||result.id)+" وإرساله إلى المراجعة. لن تتغير الأرصدة إلا بعد الاعتماد والترحيل.");
     setOpeningDetailAccount("");setJournalPickerOpen({});
+    setOpeningBalanceValues({});setOpeningBalanceDetails({});setOpeningBalanceDraftSavedAt(0);
     await refresh();
    }catch(error){setError(error.message||String(error));}
    finally{setBusy(false);}
@@ -9503,8 +9539,15 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
    openingErrors.length?h("div",{className:"rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700"},openingErrors[0]):null,
    openingDateInvalid?h("div",{className:"rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700"},"تاريخ القيد يجب أن يكون قبل "+accountingStartMonth+"-01."):null,
    h("div",{className:"flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-white p-3"},
-    h("div",{className:"text-sm text-slate-600"},"عدد سطور الحسابات: "+openingLines.length+" — حساب الموازنة سيُضاف آليًا عند الحاجة."),
-    button("إنشاء القيد وإرساله للمراجعة",submitOpeningBalance,"primary",busy||Boolean(openingRecord)||openingErrors.length>0||openingDateInvalid||!openingLines.length||!openingAccount||!canFinance("journal","add"))
+    h("div",{className:"text-sm text-slate-600"},
+     "عدد سطور الحسابات: "+openingLines.length+" — حساب الموازنة سيُضاف آليًا عند الحاجة.",
+     openingBalanceDraftSavedAt?h("div",{className:"mt-1 text-xs text-emerald-700"},"آخر مسودة محفوظة: "+new Date(openingBalanceDraftSavedAt).toLocaleString("ar-EG")):null,
+     openingBalanceDraftLoading?h("div",{className:"mt-1 text-xs text-slate-500"},"جارٍ استرجاع آخر مسودة..."):null
+    ),
+    h("div",{className:"flex flex-wrap gap-2"},
+     button(openingBalanceDraftSaving?"جارٍ حفظ المسودة...":"حفظ كمسودة",saveOpeningBalanceDraft,"muted",busy||openingBalanceDraftSaving||openingBalanceDraftLoading||!canFinance("journal","add")),
+     button("إنشاء القيد وإرساله للمراجعة",submitOpeningBalance,"primary",busy||openingBalanceDraftSaving||openingBalanceDraftLoading||Boolean(openingRecord)||openingErrors.length>0||openingDateInvalid||!openingLines.length||!openingAccount||!canFinance("journal","add"))
+    )
    ),
    detailModal
   );
