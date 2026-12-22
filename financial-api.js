@@ -251,12 +251,12 @@ export function buildFinancialDueCollections(journals,chart,asOfDate,actions){
     return;
    }
    groupBalances.set(groupKey,(groupBalances.get(groupKey)||0)+normalMovement);
-   const journalId=String(journal.id||key),lineNo=index+1,dueCollectionKey="DUE_"+journalId+"_"+lineNo,action=actionRecords[dueCollectionKey]&&typeof actionRecords[dueCollectionKey]==="object"?actionRecords[dueCollectionKey]:{};
+   const dueCollectionKey="DUE_"+journalId+"_"+lineNo,action=actionRecords[dueCollectionKey]&&typeof actionRecords[dueCollectionKey]==="object"?actionRecords[dueCollectionKey]:{};
    if(action.deletedAt||action.status==="deleted"||action.status==="completed")return;
    const dueDate=String(action.dueDate!==undefined?action.dueDate:line.dueDate||"").trim(),amount=nature==="credit"?credit:debit;
    if(validDate(dueDate)&&amount>0.005)candidates.push({
     groupKey,dueCollectionKey,settlementStatus:String(action.status||"open"),settlementJournalId:String(action.settlementJournalId||""),settlementReviewReason:String(action.settlementReviewReason||""),
-    dueDate,amount,accountCode,accountName:String(account.name||accountCode),
+    dueDate,amount,accountCode,accountName:String(account.name||accountCode),lastSettlementStatus:String(action.lastSettlementStatus||""),lastSettlementJournalId:String(action.lastSettlementJournalId||""),
     direction:nature==="credit"?"payable":"receivable",
     kind:accountCode==="1130"?"incomingCheque":accountCode==="2140"?"outgoingCheque":nature==="credit"?"payable":"receivable",
     partyType,partyId,partyName:String(line.partyName||line.analyticPartyName||""),
@@ -2057,7 +2057,14 @@ export async function handleFinancialRequest(ctx){
    dueCollectionSourceKey:key,dueCollectionSourceJournalId:item.journalId,dueCollectionSourceLineNo:Number(item.lineNo)
   };
   const cashLine={accountCode:"1110",description,debit:item.direction==="receivable"?amount:0,credit:item.direction==="payable"?amount:0};
-  const journalId=uid("DOC"),journalDate=settlementDate;
+  const settlementAttempt=Math.max(1,Number(existingAction.settlementAttempts||0)+1),journalId=id("DUESET_"+collectionKey+"_R"+settlementAttempt),journalDate=settlementDate;
+  const existingRetryDocument=(await adminRead("documents/"+journalId))||(await adminRead("journals/"+journalId));
+  if(existingRetryDocument){
+   if(existingRetryDocument.type!=="journal"||existingRetryDocument.sourceType!=="dueCollectionSettlement"||String(existingRetryDocument.dueCollectionKey||"")!==collectionKey)throw new Error("معرّف قيد التحصيل/السداد موجود لمستند آخر؛ أوقف الإجراء وراجع سجل النظام.");
+   const recoveredAction={...existingAction,id:collectionKey,journalId:item.journalId,lineNo:item.lineNo,status:existingRetryDocument.status==="posted"?"completed":"pending_review",settlementJournalId:journalId,settlementAmount:amount,settlementAttempts:settlementAttempt,updatedAt:now,updatedBy:claims.sub};
+   await adminPatch({"dueCollectionActions/"+collectionKey:recoveredAction});
+   return {success:true,created:false,alreadyExists:true,completed:existingRetryDocument.status==="posted",id:journalId,number:existingRetryDocument.number,status:existingRetryDocument.status};
+  }
   const journal={
    id:journalId,number:journalNumberFor(journalDate,journalId),type:"journal",sourceType:"dueCollectionSettlement",
    date:journalDate,description,reference:"DUE-"+String(item.journalNumber||item.journalId)+"-"+String(item.lineNo),
@@ -2071,7 +2078,7 @@ export async function handleFinancialRequest(ctx){
   if(validation.errors.length)throw new Error("تعذر إنشاء قيد التحصيل/السداد: "+validation.errors.join("؛ "));
   journal.balance=validation.balance;journal.errors=[];
   const previous=actions[key]&&typeof actions[key]==="object"?actions[key]:existingAction;
-  const nextAction={...previous,id:key,journalId:item.journalId,lineNo:item.lineNo,status:"pending_review",settlementJournalId:journalId,settlementAmount:amount,settlementCreatedAt:now,settlementCreatedBy:claims.sub,updatedAt:now,updatedBy:claims.sub};
+  const nextAction={...previous,id:key,journalId:item.journalId,lineNo:item.lineNo,status:"pending_review",settlementJournalId:journalId,settlementAmount:amount,settlementAttempts:settlementAttempt,settlementCreatedAt:now,settlementCreatedBy:claims.sub,updatedAt:now,updatedBy:claims.sub};
   const updates={};updates["documents/"+journalId]=journal;updates["reviewQueue/"+journalId]=reviewRecord(journal);
   updates["dueCollectionActions/"+key]=nextAction;
   updates["audit/"+uid("AUD")]={action:"create_due_collection_settlement",dueCollectionKey:key,sourceJournalId:item.journalId,sourceLineNo:item.lineNo,settlementJournalId:journalId,direction:item.direction,amount,uid:claims.sub,createdAt:now};
