@@ -4004,13 +4004,13 @@ test("inventory reconciliation reports negative saved stock, movement difference
 test("manual journal lines on bank account 1120 default to BDE-EGP analytical bank",async()=>{
  await invoke("GET","?resource=bootstrap");
  const result=await invoke("POST","",{
-  action:"submitJournal",date:"2026-11-20",description:"Default EGP bank analytic test",
+  action:"submitJournal",date:"2027-01-20",description:"Default EGP bank analytic test",
   lines:[
    {accountCode:"1120",debit:125,credit:0,description:"إيداع بالبنك"},
-   {accountCode:"4200",debit:0,credit:125,description:"إيراد"}
+   {accountCode:"1110",debit:0,credit:125,description:"تحويل من الخزينة"}
   ]
  });
- assert.equal(result.status,"pending_review");
+ assert.equal(result.status,"pending_review",JSON.stringify(result));
  const journal=read("documents/"+result.id);
  const bankLine=journal.lines.find(line=>line.accountCode==="1120");
  assert.equal(bankLine.partyType,"bankAccount");
