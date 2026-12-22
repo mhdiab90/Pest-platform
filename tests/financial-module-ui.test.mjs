@@ -627,9 +627,9 @@ test("analytical party selectors support quick creation of customers and financi
   assert.match(source, /partyId:"BDE-EGP"/);
   assert.match(source, /value:"BDE-USD",label:"BDE-USD — بنك تنمية الصادرات المصري — دولار أمريكي \(USD\)"/);
   assert.match(source, /const journalAnalyticPartyOptions=\(type,accountCode,currentPartyId\)=>/);
-  assert.match(source, /options\.filter\(option=>!option\.value\|\|String\(option\.value\)==="BDE-EGP"/);
-  assert.match(source, /openingAnalyticOptions[\s\S]*?String\(item\.code\|\|item\.id\)==="BDE-EGP"/);
-  assert.match(source, /const bankAnalyticOptionsFor=type=>[\s\S]*?String\(item\.code\|\|item\.id\)==="BDE-EGP"/);
+  assert.doesNotMatch(source, /options\.filter\(option=>!option\.value\|\|String\(option\.value\)==="BDE-EGP"/);
+  assert.match(source, /openingAnalyticOptions[\s\S]*?existingBankCodes\.has\("BDE-USD"\)/);
+  assert.match(source, /const bankAnalyticOptionsFor=type=>[\s\S]*?known\.has\("BDE-USD"\)/);
   assert.match(source, /editable&&analyticType\?analyticPickerWithAdd\(/);
 });
 
@@ -2245,4 +2245,14 @@ test("spreadsheet selection column keeps financial statement footer cells aligne
   assert.match(themeCss, /writing-mode:horizontal-tb!important/);
   assert.match(themeCss, /direction:rtl!important/);
   assert.match(themeCss, /direction:ltr!important/);
+});
+
+
+test("opening balances provide a server-backed draft save and restore path",()=>{
+ assert.match(source,/action:"saveOpeningBalancesDraft"/);
+ assert.match(source,/\?resource=openingBalancesDraft/);
+ assert.match(source,/حفظ كمسودة/);
+ assert.match(source,/setOpeningBalanceValues\(draft\.values/);
+ assert.match(apiSource,/if\(action==="saveOpeningBalancesDraft"\)/);
+ assert.match(apiSource,/if\(res==="openingBalancesDraft"\)/);
 });
