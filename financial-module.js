@@ -2224,7 +2224,12 @@ const posting=accounts.filter(a=>!a.isGroup&&a.active!==false);
     subledgerType:f.subledgerType,unit:f.unit,groupCode:f.groupCode,groupType:f.groupType,itemType:f.itemType,
     version:f.version,warehouseCode:f.warehouseCode,projectCode:f.projectCode,taxType:f.taxType,
     rate:n(f.rate),effectiveFrom:f.effectiveFrom,reference:f.reference||"",taxNumber:f.taxNumber||"",notes:f.notes||"",employeeUid:f.employeeUid||"",
-    accountCode:kind==='bankAccounts'?(f.accountCode||f.code):undefined
+    accountCode:kind==='bankAccounts'?(f.accountCode||"1120"):undefined,
+    currency:kind==='bankAccounts'?String(f.currency||"EGP").toUpperCase():undefined,
+    accountNumber:kind==='bankAccounts'?(f.accountNumber||f.bankAccount||""):undefined,
+    bankAccount:kind==='bankAccounts'?(f.accountNumber||f.bankAccount||""):undefined,
+    bankName:kind==='bankAccounts'?(f.bankName||""):undefined,
+    iban:kind==='bankAccounts'?(f.iban||""):undefined
    };
    if(kind==='parties'&&(!item.code||!item.name))throw new Error('أدخل كود واسم المورد/العميل أولاً.');
    if(kind==='parties'&&!['customer','vendor'].includes(item.partyType))throw new Error('حدد نوع الطرف عميل أو مورد.');
