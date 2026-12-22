@@ -2027,7 +2027,7 @@ export async function handleFinancialRequest(ctx){
    const linkedId=id(existingAction.settlementJournalId),linked=(await adminRead("documents/"+linkedId))||(await adminRead("journals/"+linkedId));
    if(!linked)throw new Error("تم تسجيل رقم قيد لبند الاستحقاق لكن القيد غير موجود؛ أوقف الإجراء وراجع سجل النظام لمنع التكرار.");
    if(linked.status==="posted"){
-    if(existingAction.status!=="completed")await adminPatch({"dueCollectionActions/"+collectionKey:{...existingAction,status:"completed",completedAt:now,completedBy:claims.sub}});
+    if(existingAction.status!=="completed")await adminPatch({["dueCollectionActions/"+collectionKey]:{...existingAction,status:"completed",completedAt:now,completedBy:claims.sub}});
     return {success:true,created:false,alreadyExists:true,completed:true,id:linkedId,number:linked.number,status:"posted"};
    }
    if(["pending_review","needs_correction"].includes(String(linked.status||""))){
@@ -2062,7 +2062,7 @@ export async function handleFinancialRequest(ctx){
   if(existingRetryDocument){
    if(existingRetryDocument.type!=="journal"||existingRetryDocument.sourceType!=="dueCollectionSettlement"||String(existingRetryDocument.dueCollectionKey||"")!==collectionKey)throw new Error("معرّف قيد التحصيل/السداد موجود لمستند آخر؛ أوقف الإجراء وراجع سجل النظام.");
    const recoveredAction={...existingAction,id:collectionKey,journalId:item.journalId,lineNo:item.lineNo,status:existingRetryDocument.status==="posted"?"completed":"pending_review",settlementJournalId:journalId,settlementAmount:amount,settlementAttempts:settlementAttempt,updatedAt:now,updatedBy:claims.sub};
-   await adminPatch({"dueCollectionActions/"+collectionKey:recoveredAction});
+   await adminPatch({["dueCollectionActions/"+collectionKey]:recoveredAction});
    return {success:true,created:false,alreadyExists:true,completed:existingRetryDocument.status==="posted",id:journalId,number:existingRetryDocument.number,status:existingRetryDocument.status};
   }
   const journal={
