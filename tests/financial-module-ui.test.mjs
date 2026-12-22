@@ -2268,3 +2268,18 @@ test("equity balance sheet separates current-year profit and prevents posting to
  assert.match(apiSource,/رأس المال المصدر والمدفوع/);
  assert.match(source,/3900 —/);
 });
+
+
+test("opening balances screen captures item-level inventory opening stock in the same journal and keeps 1300 out of generic account rows",()=>{
+  assert.match(source,/posting\.filter\(account=>!\["3900","1300"\]\.includes\(String\(account\.code\)\)\)/);
+  assert.match(source,/الأرصدة الافتتاحية للمخزون/);
+  assert.match(source,/select\("الصنف"/);
+  assert.match(source,/select\("المخزن"/);
+  assert.match(source,/field\("الكمية"/);
+  assert.match(source,/field\("القيمة الإجمالية"/);
+  assert.match(source,/inventoryLines:openingInventoryRows/);
+  assert.match(source,/setOpeningInventoryLines\(Array\.isArray\(draft\.inventoryLines\)/);
+  assert.match(apiSource,/inventoryOpeningBalancesChange/);
+  assert.match(apiSource,/inventoryOpeningBalancesReversal/);
+  assert.match(apiSource,/if\(accountCode==="1300"\)throw new Error/);
+});
