@@ -3250,6 +3250,12 @@ async function dispatchFinancialDueCollectionAlerts(env, scheduledTime) {
   const today = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit"
   }).format(runDate);
+  const localTimeParts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Africa/Cairo", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+  }).formatToParts(runDate);
+  const localHour = Number(localTimeParts.find(part => part.type === "hour")?.value);
+  const localMinute = Number(localTimeParts.find(part => part.type === "minute")?.value);
+  if (localHour !== 8 || localMinute > 5) return { sent: 0, today, reason: "outside-daily-notification-window" };
   const accessToken = await getFirebaseDatabaseAccessToken(env);
   const runPath = "financial/dueCollectionAlertRuns/" + today;
   const previousRun = await adminDatabaseRequest(runPath, accessToken, "GET");
@@ -3323,7 +3329,10 @@ async function dispatchFinancialDueCollectionAlerts(env, scheduledTime) {
       if (remainingAmount > 0.005) dueItems.push({ ...item, remainingAmount: Math.round(remainingAmount * 100) / 100 });
     });
   });
-  if (!dueItems.length) return { sent: 0, dueItems: 0, today };
+  if (!dueItems.length) {
+    if (localMinute >= 5) await adminDatabaseRequest(runPath, accessToken, "PUT", { completedAt: Date.now(), today, dueItems: 0, recipients: 0 });
+    return { sent: 0, dueItems: 0, today };
+  }
   const recipients = Object.entries(users || {}).filter(([, user]) => {
     if (!active(user)) return false;
     if (user.role === "admin") return true;
@@ -3334,7 +3343,10 @@ async function dispatchFinancialDueCollectionAlerts(env, scheduledTime) {
       ? hasPermission(user, "financial_accounts", "view")
       : hasPermission(user, "financial", "view");
   }).map(([uid]) => uid).slice(0, 100);
-  if (!recipients.length) return { sent: 0, dueItems: dueItems.length, today, reason: "no-accounting-recipients" };
+  if (!recipients.length) {
+    if (localMinute >= 5) await adminDatabaseRequest(runPath, accessToken, "PUT", { completedAt: Date.now(), today, dueItems: dueItems.length, recipients: 0 });
+    return { sent: 0, dueItems: dueItems.length, today, reason: "no-accounting-recipients" };
+  }
   const notificationId = "FIN-DUE-" + today.replace(/-/g, "");
   const description = "لديك " + dueItems.length + " حركة مالية مستحقة أو متأخرة. افتح شاشة التحصيلات لمراجعة التفاصيل.";
   const notification = {
