@@ -1778,6 +1778,12 @@ export async function handleFinancialRequest(ctx){
    const lines=Object.values(documents).filter(document=>document&&document.type==="bankLine"&&document.importId);
    return {items:imports,accounts:(await adminRead("bankAccounts"))||{},lines};
   }
+  if(res==="openingBalancesDraft"){
+   requireFinanceArea("journal","view");
+   const ownerUid=String(claims.sub||"").trim(),ownerKey=ownerUid.replace(/[^A-Za-z0-9_-]/g,"");
+   const draft=ownerKey?(await adminRead("openingBalancesDrafts/"+ownerKey))||null:null;
+   return {draft:draft&&String(draft.ownerUid||"")===ownerUid?draft:null};
+  }
   if(res==="dueCollections"){
    requireFinanceArea("accounts","view");
    const [journals,chart]=await Promise.all([adminRead("journals"),adminRead("chartOfAccounts")]);
@@ -2959,12 +2965,56 @@ export async function handleFinancialRequest(ctx){
   await adminPatch(updates);
   return {success:true,id:docId,status:next.status,errors:next.errors,balance:next.balance,posted:autoPostManualCorrection};
  }
+ if(action==="saveOpeningBalancesDraft"){
+  requireFinanceArea("journal","add");
+  const ownerUid=String(claims.sub||"").trim(),ownerKey=ownerUid.replace(/[^A-Za-z0-9_-]/g,"");
+  if(!ownerKey)throw new Error("تعذر تحديد صاحب مسودة الأرصدة الافتتاحية.");
+  const scalar=(value,max)=>String(value===undefined||value===null?"":value).trim().slice(0,max);
+  const sourceValues=body.values&&typeof body.values==="object"&&!Array.isArray(body.values)?body.values:{};
+  const sourceDetails=body.details&&typeof body.details==="object"&&!Array.isArray(body.details)?body.details:{};
+  const values={},details={};let detailCount=0;
+  Object.entries(sourceValues).slice(0,500).forEach(([rawCode,value])=>{
+   const accountCode=scalar(rawCode,32);
+   if(!/^[A-Za-z0-9_-]{1,32}$/.test(accountCode)||!value||typeof value!=="object"||Array.isArray(value))return;
+   values[accountCode]={debit:scalar(value.debit,64),credit:scalar(value.credit,64)};
+  });
+  Object.entries(sourceDetails).slice(0,500).forEach(([rawCode,items])=>{
+   const accountCode=scalar(rawCode,32);
+   if(!/^[A-Za-z0-9_-]{1,32}$/.test(accountCode)||!Array.isArray(items))return;
+   const safeItems=items.slice(0,500).map(item=>{
+    detailCount++;
+    if(detailCount>1999)throw new Error("عدد تفاصيل المسودة تجاوز 1,999 سطرًا.");
+    const row=item&&typeof item==="object"&&!Array.isArray(item)?item:{};
+    return {
+     partyId:scalar(row.partyId,120),
+     side:row.side==="credit"?"credit":"debit",
+     amount:scalar(row.amount,64),
+     dueDate:scalar(row.dueDate,20),
+     checkNumber:scalar(row.checkNumber,120),
+     dueReference:scalar(row.dueReference,120)
+    };
+   });
+   if(safeItems.length)details[accountCode]=safeItems;
+  });
+  const previous=(await adminRead("openingBalancesDrafts/"+ownerKey))||{};
+  const draft={
+   id:"OPENING-DRAFT-"+ownerKey,ownerUid,date:scalar(body.date,10),
+   values,details,status:"draft",
+   createdAt:previous.createdAt||now,createdBy:previous.createdBy||claims.sub,
+   updatedAt:now,updatedBy:claims.sub
+  };
+  const updates={};
+  updates["openingBalancesDrafts/"+ownerKey]=draft;
+  updates["audit/"+uid("AUD")]={action:"save_opening_balances_draft",draftId:draft.id,detailCount,accountCount:Object.keys(values).length+Object.keys(details).length,uid:claims.sub,createdAt:now};
+  await adminPatch(updates);
+  return {success:true,draftId:draft.id,status:"draft",updatedAt:draft.updatedAt,detailCount};
+ }
  if(action==="submitOpeningBalances"){
   requireFinanceArea("journal","add");
   const openingDate=date(body.date);await assertYearOpen(openingDate);const configuredStart=String(await adminRead("settings/accountingStartMonth")||"");
   if(/^(\d{4})-(\d{2})$/.test(configuredStart)&&openingDate>=configuredStart+"-01")throw new Error("يجب أن يسبق تاريخ الأرصدة الافتتاحية بداية الفترة المحاسبية ("+configuredStart+"-01).");
-  const [chart,centers,allJournals,allDocuments]=await Promise.all([
-   adminRead("chartOfAccounts"),adminRead("costCenters"),adminRead("journals"),adminRead("documents")
+  const [chart,centers,allJournals,allDocuments,bankAccounts]=await Promise.all([
+   adminRead("chartOfAccounts"),adminRead("costCenters"),adminRead("journals"),adminRead("documents"),adminRead("bankAccounts")
   ]);
   const existing=[...Object.values(allJournals||{}),...Object.values(allDocuments||{})].find(record=>record&&(record.openingBalance===true||record.sourceType==="openingBalance")&&!["cancelled","deleted","rejected"].includes(String(record.status||"")));
   if(existing)throw new Error("تم إنشاء قيد الأرصدة الافتتاحية بالفعل برقم "+String(existing.number||existing.id)+". لا يمكن إنشاء قيد افتتاحي مكرر.");
@@ -2981,6 +3031,14 @@ export async function handleFinancialRequest(ctx){
     credit:line.credit===""||line.credit===undefined||line.credit===null?0:num(line.credit)
    };
    for(const key of ["costCenterId","projectCode","partyType","partyId"])if(Object.prototype.hasOwnProperty.call(line,key))row[key]=txt(line[key]||"",120);
+   if(accountCode==="1120"){
+    const bankCode=String(row.partyId||DEFAULT_BANK_ACCOUNT_CODE).trim();
+    const bank=(bankAccounts||{})[bankCode]||DEFAULT_BANK_ACCOUNTS.find(item=>String(item.code)===bankCode);
+    if(!bank||String(bank.accountCode||"1120")!=="1120"||bank.active===false)throw new Error("اختر حسابًا بنكيًا نشطًا مرتبطًا بالحساب 1120 في السطر "+(index+1)+".");
+    const bankCurrency=String(bank.currency||"EGP").toUpperCase();
+    if(!["EGP","USD"].includes(bankCurrency))throw new Error("عملة الحساب البنكي غير مدعومة في السطر "+(index+1)+".");
+    row.partyType="bankAccount";row.partyId=bankCode;row.partyName=txt(bank.name||bankCode,180);row.bankCurrency=bankCurrency;
+   }
    const dueDate=txt(line.dueDate||"",10),sourceAccount=(chart||{})[accountCode];
    if(dueDate){
     const normalizedDate=date(dueDate),parsedDueDate=new Date(normalizedDate+"T00:00:00Z");
@@ -2999,7 +3057,7 @@ export async function handleFinancialRequest(ctx){
    id:journalId,number:journalNumberFor(openingDate,journalId),type:"journal",sourceType:"manual",openingBalance:true,
    date:openingDate,description:txt(body.description||"قيد الأرصدة الافتتاحية",500),
    reference:txt(body.reference||("OPENING-"+openingDate),120),currency:"EGP",
-   lines:normalizeJournalAnalyticLines(openingLines,chart||{}).map(line=>String(line.accountCode)==="1120"?{...line,partyType:"bankAccount",partyId:DEFAULT_BANK_ACCOUNT_CODE,partyName:"بنك تنمية الصادرات المصري — جنيه مصري"}:line),createdAt:now,createdBy:claims.sub,
+   lines:normalizeJournalAnalyticLines(openingLines,chart||{}),createdAt:now,createdBy:claims.sub,
    createdByName:txt(profile.fullName||profile.username||profile.email,120),status:"pending_review"
   };
   const validation=validateJournal(journal,chart||{},centers||{});
@@ -3009,6 +3067,8 @@ export async function handleFinancialRequest(ctx){
   const updates={};
   updates["documents/"+journalId]=journal;
   updates["reviewQueue/"+journalId]=reviewRecord(journal);
+  const openingDraftOwnerKey=String(claims.sub||"").replace(/[^A-Za-z0-9_-]/g,"");
+  if(openingDraftOwnerKey)updates["openingBalancesDrafts/"+openingDraftOwnerKey]=null;
   updates["audit/"+uid("AUD")]={action:"submit_opening_balances",documentId:journalId,sourceType:"manual",openingBalance:true,lineCount:journal.lines.length,uid:claims.sub,createdAt:now};
   await adminPatch(updates);
   return {success:true,id:journalId,number:journal.number,status:journal.status,balance:journal.balance,openingBalance:true};
@@ -3403,8 +3463,20 @@ export async function handleFinancialRequest(ctx){
    const journalDate=date(body.date),j={id:journalId,number:previous&&previous.number||journalNumberFor(journalDate,journalId),type:"journal",date:journalDate,description:txt(body.description,500),reference:txt(body.reference,120),checkNumber:txt(body.checkNumber!==undefined?body.checkNumber:(previous&&previous.checkNumber)||"",120),invoiceNumber:txt(body.invoiceNumber!==undefined?body.invoiceNumber:(previous&&previous.invoiceNumber)||"",120),documentNumber:txt(body.documentNumber!==undefined?body.documentNumber:(previous&&previous.documentNumber)||"",120),currency:txt(body.currency||"EGP",3),lines:Array.isArray(body.lines)?body.lines.slice(0,100):[],createdAt:previous&&previous.createdAt||now,createdBy:previous&&previous.createdBy||claims.sub,createdByName:previous&&previous.createdByName||txt(profile.fullName||profile.username||profile.email,120)};
    if(j.currency!=="EGP")throw new Error("القيود متعددة العملات وأسعار الصرف غير مفعّلة بعد. استخدم الجنيه المصري حتى لا تختلط أرصدة العملات في القوائم.");
    await assertYearOpen(journalDate);
-   const chart=(await adminRead("chartOfAccounts"))||{},centers=(await adminRead("costCenters"))||{};
-   j.lines=normalizeJournalAnalyticLines(j.lines,chart).map(line=>{const center=centers[String(line.costCenterId||"")],projectCode=String(line.projectCode||center&&(center.projectCode||(center.isProjectCenter?center.code:""))||""),dueDate=txt(line.dueDate||"",10),normalized=Object.assign({},line,{dueReference:txt(line.dueReference||"",120),checkNumber:txt(line.checkNumber||"",120)});if(dueDate)normalized.dueDate=date(dueDate);else delete normalized.dueDate;if(String(line.accountCode)==="1120")Object.assign(normalized,{partyType:"bankAccount",partyId:DEFAULT_BANK_ACCOUNT_CODE,partyName:"بنك تنمية الصادرات المصري — جنيه مصري"});return projectCode?Object.assign(normalized,{projectCode}):normalized;});
+   const [chart,centers,bankAccounts]=await Promise.all([adminRead("chartOfAccounts"),adminRead("costCenters"),adminRead("bankAccounts")]);
+   j.lines=normalizeJournalAnalyticLines(j.lines,chart).map(line=>{
+    const center=centers[String(line.costCenterId||"")],projectCode=String(line.projectCode||center&&(center.projectCode||(center.isProjectCenter?center.code:""))||""),dueDate=txt(line.dueDate||"",10),normalized=Object.assign({},line,{dueReference:txt(line.dueReference||"",120),checkNumber:txt(line.checkNumber||"",120)});
+    if(dueDate)normalized.dueDate=date(dueDate);else delete normalized.dueDate;
+    if(String(line.accountCode)==="1120"){
+     const bankCode=String(line.partyId||DEFAULT_BANK_ACCOUNT_CODE).trim();
+     const bank=(bankAccounts||{})[bankCode]||DEFAULT_BANK_ACCOUNTS.find(item=>String(item.code)===bankCode);
+     if(!bank||String(bank.accountCode||"1120")!=="1120"||bank.active===false)throw new Error("اختر حسابًا بنكيًا نشطًا مرتبطًا بالحساب 1120 في السطر الخاص بالبنك.");
+     const bankCurrency=String(bank.currency||"EGP").toUpperCase();
+     if(!["EGP","USD"].includes(bankCurrency))throw new Error("عملة الحساب البنكي غير مدعومة.");
+     Object.assign(normalized,{partyType:"bankAccount",partyId:bankCode,partyName:txt(bank.name||bankCode,180),bankCurrency});
+    }
+    return projectCode?Object.assign(normalized,{projectCode}):normalized;
+   });
    if(j.lines.some(line=>String(line.accountCode||"")==="1300"&&(Math.abs(Number(line.debit||0))>0.005||Math.abs(Number(line.credit||0))>0.005)))throw new Error("لا يجوز تسجيل حركة على حساب المخزون 1300 من شاشة قيود اليومية بشكل مستقل. أنشئ الإضافة أو الصرف أو التسوية من شاشة المخازن، وسيُنشئ النظام قيد اليومية ويربطه بحركة الصنف تلقائيًا.");
    const v=validateJournal(j,chart,centers);
    v.errors.push(...await financingPartyRegistryErrors(j.lines,adminRead));
