@@ -2606,8 +2606,8 @@ const analyticPartyLabel=type=>({customer:"العميل",vendor:"المورد",e
   }else if(type==="securityDepositParty"){
    records=registeredSecurityDepositParties.filter(item=>item&&item.active!==false).map(item=>({value:String(item.code||item.id),label:"جهة تأمينات: "+partyName(item)+" ("+(item.code||item.id)+")"}));
   }else if(type==="bankAccount"){
-   records=rows(master.bankAccounts).filter(item=>item&&item.active!==false&&String(item.code||item.id)==="BDE-EGP").map(item=>({value:String(item.code||item.id),label:String(item.code||item.id)+" — "+String(item.name||"بنك تنمية الصادرات المصري — جنيه مصري")+" (EGP)"}));
-   if(!records.length)records=[{value:"BDE-EGP",label:"BDE-EGP — بنك تنمية الصادرات المصري — جنيه مصري (EGP)"}];
+   records=rows(master.bankAccounts).filter(item=>item&&item.active!==false).map(item=>({value:String(item.code||item.id),label:String(item.code||item.id)+" — "+String(item.name||"حساب بنكي")+" ("+String(item.currency||"EGP").toUpperCase()+")"}));
+   if(!records.length)records=[{value:"BDE-EGP",label:"BDE-EGP — بنك تنمية الصادرات المصري — جنيه مصري (EGP)"},{value:"BDE-USD",label:"BDE-USD — بنك تنمية الصادرات المصري — دولار أمريكي (USD)"}];
   }
   const unique=[],seen=new Set();
   records.forEach(item=>{if(item.value&&!seen.has(String(item.value))){seen.add(String(item.value));unique.push(item);}});
@@ -2631,8 +2631,8 @@ const analyticPartyLabel=type=>({customer:"العميل",vendor:"المورد",e
   }else if(type==="securityDepositParty"){
    records=registeredSecurityDepositParties.map(item=>({value:String(item.code||item.id),label:"جهة تأمينات: "+partyName(item)+" ("+(item.code||item.id)+")"+(item.active===false?" — غير نشط":"")}));
   }else if(type==="bankAccount"){
-   records=rows(master.bankAccounts).filter(item=>item&&item.active!==false&&String(item.code||item.id)==="BDE-EGP").map(item=>({value:String(item.code||item.id),label:String(item.code||item.id)+" — "+String(item.name||"بنك تنمية الصادرات المصري — جنيه مصري")+" (EGP)"}));
-   if(!records.length)records=[{value:"BDE-EGP",label:"BDE-EGP — بنك تنمية الصادرات المصري — جنيه مصري (EGP)"}];
+   records=rows(master.bankAccounts).filter(item=>item&&item.active!==false).map(item=>({value:String(item.code||item.id),label:String(item.code||item.id)+" — "+String(item.name||"حساب بنكي")+" ("+String(item.currency||"EGP").toUpperCase()+")"}));
+   if(!records.length)records=[{value:"BDE-EGP",label:"BDE-EGP — بنك تنمية الصادرات المصري — جنيه مصري (EGP)"},{value:"BDE-USD",label:"BDE-USD — بنك تنمية الصادرات المصري — دولار أمريكي (USD)"}];
   }
   const unique=[],seen=new Set();
   records.forEach(item=>{if(item.value&&!seen.has(String(item.value))){seen.add(String(item.value));unique.push(item);}});
