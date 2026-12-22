@@ -9675,6 +9675,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
      :result.completed
       ?"القيد موجود ومرحّل بالفعل؛ لم يتم إنشاء قيد مكرر."
       :"يوجد قيد بالفعل ("+(result.number||result.id)+") وحالته "+status(result.status)+"؛ لم يتم إنشاء قيد جديد.");
+    await refresh();
     await loadDueCollections(true);
    }catch(error){setError(error.message||String(error));}
    finally{setDueCollectionActionSaving("");}
