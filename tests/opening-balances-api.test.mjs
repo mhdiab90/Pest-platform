@@ -112,3 +112,36 @@ test("opening bank balance is assigned to the Egyptian Development Export Bank a
  assert.equal(bankLine.debit,250000);
  assert.equal(bankLine.credit,0);
 });
+
+
+test("bank master supports separate EGP and USD analytic bank codes under GL 1120",async()=>{
+ const harness=makeHarness();
+ const egp=await harness.invoke({
+  action:"saveMaster",kind:"bankAccounts",
+  item:{code:"BDE-EGP",name:"بنك تنمية الصادرات المصري — جنيه مصري",accountCode:"1120",currency:"EGP",isDefault:true}
+ });
+ const usd=await harness.invoke({
+  action:"saveMaster",kind:"bankAccounts",
+  item:{code:"BDE-USD",name:"بنك تنمية الصادرات — دولار أمريكي",accountCode:"1120",currency:"USD",isDefault:false}
+ });
+ assert.equal(egp.success,true);
+ assert.equal(usd.success,true);
+ assert.equal(harness.read("bankAccounts/BDE-EGP").accountCode,"1120");
+ assert.equal(harness.read("bankAccounts/BDE-EGP").currency,"EGP");
+ assert.equal(harness.read("bankAccounts/BDE-EGP").isDefault,true);
+ assert.equal(harness.read("bankAccounts/BDE-USD").accountCode,"1120");
+ assert.equal(harness.read("bankAccounts/BDE-USD").currency,"USD");
+ assert.equal(harness.read("bankAccounts/BDE-USD").isDefault,false);
+});
+
+test("bank analytic records must use the bank control account and Egyptian pounds as program default",async()=>{
+ const harness=makeHarness();
+ await assert.rejects(()=>harness.invoke({
+  action:"saveMaster",kind:"bankAccounts",
+  item:{code:"BANK-WRONG",name:"حساب غير مرتبط بالبنوك",accountCode:"1110",currency:"EGP"}
+ }),/الأستاذ التحليلي للبنوك/);
+ await assert.rejects(()=>harness.invoke({
+  action:"saveMaster",kind:"bankAccounts",
+  item:{code:"BANK-USD-DEFAULT",name:"حساب دولار افتراضي",accountCode:"1120",currency:"USD",isDefault:true}
+ }),/بالجنيه المصري/);
+});
