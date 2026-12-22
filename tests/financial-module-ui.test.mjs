@@ -272,7 +272,7 @@ test("refundable third-party deposit opening balances require due dates and the 
   assert.match(source,/dueCollectionFilter/);
   assert.match(source,/شاشة متابعة ورقابة فقط، مستقلة عن الخزينة والتحصيل والسداد/);
   assert.match(source,/لا تُنشأ سندات أو قيود من هذه الشاشة/);
-  const dueScreen=source.slice(source.indexOf("const renderDueCollections=()=>"),source.indexOf("\\n let content=null;",source.indexOf("const renderDueCollections=()=>")));
+  const dueScreen=source.slice(source.indexOf("const renderDueCollections=()=>"),source.indexOf(" let content=null;",source.indexOf("const renderDueCollections=()=>")));
   assert.doesNotMatch(dueScreen,/submitDueCollection|تسجيل تحصيل/);
   assert.match(apiSource,/if\(res==="dueCollections"\)/);
   assert.match(apiSource,/buildFinancialDueCollections/);
