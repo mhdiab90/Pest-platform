@@ -5902,7 +5902,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
    if(Array.isArray(doc.journalLines)&&doc.journalLines.length){
     const centers=(await adminRead("costCenters"))||{},editedLines=normalizeJournalAnalyticLines(doc.journalLines,chart).map(line=>String(line.accountCode)==="1120"?{...line,partyType:"bankAccount",partyId:DEFAULT_BANK_ACCOUNT_CODE,partyName:"بنك تنمية الصادرات المصري — جنيه مصري"}:line),editedCheck=validateJournal({date:doc.date,description:doc.description,lines:editedLines},chart,centers);
     if(editedCheck.errors.length)throw new Error("القيد المعدل غير صالح: "+editedCheck.errors.join("؛ "));
-    const incoming=["customer_receipt","supplier_refund","other_receipt","vat_refund","bank_to_cash","employee_custody_return","employee_advance_recovery"];||(movement==="other"&&doc.cashDirection==="in"),cashDelta=editedLines.filter(line=>String(line.accountCode)===cash).reduce((sum,line)=>sum+Number(line.debit||0)-Number(line.credit||0),0);
+    const incoming=["customer_receipt","supplier_refund","other_receipt","vat_refund","bank_to_cash","employee_custody_return","employee_advance_recovery"].includes(movement)||(movement==="other"&&doc.cashDirection==="in"),cashDelta=editedLines.filter(line=>String(line.accountCode)===cash).reduce((sum,line)=>sum+Number(line.debit||0)-Number(line.credit||0),0);
     if(Math.abs(cashDelta-(incoming?amount:-amount))>0.01)throw new Error("القيد المعدل لا يطابق مبلغ السند واتجاه الخزينة.");
     if(doc.linkedInvoiceId){
      const partyType=movement==="customer_receipt"?"customer":"vendor",controlCode=movement==="customer_receipt"?"1210":"281";
