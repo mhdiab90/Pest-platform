@@ -2816,7 +2816,7 @@ const analyticPartyLabel=type=>({customer:"العميل",vendor:"المورد",e
    h("input",{type:type||"text",value:value==null?"":value,onChange:event=>onChange(event.target.value),disabled:!editable,step:"any",className:"mt-0.5 h-8 w-full min-w-0 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-normal text-slate-800 focus:border-blue-500 focus:outline-none"})
   );
   const lineCards=lines.map((line,index)=>{
-   const account=posting.find(item=>String(item.code)===String(line.accountCode)),analyticType=analyticTypeForAccount(account,line),analyticOptions=analyticType?analyticPartyOptions(analyticType,line.accountCode,line.partyId):[];
+   const account=posting.find(item=>String(item.code)===String(line.accountCode)),analyticType=analyticTypeForAccount(account,line),analyticOptions=analyticType?journalAnalyticPartyOptions(analyticType,line.accountCode,line.partyId):[];
    return h("div",{key:index,className:"grid grid-cols-1 md:grid-cols-12 gap-2 rounded-xl border bg-slate-50 p-3"},
     h("div",{className:"md:col-span-3 min-w-0"},selectWithAdd("كود / اسم الحساب",line.accountCode||"",value=>{
      const selectedAccount=posting.find(item=>String(item.code)===String(value));
