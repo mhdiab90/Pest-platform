@@ -198,7 +198,7 @@ function journalUpdates(j){
 
 export function buildFinancialDueCollections(journals,chart,asOfDate){
  const candidates=[],groupBalances=new Map();
- const validDate=value=>/^\\d{4}-\\d{2}-\\d{2}$/.test(String(value||""))&&Number.isFinite(Date.parse(String(value)+"T00:00:00Z"));
+ const validDate=value=>{const text=String(value||"");if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(text))return false;const parsed=new Date(text+"T00:00:00Z");return Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===text;};
  Object.entries(journals||{}).forEach(([key,journal])=>{
   if(!journal||journal.status!=="posted"||!Array.isArray(journal.lines))return;
   journal.lines.forEach((line,index)=>{
