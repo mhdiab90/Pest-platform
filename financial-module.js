@@ -5437,9 +5437,9 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
    renderReviewJournalEditor()
   ));
  const renderCash=()=>{
-  const movementLabels={customer_receipt:"تحصيل من عميل",supplier_payment:"سداد إلى مورد",employee_custody:"العهد — تسليم عهدة لموظف",employee_advance:"السلف — صرف سلفة لموظف",employee_custody_return:"استرداد عهدة من موظف",employee_advance_recovery:"تحصيل سلفة من موظف",supplier_refund:"استلام رد من مورد",customer_refund:"رد مبلغ إلى عميل",other_receipt:"استلام نقدية / إيراد آخر",other_payment:"مصروف / مدفوعات أخرى",tax_payment:"سداد ضريبة (قيمة مضافة / خصم وإضافة)",vat_refund:"استرداد قيمة مضافة",cash_to_bank:"إيداع نقدية بالبنك",bank_to_cash:"سحب نقدية من البنك",other:"أخرى",employee_advance_expense:"سلفة كمصروف لموظف"};
+  const movementLabels={customer_receipt:"تحصيل من عميل",supplier_payment:"سداد إلى مورد",employee_custody:"العهد — تسليم عهدة لموظف",employee_advance:"السلف — صرف سلفة لموظف",employee_custody_return:"استرداد عهدة من موظف",employee_advance_recovery:"تحصيل سلفة من موظف",supplier_refund:"استلام رد من مورد",customer_refund:"رد مبلغ إلى عميل",due_collection:"تحصيل استحقاق / تأمينات مستردة",other_receipt:"استلام نقدية / إيراد آخر",other_payment:"مصروف / مدفوعات أخرى",tax_payment:"سداد ضريبة (قيمة مضافة / خصم وإضافة)",vat_refund:"استرداد قيمة مضافة",cash_to_bank:"إيداع نقدية بالبنك",bank_to_cash:"سحب نقدية من البنك",other:"أخرى",employee_advance_expense:"سلفة كمصروف لموظف"};
   const movement=cash.movementType||"customer_receipt";
-  const incomingTypes=["customer_receipt","supplier_refund","other_receipt","vat_refund","bank_to_cash","employee_custody_return","employee_advance_recovery"];
+  const incomingTypes=["customer_receipt","supplier_refund","other_receipt","vat_refund","bank_to_cash","employee_custody_return","employee_advance_recovery","due_collection"];
   const outgoingTypes=["supplier_payment","customer_refund","other","other_payment","tax_payment","cash_to_bank","employee_custody","employee_advance","employee_advance_expense"];
   const cashMovementIncoming=doc=>incomingTypes.includes(doc&&doc.movementType)||(doc&&doc.movementType==="other"&&doc.cashDirection==="in");
   const activeEmployees=(userDirectory||[]).filter(u=>u.uid&&["active","نشط","مفعل","enabled"].includes(String(u.status||"").toLowerCase()));
@@ -5686,7 +5686,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
    h("div",{className:"flex justify-end"},button("كشف حساب الخزينة",openCashStatement,"primary",cashStatementRemoteLoading)),
    panel("تسجيل سند قبض أو صرف","الموظف يسجل الحركة فقط. النظام يقترح القيد ويراجع توازنه، ثم يرسله للمراجعة والاعتماد قبل ترحيل الأستاذ.",h("div",{className:"space-y-3"},
     h("div",{className:"grid md:grid-cols-3 gap-2"},
-     select("نوع الحركة",movement,v=>changeCash({movementType:v,partyId:"",partyName:"",employeeUid:"",employeeName:"",linkedInvoiceId:"",cashDirection:v==="other"?"out":cash.cashDirection}),Object.entries(movementLabels).map(([value,label])=>({value,label}))),
+     select("نوع الحركة",movement,v=>changeCash({movementType:v,partyId:"",partyName:"",employeeUid:"",employeeName:"",linkedInvoiceId:"",cashDirection:v==="other"?"out":cash.cashDirection}),Object.entries(movementLabels).filter(([value])=>value!=="due_collection").map(([value,label])=>({value,label}))),
      field("تاريخ السند",cash.date,v=>changeCash({date:v}),"date"),
      field("المبلغ بالجنيه",cash.amount,v=>changeCash({amount:v}),"number"),
      cashAccountSelect,bankSelect,counterparty,employeeSelect,partyInvoiceControl,otherDirectionSelect,employeeExpenseSelect,
@@ -9389,6 +9389,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
      const side=detail.side==="credit"?"credit":"debit";
      const line={accountCode:account.code,description:"رصيد افتتاحي",debit:side==="debit"?amount:0,credit:side==="credit"?amount:0};
      if(analytic){line.partyType=analyticType;line.partyId=String(detail.partyId);}
+     if(analyticType==="securityDepositParty"&&side==="debit"&&!dueDate){openingErrors.push("يجب تحديد تاريخ الاستحقاق لكل رصيد مدين في حساب التأمينات المستردة لدى الغير، السطر "+(index+1)+".");return;}
      if(dueDate)line.dueDate=dueDate;
      if(String(detail.checkNumber||"").trim())line.checkNumber=String(detail.checkNumber).trim();
      if(String(detail.dueReference||"").trim())line.dueReference=String(detail.dueReference).trim();
