@@ -42,6 +42,11 @@ const DEFAULT_PARTY_ADVANCE_ACCOUNTS = [
  {code:"1240",name:"دفعات مقدمة للموردين",type:"asset",nature:"debit",parentCode:"11",isControl:true,subledgerType:"vendor"},
  {code:"2130",name:"دفعات مقدمة من العملاء",type:"liability",nature:"credit",parentCode:"21",isControl:true,subledgerType:"customer"}
 ];
+const DEFAULT_BANK_ACCOUNT_CODE = "BDE-EGP";
+const DEFAULT_BANK_ACCOUNTS = [
+ {code:"BDE-EGP",name:"بنك تنمية الصادرات المصري — جنيه مصري",accountCode:"1120",currency:"EGP",isDefault:true,active:true},
+ {code:"BDE-USD",name:"بنك تنمية الصادرات — دولار أمريكي",accountCode:"1120",currency:"USD",isDefault:false,active:true}
+];
 const DEFAULT_CHEQUE_ACCOUNTS = [
  {code:"1130",name:"شيكات واردة تحت التحصيل",type:"asset",nature:"debit",parentCode:"11"},
  {code:"2140",name:"شيكات صادرة لم تقدم للبنك",type:"liability",nature:"credit",parentCode:"21"}
@@ -137,7 +142,7 @@ export const DEFAULT_FINANCE_ACCOUNTS = [
 {code:"1",name:"الأصول",type:"asset",nature:"debit",isGroup:true},
 {code:"11",name:"الأصول المتداولة",type:"asset",nature:"debit",isGroup:true,parentCode:"1"},
 {code:"1110",name:"الخزينة",type:"asset",nature:"debit",parentCode:"11",isControl:true},
-{code:"1120",name:"البنوك",type:"asset",nature:"debit",parentCode:"11",isControl:true},
+{code:"1120",name:"البنوك",type:"asset",nature:"debit",parentCode:"11",isControl:true,subledgerType:"bankAccount"},
 {code:"1210",name:"العملاء",type:"asset",nature:"debit",parentCode:"11",isControl:true,subledgerType:"customer"},
 {code:"1220",name:"العهد لدى العاملين",type:"asset",nature:"debit",parentCode:"11",isControl:true,subledgerType:"employeeCustody"},
 {code:"1230",name:"السلف لدى العاملين",type:"asset",nature:"debit",parentCode:"11",isControl:true,subledgerType:"employeeAdvance"},
@@ -493,7 +498,7 @@ function validateStockIssueApprovalFields(doc,chart){
 }
 function validateJournal(j,chart,centers){
  const errors=[],lines=Array.isArray(j.lines)?j.lines:[];if(lines.length<2)errors.push("القيد يجب أن يحتوي على سطرين على الأقل");
- lines.forEach((l,i)=>{const rawCode=String(l&&l.accountCode!=null?l.accountCode:"").trim(),a=chart[rawCode];if(rawCode.length>32)errors.push("السطر "+(i+1)+": كود الحساب أطول من 32 حرفًا");if(!a)errors.push("السطر "+(i+1)+": الحساب غير موجود");else if(a.isGroup||a.active===false)errors.push("السطر "+(i+1)+": الحساب غير قابل للترحيل");const d=Number(l.debit||0),c=Number(l.credit||0);if(!Number.isFinite(d)||!Number.isFinite(c)||d<0||c<0||((d>0)===(c>0)))errors.push("السطر "+(i+1)+": أدخل مدين أو دائن فقط");if(l.costCenterId&&!centers[l.costCenterId])errors.push("السطر "+(i+1)+": مركز التكلفة غير موجود");const requiredSubledgerType=a&&(a.subledgerType||(isRefundableThirdPartyDepositAccount(a)?"securityDepositParty":String(l.accountCode)==="2150"?"financingParty":""));if(requiredSubledgerType&&!String(l.partyId||"").trim()){const analyticLabel={customer:"العميل",vendor:"المورد",employeeCustody:"الموظف صاحب العهدة",employeeAdvance:"الموظف صاحب السلفة",partnerCurrentAccount:"الشريك",financingParty:"جهة التمويل أو الدائن",securityDepositParty:"جهة التأمينات المستردة"}[requiredSubledgerType]||"الطرف التحليلي";errors.push("السطر "+(i+1)+": يجب اختيار الطرف التحليلي ("+analyticLabel+") للحساب "+String(a.code||l.accountCode||"").trim().slice(0,32)+" — "+String(a.name||"").trim().slice(0,120)+".");}});
+ lines.forEach((l,i)=>{const rawCode=String(l&&l.accountCode!=null?l.accountCode:"").trim(),a=chart[rawCode];if(rawCode.length>32)errors.push("السطر "+(i+1)+": كود الحساب أطول من 32 حرفًا");if(!a)errors.push("السطر "+(i+1)+": الحساب غير موجود");else if(a.isGroup||a.active===false)errors.push("السطر "+(i+1)+": الحساب غير قابل للترحيل");const d=Number(l.debit||0),c=Number(l.credit||0);if(!Number.isFinite(d)||!Number.isFinite(c)||d<0||c<0||((d>0)===(c>0)))errors.push("السطر "+(i+1)+": أدخل مدين أو دائن فقط");if(l.costCenterId&&!centers[l.costCenterId])errors.push("السطر "+(i+1)+": مركز التكلفة غير موجود");const requiredSubledgerType=a&&(a.subledgerType||(isRefundableThirdPartyDepositAccount(a)?"securityDepositParty":String(l.accountCode)==="2150"?"financingParty":""));if(requiredSubledgerType&&!String(l.partyId||"").trim()){const analyticLabel={customer:"العميل",vendor:"المورد",employeeCustody:"الموظف صاحب العهدة",employeeAdvance:"الموظف صاحب السلفة",partnerCurrentAccount:"الشريك",financingParty:"جهة التمويل أو الدائن",securityDepositParty:"جهة التأمينات المستردة",bankAccount:"البنك"}[requiredSubledgerType]||"الطرف التحليلي";errors.push("السطر "+(i+1)+": يجب اختيار الطرف التحليلي ("+analyticLabel+") للحساب "+String(a.code||l.accountCode||"").trim().slice(0,32)+" — "+String(a.name||"").trim().slice(0,120)+".");}});
  const b=balance(lines);if(Math.abs(b.difference)>0.01)errors.push("القيد غير متوازن. الفرق: "+b.difference);return {errors,balance:b};
 }
 
@@ -936,6 +941,7 @@ function normalizeJournalAnalyticLines(lines,chart){
  return (Array.isArray(lines)?lines:[]).map(line=>{
   const account=chart[txt(line&&line.accountCode||"",32)];
   const analyticType=account&&(account.subledgerType||(isRefundableThirdPartyDepositAccount(account)?"securityDepositParty":String(line.accountCode)==="2150"?"financingParty":String(line.partyType||"")));
+  if(analyticType==="bankAccount"&&!String(line.partyId||"").trim())return {...line,partyType:analyticType,partyId:DEFAULT_BANK_ACCOUNT_CODE,partyName:"بنك تنمية الصادرات المصري — جنيه مصري"};
   return analyticType?{...line,partyType:analyticType}:{...line};
  });
 }
@@ -1424,6 +1430,20 @@ export async function handleFinancialRequest(ctx){
     }
     // Upgrade only the control/subledger metadata of an existing 2150 account.
     // Preserve its current name, type, nature, parent and all historical balances.
+    if(chart["1120"]&&(
+      chart["1120"].subledgerType!=="bankAccount"||chart["1120"].isControl!==true||chart["1120"].isGroup===true
+    )){
+     updates["chartOfAccounts/1120/subledgerType"]="bankAccount";
+     updates["chartOfAccounts/1120/isControl"]=true;
+     updates["chartOfAccounts/1120/isGroup"]=false;
+     chart["1120"]={...chart["1120"],subledgerType:"bankAccount",isControl:true,isGroup:false};
+    }
+    const existingBankAccounts=(await adminRead("bankAccounts"))||{};
+    for(const bank of DEFAULT_BANK_ACCOUNTS){
+     if(existingBankAccounts[bank.code])continue;
+     const savedBank={...bank,createdAt:Date.now(),createdBy:claims.sub,updatedAt:Date.now(),updatedBy:claims.sub};
+     updates["bankAccounts/"+bank.code]=savedBank;
+    }
     if(chart["2150"]&&(
       chart["2150"].subledgerType!=="financingParty"||
       chart["2150"].isControl!==true||
