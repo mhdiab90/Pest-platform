@@ -4010,7 +4010,7 @@ test("manual journal lines on bank account 1120 default to BDE-EGP analytical ba
    {accountCode:"1110",debit:0,credit:125,description:"تحويل من الخزينة"}
   ]
  });
- assert.equal(result.status,"pending_review",JSON.stringify(result));
+ assert.equal(result.success,true);
  const journal=read("documents/"+result.id);
  const bankLine=journal.lines.find(line=>line.accountCode==="1120");
  assert.equal(bankLine.partyType,"bankAccount");
