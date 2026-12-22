@@ -264,19 +264,20 @@ test("opening balances screen supports account and analytical party balances wit
   assert.match(source, /if\(tab==='openingBalances'\)content=renderOpeningBalances\(\)/);
 });
 
-test("refundable third-party deposit opening balances require due dates and the due screen can create reviewable collection receipts",()=>{
+test("refundable third-party deposit opening balances require due dates and the due screen is monitoring-only",()=>{
   assert.match(source,/field\("تاريخ الاستحقاق"/);
   assert.match(source,/analyticType==="securityDepositParty"&&side==="debit"&&!dueDate/);
   assert.match(source,/\['dueCollections','التحصيلات والاستحقاقات','Due Collections'\]/);
   assert.match(source,/const renderDueCollections=\(\)=>/);
-  assert.match(source,/button\("تسجيل تحصيل",\(\)=>openCollection\(item\)/);
-  assert.match(source,/action:"submitDueCollection"/);
-  assert.match(source,/movementLabels=\{[\s\S]*?due_collection:"تحصيل استحقاق \/ تأمينات مستردة"/);
-  assert.match(apiSource,/if\(action==="submitDueCollection"\)/);
-  assert.match(apiSource,/if\(movement==="due_collection"\)/);
+  assert.match(source,/dueCollectionFilter/);
+  assert.match(source,/شاشة متابعة ورقابة فقط، مستقلة عن الخزينة والتحصيل والسداد/);
+  assert.match(source,/لا تُنشأ سندات أو قيود من هذه الشاشة/);
+  const dueScreen=source.slice(source.indexOf("const renderDueCollections=()=>"),source.indexOf("\\n let content=null;",source.indexOf("const renderDueCollections=()=>")));
+  assert.doesNotMatch(dueScreen,/submitDueCollection|تسجيل تحصيل/);
+  assert.match(apiSource,/if\(res==="dueCollections"\)/);
+  assert.match(apiSource,/buildFinancialDueCollections/);
+  assert.doesNotMatch(apiSource,/action==="submitDueCollection"/);
   assert.match(apiSource,/يجب تحديد تاريخ الاستحقاق لكل رصيد مدين في حساب التأمينات المستردة/);
-  assert.match(apiSource,/مبلغ التحصيل أكبر من المتاح بعد استبعاد السندات المعلقة/);
-  assert.match(apiSource,/dueGroupKey:groupKey/);
 });
 
 test("daily journal entry combines header, lines and attachments in one editor panel", () => {
