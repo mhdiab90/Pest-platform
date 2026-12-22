@@ -1638,7 +1638,7 @@ export async function handleFinancialRequest(ctx){
     if(existing){existing.doc=doc;existing.journal=journal;existing.debit=debit;existing.credit=credit;existing.pending=false;existing.direction=debit>=credit?"in":"out";}
     else itemsByJournal.set(journalId,{doc,journalId,journal,debit,credit,pending:false,direction:debit>=credit?"in":"out"});
    });
-   const cashIncoming=["customer_receipt","supplier_refund","other_receipt","vat_refund","bank_to_cash","employee_custody_return","employee_advance_recovery"];
+   const cashIncoming=["customer_receipt","supplier_refund","other_receipt","vat_refund","bank_to_cash","employee_custody_return","employee_advance_recovery","due_collection"];
    const cashPendingStatuses=["pending_review","duplicate_review","needs_correction","draft","assigned"];
    Object.entries(documentMap).forEach(([documentId,doc])=>{
     if(!doc||doc.type!=="cash"||String(doc.cashAccountCode||"1110")!==accountCode)return;
@@ -4964,6 +4964,7 @@ if(action==="submitStockIssue"){
   const dueAccountCode=String(sourceLine.accountCode||""),dueAccount=accounts[dueAccountCode],cashAccount=accounts[cashAccountCode];
   if(!dueAccount||dueAccount.type!=="asset"||dueAccount.active===false||dueAccount.isGroup)throw new Error("حساب الاستحقاق المصدر ليس حساب أصول فعالًا قابلًا للترحيل.");
   if(!cashAccount||cashAccount.type!=="asset"||cashAccount.active===false||cashAccount.isGroup||!(cashAccount.isCash===true||cashAccount.isBank===true||["1110","1120"].includes(cashAccountCode)||/خزين|نقدية|بنك|cash|bank/i.test(String(cashAccount.name||""))))throw new Error("اختر حساب خزينة أو بنك فعالًا لاستلام التحصيل.");
+  if(cashAccountCode===dueAccountCode)throw new Error("يجب أن يكون حساب استلام التحصيل مختلفًا عن حساب الاستحقاق.");
   const allDocuments=documents||{},allJournals=journals||{},pendingStatuses=new Set(["pending_review","duplicate_review","needs_correction","draft","assigned"]);
   let collected=0,pending=0;
   for(const receipt of Object.values(allDocuments)){
@@ -5398,7 +5399,7 @@ if(action==="submitStockIssue"){
    const chart=(await adminRead("chartOfAccounts"))||{},centers=(await adminRead("costCenters"))||{},lines=normalizeJournalAnalyticLines(body.journalLines,chart);
    const validation=validateJournal({date:previous.date,description:previous.description,lines},chart,centers);
    if(validation.errors.length)throw new Error("القيد المقترح غير صالح: "+validation.errors.join("؛ "));
-   const incoming=["customer_receipt","supplier_refund","other_receipt","vat_refund","bank_to_cash","employee_custody_return","employee_advance_recovery"].includes(previous.movementType)||(previous.movementType==="other"&&previous.cashDirection==="in");
+   const incoming=["customer_receipt","supplier_refund","other_receipt","vat_refund","bank_to_cash","employee_custody_return","employee_advance_recovery","due_collection"].includes(previous.movementType)||(previous.movementType==="other"&&previous.cashDirection==="in");
    const cashDelta=lines.filter(line=>String(line.accountCode)===String(previous.cashAccountCode||"1110")).reduce((sum,line)=>sum+Number(line.debit||0)-Number(line.credit||0),0);
    if(Math.abs(cashDelta-(incoming?num(previous.amount):-num(previous.amount)))>0.01)throw new Error("قيمة حساب الخزينة في القيد لا تطابق مبلغ السند أو اتجاهه.");
    if(previous.movementType==="employee_advance_expense"){
