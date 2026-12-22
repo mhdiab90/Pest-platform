@@ -9351,7 +9351,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   let openingDebit=0,openingCredit=0;
   const amountOf=value=>{if(value===undefined||value===null||String(value).trim()==="")return 0;return Number(value);};
   openingAccounts.forEach(account=>{
-   const analytic=Boolean(account.subledgerType),cheque=["1130","2140"].includes(String(account.code)),tracked=analytic||cheque;
+   const analyticType=analyticTypeForAccount(account,{}),analytic=Boolean(analyticType),cheque=["1130","2140"].includes(String(account.code)),tracked=analytic||cheque;
    if(tracked){
     (openingBalanceDetails[account.code]||[]).forEach((detail,index)=>{
      const hasData=Boolean(String(detail.partyId||"").trim()||String(detail.amount||"").trim()||String(detail.dueDate||"").trim()||String(detail.checkNumber||"").trim()||String(detail.dueReference||"").trim());
@@ -9363,7 +9363,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
      if(dueDate&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(dueDate)){openingErrors.push("تاريخ الاستحقاق غير صحيح في حساب "+account.code+"، السطر "+(index+1)+".");return;}
      const side=detail.side==="credit"?"credit":"debit";
      const line={accountCode:account.code,description:"رصيد افتتاحي",debit:side==="debit"?amount:0,credit:side==="credit"?amount:0};
-     if(analytic){line.partyType=account.subledgerType;line.partyId=String(detail.partyId);}
+     if(analytic){line.partyType=analyticType;line.partyId=String(detail.partyId);}
      if(dueDate)line.dueDate=dueDate;
      if(String(detail.checkNumber||"").trim())line.checkNumber=String(detail.checkNumber).trim();
      if(String(detail.dueReference||"").trim())line.dueReference=String(detail.dueReference).trim();
@@ -9383,7 +9383,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   const openingDateInvalid=Boolean(accountingStartMonth&&/^(\d{4})-(\d{2})$/.test(accountingStartMonth)&&openingBalanceDate>=accountingStartMonth+"-01");
   const updateOpeningDetail=(code,index,patch)=>setOpeningBalanceDetails(previous=>Object.assign({},previous,{[code]:(previous[code]||[]).map((row,rowIndex)=>rowIndex===index?Object.assign({},row,patch):row)}));
   const detailAccount=openingAccounts.find(account=>String(account.code)===String(openingDetailAccount));
-  const detailAccountAnalytic=Boolean(detailAccount&&detailAccount.subledgerType),detailAccountCheque=Boolean(detailAccount&&["1130","2140"].includes(String(detailAccount.code)));
+  const detailAccountAnalyticType=detailAccount?analyticTypeForAccount(detailAccount,{}):"",detailAccountAnalytic=Boolean(detailAccountAnalyticType),detailAccountCheque=Boolean(detailAccount&&["1130","2140"].includes(String(detailAccount.code)));
   const detailModal=detailAccount?h("div",{className:"fixed inset-0 z-[180] flex items-center justify-center bg-slate-950/60 p-3",onClick:()=>{setOpeningDetailAccount("");setJournalPickerOpen({});}},
    h("section",{className:"w-full max-w-5xl max-h-[92vh] overflow-auto rounded-2xl bg-white p-4 md:p-5 shadow-2xl space-y-3",onClick:event=>event.stopPropagation()},
     h("div",{className:"flex flex-wrap items-center justify-between gap-3"},
@@ -9392,7 +9392,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
     ),
     h("div",{className:"space-y-2"},
      ...(openingBalanceDetails[detailAccount.code]||[]).map((detail,index)=>h("div",{key:detailAccount.code+"-"+index,className:"grid grid-cols-1 md:grid-cols-12 gap-2 items-end rounded-xl border bg-slate-50 p-3"},
-      h("div",{className:"md:col-span-4"},detailAccountAnalytic?analyticPickerWithAdd("الطرف التحليلي",detailAccount.subledgerType,detail.partyId||"",value=>updateOpeningDetail(detailAccount.code,index,{partyId:value}),openingAnalyticOptions(detailAccount.subledgerType,detailAccount.code,detail.partyId),"opening-balance-"+detailAccount.code+"-"+index):field("رقم الشيك",detail.checkNumber||"",value=>updateOpeningDetail(detailAccount.code,index,{checkNumber:value}))),
+      h("div",{className:"md:col-span-4"},detailAccountAnalytic?analyticPickerWithAdd("الطرف التحليلي",detailAccountAnalyticType,detail.partyId||"",value=>updateOpeningDetail(detailAccount.code,index,{partyId:value}),openingAnalyticOptions(detailAccountAnalyticType,detailAccount.code,detail.partyId),"opening-balance-"+detailAccount.code+"-"+index):field("رقم الشيك",detail.checkNumber||"",value=>updateOpeningDetail(detailAccount.code,index,{checkNumber:value}))),
       h("div",{className:"md:col-span-2"},select("طبيعة الرصيد",detail.side||detailAccount.nature||"debit",value=>updateOpeningDetail(detailAccount.code,index,{side:value}),[{value:"debit",label:"مدين"},{value:"credit",label:"دائن"}])),
       h("div",{className:"md:col-span-2"},field("المبلغ",detail.amount||"",value=>updateOpeningDetail(detailAccount.code,index,{amount:value}),"number",{min:"0"})),
       h("div",{className:"md:col-span-2"},field("تاريخ الاستحقاق",detail.dueDate||"",value=>updateOpeningDetail(detailAccount.code,index,{dueDate:value}),"date")),
@@ -9407,7 +9407,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
    )
   ):null;
   const accountRows=visibleAccounts.map(account=>{
-   const analytic=Boolean(account.subledgerType),cheque=["1130","2140"].includes(String(account.code)),tracked=analytic||cheque,values=openingBalanceValues[account.code]||{},details=openingBalanceDetails[account.code]||[];
+   const analyticType=analyticTypeForAccount(account,{}),analytic=Boolean(analyticType),cheque=["1130","2140"].includes(String(account.code)),tracked=analytic||cheque,values=openingBalanceValues[account.code]||{},details=openingBalanceDetails[account.code]||[];
    const accountDebit=tracked?details.reduce((sum,row)=>sum+(row.side==="credit"?0:Math.max(0,amountOf(row.amount)||0)),0):Math.max(0,amountOf(values.debit)||0);
    const accountCredit=tracked?details.reduce((sum,row)=>sum+(row.side==="credit"?Math.max(0,amountOf(row.amount)||0):0),0):Math.max(0,amountOf(values.credit)||0);
    return h("div",{key:account.code,className:"grid grid-cols-1 md:grid-cols-12 gap-3 items-end rounded-xl border border-slate-200 bg-white p-3"},
@@ -9416,7 +9416,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
      h("div",{className:"mt-1 flex flex-wrap gap-2 text-xs text-slate-500"},
       h("span",null,({asset:"أصول",liability:"التزامات",equity:"حقوق ملكية",revenue:"إيرادات",expense:"مصروفات"}[account.type]||account.type)),
       h("span",null,account.nature==="credit"?"طبيعته دائن":"طبيعته مدين"),
-      analytic?h("span",{className:"font-bold text-indigo-700"},"تحليلي: "+analyticPartyLabel(account.subledgerType)):cheque?h("span",{className:"font-bold text-indigo-700"},"حساب شيكات — متابعة الاستحقاق"):null
+      analytic?h("span",{className:"font-bold text-indigo-700"},"تحليلي: "+analyticPartyLabel(analyticType)):cheque?h("span",{className:"font-bold text-indigo-700"},"حساب شيكات — متابعة الاستحقاق"):null
      )
     ),
     h("div",{className:"md:col-span-2"},
