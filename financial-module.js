@@ -536,7 +536,7 @@ function FinanceModule(props){
  React.useEffect(()=>{if(!Object.values(journalPickerOpen).some(Boolean))return;const reposition=()=>{const roots=Array.from(document.querySelectorAll('[data-finance-picker-root]')),positions={};roots.forEach(root=>{const key=root.getAttribute('data-finance-picker-key');if(!key||!journalPickerOpen[key])return;const input=root.querySelector('input');if(input&&input.isConnected!==false&&typeof input.getBoundingClientRect==='function')positions[key]=financePickerPosition(input);});if(Object.keys(positions).length)setJournalPickerAnchor(old=>Object.assign({},old,positions));};reposition();window.addEventListener('resize',reposition);window.addEventListener('scroll',reposition,true);const viewport=window.visualViewport;if(viewport){viewport.addEventListener('resize',reposition);viewport.addEventListener('scroll',reposition);}return()=>{window.removeEventListener('resize',reposition);window.removeEventListener('scroll',reposition,true);if(viewport){viewport.removeEventListener('resize',reposition);viewport.removeEventListener('scroll',reposition);}};},[journalPickerOpen]);
  const [openingBalanceDate,setOpeningBalanceDate]=React.useState(''),[openingBalanceValues,setOpeningBalanceValues]=React.useState({}),[openingBalanceDetails,setOpeningBalanceDetails]=React.useState({}),[openingDetailAccount,setOpeningDetailAccount]=React.useState(''),[openingAccountSearch,setOpeningAccountSearch]=React.useState('');
  const [dueCollectionItems,setDueCollectionItems]=React.useState([]),[dueCollectionsLoading,setDueCollectionsLoading]=React.useState(false);
- const [dueCollectionTarget,setDueCollectionTarget]=React.useState(null),[dueCollectionAmount,setDueCollectionAmount]=React.useState(""),[dueCollectionDate,setDueCollectionDate]=React.useState(today()),[dueCollectionCashAccount,setDueCollectionCashAccount]=React.useState("1110"),[dueCollectionReference,setDueCollectionReference]=React.useState(""),[dueCollectionDescription,setDueCollectionDescription]=React.useState("");
+ const [dueCollectionSearch,setDueCollectionSearch]=React.useState(""),[dueCollectionFilter,setDueCollectionFilter]=React.useState("all");
  React.useEffect(()=>{
   const closeFinancePickers=event=>{
    const owner=event.target&&event.target.closest?event.target.closest('[data-finance-picker-root],[data-finance-picker-menu]'):null;
@@ -5437,9 +5437,9 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
    renderReviewJournalEditor()
   ));
  const renderCash=()=>{
-  const movementLabels={customer_receipt:"تحصيل من عميل",supplier_payment:"سداد إلى مورد",employee_custody:"العهد — تسليم عهدة لموظف",employee_advance:"السلف — صرف سلفة لموظف",employee_custody_return:"استرداد عهدة من موظف",employee_advance_recovery:"تحصيل سلفة من موظف",supplier_refund:"استلام رد من مورد",customer_refund:"رد مبلغ إلى عميل",due_collection:"تحصيل استحقاق / تأمينات مستردة",other_receipt:"استلام نقدية / إيراد آخر",other_payment:"مصروف / مدفوعات أخرى",tax_payment:"سداد ضريبة (قيمة مضافة / خصم وإضافة)",vat_refund:"استرداد قيمة مضافة",cash_to_bank:"إيداع نقدية بالبنك",bank_to_cash:"سحب نقدية من البنك",other:"أخرى",employee_advance_expense:"سلفة كمصروف لموظف"};
+  const movementLabels={customer_receipt:"تحصيل من عميل",supplier_payment:"سداد إلى مورد",employee_custody:"العهد — تسليم عهدة لموظف",employee_advance:"السلف — صرف سلفة لموظف",employee_custody_return:"استرداد عهدة من موظف",employee_advance_recovery:"تحصيل سلفة من موظف",supplier_refund:"استلام رد من مورد",customer_refund:"رد مبلغ إلى عميل",other_receipt:"استلام نقدية / إيراد آخر",other_payment:"مصروف / مدفوعات أخرى",tax_payment:"سداد ضريبة (قيمة مضافة / خصم وإضافة)",vat_refund:"استرداد قيمة مضافة",cash_to_bank:"إيداع نقدية بالبنك",bank_to_cash:"سحب نقدية من البنك",other:"أخرى",employee_advance_expense:"سلفة كمصروف لموظف"};
   const movement=cash.movementType||"customer_receipt";
-  const incomingTypes=["customer_receipt","supplier_refund","other_receipt","vat_refund","bank_to_cash","employee_custody_return","employee_advance_recovery","due_collection"];
+  const incomingTypes=["customer_receipt","supplier_refund","other_receipt","vat_refund","bank_to_cash","employee_custody_return","employee_advance_recovery"];
   const outgoingTypes=["supplier_payment","customer_refund","other","other_payment","tax_payment","cash_to_bank","employee_custody","employee_advance","employee_advance_expense"];
   const cashMovementIncoming=doc=>incomingTypes.includes(doc&&doc.movementType)||(doc&&doc.movementType==="other"&&doc.cashDirection==="in");
   const activeEmployees=(userDirectory||[]).filter(u=>u.uid&&["active","نشط","مفعل","enabled"].includes(String(u.status||"").toLowerCase()));
@@ -5686,7 +5686,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
    h("div",{className:"flex justify-end"},button("كشف حساب الخزينة",openCashStatement,"primary",cashStatementRemoteLoading)),
    panel("تسجيل سند قبض أو صرف","الموظف يسجل الحركة فقط. النظام يقترح القيد ويراجع توازنه، ثم يرسله للمراجعة والاعتماد قبل ترحيل الأستاذ.",h("div",{className:"space-y-3"},
     h("div",{className:"grid md:grid-cols-3 gap-2"},
-     select("نوع الحركة",movement,v=>changeCash({movementType:v,partyId:"",partyName:"",employeeUid:"",employeeName:"",linkedInvoiceId:"",cashDirection:v==="other"?"out":cash.cashDirection}),Object.entries(movementLabels).filter(([value])=>value!=="due_collection").map(([value,label])=>({value,label}))),
+     select("نوع الحركة",movement,v=>changeCash({movementType:v,partyId:"",partyName:"",employeeUid:"",employeeName:"",linkedInvoiceId:"",cashDirection:v==="other"?"out":cash.cashDirection}),Object.entries(movementLabels).map(([value,label])=>({value,label}))),
      field("تاريخ السند",cash.date,v=>changeCash({date:v}),"date"),
      field("المبلغ بالجنيه",cash.amount,v=>changeCash({amount:v}),"number"),
      cashAccountSelect,bankSelect,counterparty,employeeSelect,partyInvoiceControl,otherDirectionSelect,employeeExpenseSelect,
@@ -9511,83 +9511,49 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
 };
 
  const renderDueCollections=()=>{
-  const todayDate=today(),items=(dueCollectionItems||[]).slice().sort((a,b)=>String(a.dueDate||"").localeCompare(String(b.dueDate||""))),receivableTotal=items.filter(item=>item.direction==="receivable").reduce((sum,item)=>sum+n(item.remainingAmount),0),payableTotal=items.filter(item=>item.direction==="payable").reduce((sum,item)=>sum+n(item.remainingAmount),0),dueCount=items.filter(item=>String(item.dueDate||"")<=todayDate).length;
-  const cashOptions=posting.filter(account=>account&&account.type==="asset"&&!account.isGroup&&account.active!==false&&(String(account.code)==="1110"||String(account.code)==="1120"||account.isCash===true||account.isBank===true||/خزين|نقدية|بنك|cash|bank/i.test(String(account.name||"")))).map(account=>({value:String(account.code),label:String(account.code)+" — "+String(account.name||"")}));
-  const openCollection=item=>{
-   setDueCollectionTarget(item);
-   setDueCollectionAmount(String(item.remainingAmount||""));
-   setDueCollectionDate(todayDate);
-   setDueCollectionCashAccount(cashOptions.some(option=>option.value==="1110")?"1110":cashOptions[0]&&cashOptions[0].value||"");
-   setDueCollectionReference(String(item.reference||item.checkNumber||""));
-   setDueCollectionDescription("تحصيل استحقاق "+String(item.accountCode||"")+" — "+String(item.partyName||item.partyId||item.journalNumber||""));
-   setError("");
-  };
-  const submitCollection=async()=>{
-   const target=dueCollectionTarget,amount=n(dueCollectionAmount);
-   if(!target){setError("حدد بند الاستحقاق المراد تحصيله.");return;}
-   if(!dueCollectionDate){setError("أدخل تاريخ التحصيل.");return;}
-   if(!dueCollectionCashAccount){setError("اختر حساب الخزينة أو البنك الذي استلم التحصيل.");return;}
-   if(amount<=0){setError("أدخل مبلغ تحصيل أكبر من صفر.");return;}
-   if(amount>n(target.remainingAmount)+0.01){setError("مبلغ التحصيل أكبر من المتبقي الظاهر على هذا البند.");return;}
-   setBusy(true);setError("");
-   try{
-    const result=await api("","POST",{
-     action:"submitDueCollection",
-     dueSourceJournalId:target.journalId,
-     dueSourceLineNo:target.lineNo,
-     amount,date:dueCollectionDate,cashAccountCode:dueCollectionCashAccount,
-     reference:dueCollectionReference,description:dueCollectionDescription
-    });
-    setNotice("تم إنشاء سند التحصيل "+String(result.documentNumber||result.id)+" وإرساله إلى المراجعة. لن ينخفض رصيد الاستحقاق في كشف المتابعة إلا بعد اعتماد السند وترحيل قيده.");
-    setDueCollectionTarget(null);
-    await loadDueCollections(true);
-   }catch(error){setError(error.message||String(error));}
-   finally{setBusy(false);}
-  };
-  const listRows=items.map(item=>{
-   const delta=Math.round((Date.parse(todayDate+"T00:00:00Z")-Date.parse(String(item.dueDate)+"T00:00:00Z"))/86400000),isDue=delta>=0,collectDue=item.direction==="receivable"&&isDue,kind=item.kind==="incomingCheque"?"شيك وارد":item.kind==="outgoingCheque"?"شيك صادر":item.direction==="receivable"?"تحصيل مستحق لنا":"مستحق علينا",statusLabel=delta>0?"متأخر "+delta+" يوم":delta===0?"مستحق اليوم":"قادم";
+  const todayDate=today(),allItems=(dueCollectionItems||[]).slice().sort((a,b)=>String(a.dueDate||"").localeCompare(String(b.dueDate||""))||String(a.journalDate||"").localeCompare(String(b.journalDate||""))),query=normalizeMatch(dueCollectionSearch||"");
+  const matched=allItems.filter(item=>{
+   const text=normalizeMatch([item.dueDate,item.kind,item.accountCode,item.accountName,item.partyId,item.partyName,item.checkNumber,item.reference,item.journalNumber,item.description].join(" "));
+   if(query&&!text.includes(query))return false;
+   if(dueCollectionFilter==="receivable"&&item.direction!=="receivable")return false;
+   if(dueCollectionFilter==="payable"&&item.direction!=="payable")return false;
+   if(dueCollectionFilter==="overdue"&&!(String(item.dueDate||"")<todayDate&&n(item.remainingAmount)>0.005))return false;
+   if(dueCollectionFilter==="dueToday"&&String(item.dueDate||"")!==todayDate)return false;
+   return true;
+  });
+  const receivableTotal=matched.filter(item=>item.direction==="receivable").reduce((sum,item)=>sum+n(item.remainingAmount),0);
+  const payableTotal=matched.filter(item=>item.direction==="payable").reduce((sum,item)=>sum+n(item.remainingAmount),0);
+  const overdueTotal=matched.filter(item=>String(item.dueDate||"")<todayDate).reduce((sum,item)=>sum+n(item.remainingAmount),0);
+  const dueCount=matched.filter(item=>String(item.dueDate||"")<=todayDate&&n(item.remainingAmount)>0.005).length;
+  const listRows=matched.map(item=>{
+   const delta=Math.round((Date.parse(todayDate+"T00:00:00Z")-Date.parse(String(item.dueDate)+"T00:00:00Z"))/86400000),isDue=delta>=0,collectDue=item.direction==="receivable"&&isDue,kind=item.kind==="incomingCheque"?"شيك وارد":item.kind==="outgoingCheque"?"شيك صادر":item.direction==="receivable"?"مبلغ مستحق لنا":"مبلغ مستحق علينا",statusLabel=delta>0?"متأخر "+delta+" يوم":delta===0?"مستحق اليوم":"قادم";
    return h("tr",{key:String(item.journalId)+"-"+String(item.lineNo),className:collectDue?"bg-emerald-50 text-emerald-900":isDue?"bg-amber-50 text-amber-900":"border-t"},
     h("td",{className:"p-2 font-bold whitespace-nowrap"},item.dueDate||"—"),
     h("td",{className:"p-2 whitespace-nowrap"},kind),
     h("td",{className:"p-2 min-w-[180px]"},String(item.accountCode||"")+" — "+String(item.accountName||"")),
     h("td",{className:"p-2 min-w-[150px]"},item.partyName||item.partyId||"—"),
-    h("td",{className:"p-2 whitespace-nowrap"},item.checkNumber||item.reference||item.journalNumber||"—"),
+    h("td",{className:"p-2 whitespace-nowrap"},item.checkNumber||item.reference||"—"),
     h("td",{className:"p-2 text-end whitespace-nowrap"},fmt(item.amount)),
     h("td",{className:"p-2 text-end whitespace-nowrap font-extrabold"},fmt(item.remainingAmount)),
     h("td",{className:"p-2 whitespace-nowrap font-bold"},collectDue?h("span",{className:"text-emerald-700"},"مطلوب التحصيل · "+statusLabel):statusLabel),
-    h("td",{className:"p-2 whitespace-nowrap"},item.journalNumber||"—"),
-    h("td",{className:"p-2 whitespace-nowrap"},item.direction==="receivable"?button("تسجيل تحصيل",()=>openCollection(item),"primary",!canFinance("cash","add")||n(item.remainingAmount)<=0.005):"—")
+    h("td",{className:"p-2 whitespace-nowrap"},item.journalNumber||"—")
    );
   });
-  const modal=dueCollectionTarget?h("div",{className:"fixed inset-0 z-[190] flex items-center justify-center bg-slate-950/60 p-3",onClick:()=>setDueCollectionTarget(null)},
-   h("section",{className:"w-full max-w-2xl rounded-2xl bg-white p-4 md:p-5 shadow-2xl space-y-3",onClick:event=>event.stopPropagation()},
-    h("div",{className:"flex items-center justify-between gap-3"},
-     h("div",null,h("h3",{className:"text-lg font-extrabold"},"تسجيل تحصيل استحقاق"),h("p",{className:"text-xs text-slate-500"},String(dueCollectionTarget.accountCode||"")+" — "+String(dueCollectionTarget.partyName||dueCollectionTarget.partyId||dueCollectionTarget.journalNumber||""))),
-     button("إغلاق",()=>setDueCollectionTarget(null),"muted")
-    ),
-    h("div",{className:"grid grid-cols-1 sm:grid-cols-2 gap-3"},
-     h("div",{className:"rounded-lg bg-slate-50 border p-3"},h("div",{className:"text-xs text-slate-500"},"المتبقي المستحق"),h("div",{className:"font-extrabold tabular-nums"},fmt(dueCollectionTarget.remainingAmount))),
-     h("div",{className:"rounded-lg bg-slate-50 border p-3"},h("div",{className:"text-xs text-slate-500"},"تاريخ الاستحقاق"),h("div",{className:"font-extrabold"},dueCollectionTarget.dueDate||"—"))
-    ),
-    field("تاريخ التحصيل",dueCollectionDate,setDueCollectionDate,"date"),
-    field("مبلغ التحصيل",dueCollectionAmount,setDueCollectionAmount,"number",{min:"0",max:String(dueCollectionTarget.remainingAmount||0),step:"0.01"}),
-    select("حساب استلام النقدية / البنك",dueCollectionCashAccount,setDueCollectionCashAccount,cashOptions,"due-collection-cash-account"),
-    field("رقم الإيصال / المرجع",dueCollectionReference,setDueCollectionReference),
-    field("البيان",dueCollectionDescription,setDueCollectionDescription),
-    h("div",{className:"rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"},"سيُنشأ سند وارد للمراجعة. عند اعتماده سيُسجل من حـ/ الخزينة أو البنك إلى حـ/ "+String(dueCollectionTarget.accountCode||"")+" مع الحفاظ على نفس الطرف التحليلي. لا يُعامل التحصيل كإيراد."),
-    h("div",{className:"flex justify-end gap-2"},button("إلغاء",()=>setDueCollectionTarget(null),"muted"),button(busy?"جارٍ الحفظ...":"إنشاء سند التحصيل وإرساله للمراجعة",submitCollection,"primary",busy))
-   )
-  ):null;
   return h("div",{className:"space-y-4"},
    h("div",{className:"flex flex-wrap items-center justify-between gap-2"},
-    h("div",null,h("h3",{className:"text-lg font-extrabold text-slate-800"},"التحصيلات والاستحقاقات"),h("p",{className:"text-xs text-slate-500"},"تُعرض الحركات المعتمدة فقط، مرتبة من أقرب تاريخ استحقاق. يمكن تسجيل تحصيل جزئي أو كامل من نفس الشاشة.")),
+    h("div",null,h("h3",{className:"text-lg font-extrabold text-slate-800"},"التحصيلات والاستحقاقات"),h("p",{className:"text-xs text-slate-500"},"شاشة متابعة ورقابة فقط، مستقلة عن الخزينة والتحصيل والسداد. تُحدّث الأرصدة بعد اعتماد وترحيل قيود التحصيل أو السداد من شاشاتها المختصة.")),
     button(dueCollectionsLoading?"جارٍ التحديث...":"تحديث القائمة",()=>void loadDueCollections(false),"muted",dueCollectionsLoading)
    ),
-   h("div",{className:"grid grid-cols-1 sm:grid-cols-3 gap-3"},metric("مطلوب تحصيله",moneyLabel(receivableTotal)),metric("مستحق علينا",moneyLabel(payableTotal)),metric("حركات وصلت للاستحقاق",String(dueCount))),
-   dueCount?h("div",{className:"rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-bold text-emerald-800"},"يوجد "+dueCount+" حركة وصلت إلى تاريخ الاستحقاق. تظهر مستحقات التحصيل باللون الأخضر، مرتبة حسب الأقدم أولًا."):null,
-   panel("قائمة التحصيلات والشيكات والتأمينات","تشمل الشيكات الواردة والصادرة، مديونيات العملاء والموردين، والأرصدة التحليلية مثل التأمينات المستردة لدى الغير متى أُدخل لها تاريخ استحقاق.",h("div",{className:"overflow-x-auto"},table(["تاريخ الاستحقاق","النوع","الحساب","الطرف","رقم الشيك / المرجع","القيمة الأصلية","المتبقي","الحالة","رقم القيد","الإجراء"],listRows,{maxHeight:"min(65dvh,700px)",minHeight:"180px"}))),
-   !items.length&&!dueCollectionsLoading?h("div",{className:"rounded-xl border border-dashed p-5 text-center text-sm text-slate-500"},"لا توجد حركات معتمدة لها تاريخ استحقاق ومتَبقٍ قائم حاليًا."):null,
-   modal
+   h("div",{className:"grid grid-cols-1 sm:grid-cols-3 gap-3"},metric("المتبقي المستحق لنا",moneyLabel(receivableTotal)),metric("المتبقي المستحق علينا",moneyLabel(payableTotal)),metric("إجمالي المتأخرات",moneyLabel(overdueTotal))),
+   dueCount?h("div",{className:"rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-bold text-amber-900"},"يوجد "+dueCount+" بندًا وصل أو تجاوز تاريخ استحقاقه، ويحتاج إلى المتابعة."):null,
+   panel("سجل متابعة الاستحقاقات","يعرض البنود المستحقة المفتوحة فقط من القيود المرحلة، بما في ذلك التأمينات المستردة لدى الغير والشيكات ومديونيات العملاء والموردين. لا تُنشأ سندات أو قيود من هذه الشاشة.",h("div",{className:"space-y-3"},
+    h("div",{className:"grid grid-cols-1 md:grid-cols-2 gap-2"},
+     field("بحث بالحساب أو الجهة أو المرجع أو رقم القيد",dueCollectionSearch,setDueCollectionSearch,"search"),
+     select("نوع المتابعة",dueCollectionFilter,setDueCollectionFilter,[{value:"all",label:"كل الاستحقاقات"},{value:"receivable",label:"مستحق لنا / مطلوب تحصيله"},{value:"payable",label:"مستحق علينا / مطلوب سداده"},{value:"overdue",label:"المتأخرات فقط"},{value:"dueToday",label:"مستحق اليوم"}],"due-collection-monitor-filter")
+    ),
+    h("div",{className:"overflow-x-auto"},table(["تاريخ الاستحقاق","النوع","الحساب","الطرف / الجهة","رقم الشيك / المرجع","القيمة الأصلية","المتبقي","الحالة","رقم القيد"],listRows,{maxHeight:"min(65dvh,700px)",minHeight:"180px"})),
+    !matched.length&&!dueCollectionsLoading?h("div",{className:"rounded-xl border border-dashed p-5 text-center text-sm text-slate-500"},allItems.length?"لا توجد نتائج مطابقة للفلاتر المحددة.":"لا توجد حركات معتمدة لها تاريخ استحقاق ومتَبقٍ قائم حاليًا."):null
+   ),{expandedByDefault:true})
   );
  };
 
