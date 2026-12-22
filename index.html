@@ -7039,12 +7039,13 @@ function App(){
   function markRequestNotificationSeen(uid){setSeenRequestIds(old=>{const next=old.includes(uid)?old:[...old,uid];try{localStorage.setItem('pestSeenAdminRequests:'+currentUser.uid,JSON.stringify(next));}catch(err){console.warn('Could not save notification read state:',err);}return next;});}
   async function openNotification(item){
     setNotificationOpen(false);
-    if(item.type==='financialAssignment'||item.type==='financialAssignmentReturned'||item.type==='financialReviewRequired'){
+    if(item.type==='financialDueCollection'||item.type==='financialAssignment'||item.type==='financialAssignmentReturned'||item.type==='financialReviewRequired'){
       try{
         const notification=item.assignment||item.cashCustody;
         await db.ref('cashCustodyNotifications/'+currentUser.uid+'/'+notification.id).update({read:true,readAt:firebase.database.ServerValue.TIMESTAMP});
         setCashCustodyNotifications(old=>old.map(n=>n.id===notification.id?{...n,read:true}:n));
-        if(item.type==='financialAssignment')window.PEST_PENDING_FINANCE_ASSIGNMENT_ID=notification.assignmentId||notification.id;
+        if(item.type==='financialDueCollection')window.PEST_PENDING_FINANCE_DUE_COLLECTIONS='1';
+        else if(item.type==='financialAssignment')window.PEST_PENDING_FINANCE_ASSIGNMENT_ID=notification.assignmentId||notification.id;
         else if(item.type==='financialAssignmentReturned')window.PEST_PENDING_FINANCE_INVOICE_ID=notification.invoiceId||'';
         else window.PEST_PENDING_FINANCE_REVIEW_ID=notification.invoiceId||'';
         window.dispatchEvent(new Event('pest-finance-route'));navigateToTab('financial');
