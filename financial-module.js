@@ -6800,7 +6800,7 @@ const submitStockIssueDraft=async(issueId)=>{
   const partyList=activeMasterViewKind==="suppliers"?allVendors:allClients;
   const taxNo=p=>p.taxNumber||p.taxRegistrationNumber||p.registrationNumber||p.registrationNo||p.vatNumber||p.taxId||"—";
   const searchTerm=normalizeMatch(masterPartySearch);
-  const matches=row=>!searchTerm||normalizeMatch([row.code,row.name,row.companyName,row.legalName,row.phone,row.mobile,taxNo(row),row.type,row.parentCode,row._treePath,row.projectCode,row.taxType,row.itemType,row.groupCode,row.version].join(" ")).includes(searchTerm);
+  const matches=row=>!searchTerm||normalizeMatch([row.code,row.name,row.companyName,row.legalName,row.phone,row.mobile,row.currency,row.accountCode,row.accountNumber,row.bankAccount,row.bankName,row.iban,taxNo(row),row.type,row.parentCode,row._treePath,row.projectCode,row.taxType,row.itemType,row.groupCode,row.version].join(" ")).includes(searchTerm);
   const scroll=child=>h("div",{className:"max-h-[58vh] overflow-y-auto rounded-xl border bg-white"},child);
   let currentMasterItems=[];
   let visibleItems=[];
@@ -8542,6 +8542,10 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
    const user=(userDirectory||[]).find(item=>String(item.uid||'')===key);
    return user?(user.fullName||user.username||user.email||key):key;
   }
+  if(type==='bankAccount'){
+   const bank=rows(master.bankAccounts).find(item=>String(item.code||item.id)===key);
+   return bank?String(bank.name||key):key;
+  }
   if(type==='financingParty'){
    const vendor=allVendors.find(item=>String(item.code||item.id)===key);
    if(vendor)return partyName(vendor);
@@ -8552,7 +8556,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   }
   return key;
  };
- const accountAnalysisTypeLabel=type=>({customer:'عميل',vendor:'مورد',employeeCustody:'موظف صاحب عهدة',employeeAdvance:'موظف صاحب سلفة',partnerCurrentAccount:'شريك',financingParty:'جهة تمويل / دائن'}[type]||type||'طرف تحليلي');
+ const accountAnalysisTypeLabel=type=>({customer:'عميل',vendor:'مورد',employeeCustody:'موظف صاحب عهدة',employeeAdvance:'موظف صاحب سلفة',partnerCurrentAccount:'شريك',financingParty:'جهة تمويل / دائن',bankAccount:'بنك'}[type]||type||'طرف تحليلي');
  const accountAnalysisSourceLabel=type=>({manual:'قيد يدوي',purchaseInvoice:'فاتورة مشتريات',salesInvoice:'فاتورة مبيعات',cash:'حركة خزينة',bank:'حركة بنكية',bankImport:'استيراد كشف بنك',custody:'حركة عهدة',projectEvent:'حدث مشروع',inventory:'حركة مخزون'}[type]||type||'مصدر غير محدد');
  const accountAnalysisData=accountAnalysisCode?statementAccountByCode.get(String(accountAnalysisCode)):null;
  const accountAnalysisLines=accountAnalysisData?balanceFlat.filter(line=>accountAnalysisData.codes.includes(String(line.accountCode))).slice().sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))||String(a.journalId||'').localeCompare(String(b.journalId||''))||n(a.lineNo)-n(b.lineNo)):[];
