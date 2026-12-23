@@ -9626,7 +9626,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
  const renderDueCollections=()=>{
   const todayDate=today(),allItems=(dueCollectionItems||[]).slice().sort((a,b)=>String(a.dueDate||"").localeCompare(String(b.dueDate||""))||String(a.journalDate||"").localeCompare(String(b.journalDate||""))),query=normalizeMatch(dueCollectionSearch||"");
   const matched=allItems.filter(item=>{
-   const text=normalizeMatch([item.dueDate,item.kind,item.accountCode,item.accountName,item.partyId,item.partyName,item.checkNumber,item.reference,item.journalNumber,item.description].join(" "));
+   const text=normalizeMatch([item.dueDate,item.kind,item.accountCode,item.accountName,item.partyId,item.partyName,item.checkNumber,item.reference,item.journalNumber,item.description,item.deletedSettlementJournalId,item.lastSettlementJournalId].join(" "));
    if(query&&!text.includes(query))return false;
    if(dueCollectionFilter==="receivable"&&item.direction!=="receivable")return false;
    if(dueCollectionFilter==="payable"&&item.direction!=="payable")return false;
@@ -9636,8 +9636,10 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   });
   const isWaitingForReview=item=>["pending_review","needs_correction"].includes(String(item.settlementStatus||""));
   const isCompleted=item=>Boolean(item.completed||item.settlementStatus==="completed");
-  const activeItems=matched.filter(item=>!isWaitingForReview(item)&&!isCompleted(item));
-  const reviewItems=matched.filter(item=>isWaitingForReview(item));
+  const isDeleted=item=>item.settlementStatus==="deleted"&&Boolean(item.deletedBecauseJournalId||item.deletedSettlementJournalId);
+  const activeItems=matched.filter(item=>!isWaitingForReview(item)&&!isCompleted(item)&&!isDeleted(item));
+  const reviewItems=matched.filter(isWaitingForReview);
+  const deletedItems=matched.filter(isDeleted);
   const completedItems=matched.filter(isCompleted);
   const receivableTotal=activeItems.filter(item=>item.direction==="receivable").reduce((sum,item)=>sum+n(item.remainingAmount),0);
   const payableTotal=activeItems.filter(item=>item.direction==="payable").reduce((sum,item)=>sum+n(item.remainingAmount),0);
@@ -9693,11 +9695,11 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   const columns=["تاريخ الاستحقاق","النوع","الحساب","الطرف / الجهة","البيان","رقم الشيك / المرجع","القيمة الأصلية","المتبقي","الحالة","رقم القيد","الإجراءات"];
   const renderRows=items=>items.map(item=>{
    const delta=Math.round((Date.parse(todayDate+"T00:00:00Z")-Date.parse(String(item.dueDate)+"T00:00:00Z"))/86400000),isDue=delta>=0,collectDue=item.direction==="receivable"&&isDue,kind=item.kind==="incomingCheque"?"شيك وارد":item.kind==="outgoingCheque"?"شيك صادر":item.direction==="receivable"?"مبلغ مستحق لنا":"مبلغ مستحق علينا";
-   const pending=item.settlementStatus==="pending_review",needsCorrection=item.settlementStatus==="needs_correction",completed=isCompleted(item),ending=pending||needsCorrection||completed;
-   const statusLabel=completed?"منتهي ومعتمد":pending?"منتهي — قيد التحصيل/السداد بانتظار المراجعة":needsCorrection?"منتهي — القيد يحتاج تعديل":item.lastSettlementStatus==="rejected"?"سبق رفض القيد — عاد مفتوحًا لإعادة الإنهاء":delta>0?"متأخر "+delta+" يوم":delta===0?"مستحق اليوم":"قادم";
+   const pending=item.settlementStatus==="pending_review",needsCorrection=item.settlementStatus==="needs_correction",completed=isCompleted(item),deleted=isDeleted(item),ending=pending||needsCorrection||completed;
+   const statusLabel=deleted?"قيد الإنهاء السابق محذوف — متاح لإعادة الإنهاء":completed?"منتهي ومعتمد":pending?"منتهي — قيد التحصيل/السداد بانتظار المراجعة":needsCorrection?"منتهي — القيد يحتاج تعديل":item.lastSettlementStatus==="rejected"?"سبق رفض القيد — عاد مفتوحًا لإعادة الإنهاء":delta>0?"متأخر "+delta+" يوم":delta===0?"مستحق اليوم":"قادم";
    const locked=ending||Boolean(item.settlementJournalId),canEdit=canFinance("accounts","edit"),canSettle=canEdit&&canFinance("journal","add");
    const rowBusy=dueCollectionActionSaving===item.dueCollectionKey;
-   const rowClass=completed?"bg-slate-50 text-slate-500":pending?"bg-indigo-50 text-indigo-900":needsCorrection?"bg-amber-50 text-amber-900":collectDue?"bg-emerald-50 text-emerald-900":isDue?"bg-amber-50 text-amber-900":"border-t";
+   const rowClass=deleted?"bg-rose-50 text-rose-900":completed?"bg-slate-50 text-slate-500":pending?"bg-indigo-50 text-indigo-900":needsCorrection?"bg-amber-50 text-amber-900":collectDue?"bg-emerald-50 text-emerald-900":isDue?"bg-amber-50 text-amber-900":"border-t";
    return h("tr",{key:item.dueCollectionKey||String(item.journalId)+"-"+String(item.lineNo),className:rowClass},
     h("td",{className:"p-2 font-bold whitespace-nowrap"},item.dueDate||"—"),
     h("td",{className:"p-2 whitespace-nowrap"},kind),
@@ -9707,14 +9709,14 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
     h("td",{className:"p-2 whitespace-nowrap"},item.checkNumber||item.reference||"—"),
     h("td",{className:"p-2 text-end whitespace-nowrap"},fmt(item.amount)),
     h("td",{className:"p-2 text-end whitespace-nowrap font-extrabold"},fmt(item.remainingAmount)),
-    h("td",{className:"p-2 whitespace-nowrap font-bold"},statusLabel),
+    h("td",{className:"p-2 whitespace-nowrap font-bold"},h("div",null,statusLabel),deleted?h("div",{className:"mt-1 max-w-[240px] break-all text-[10px] font-normal opacity-80"},"مرجع القيد المحذوف: "+String(item.deletedSettlementJournalId||item.lastSettlementJournalId||"—")):null),
     h("td",{className:"p-2 whitespace-nowrap"},item.journalNumber||"—"),
     h("td",{className:"p-2"},h("div",{className:"flex flex-wrap items-center gap-1.5"},
      button("تعديل",()=>openDueEdit(item),"muted",!canEdit||locked||Boolean(dueCollectionActionSaving)),
      button("حذف",()=>void deleteDue(item),"danger",!canEdit||locked||Boolean(dueCollectionActionSaving)),
      ending
       ?button("فتح القيد",()=>openSettlementJournal(item),"muted",!item.settlementJournalId&&!item.completedJournalId)
-      :button(rowBusy?"جارٍ الإنشاء...":"انتهاء",()=>void finishDue(item),"primary",!canSettle||Boolean(dueCollectionActionSaving)||locked)
+      :button(rowBusy?"جارٍ الإنشاء...":deleted?"إعادة الإنهاء":"انتهاء",()=>void finishDue(item),"primary",!canSettle||Boolean(dueCollectionActionSaving)||locked)
     ))
    );
   });
@@ -9739,7 +9741,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   ):null;
   return h("div",{className:"space-y-4"},
    h("div",{className:"flex flex-wrap items-center justify-between gap-2"},
-    h("div",null,h("h3",{className:"text-lg font-extrabold text-slate-800"},"التحصيلات والاستحقاقات"),h("p",{className:"text-xs text-slate-500"},"شاشة متابعة ورقابة فقط، مستقلة عن الخزينة والتحصيل والسداد. لا تُنشأ سندات أو قيود من هذه الشاشة مباشرة، إلا عند اختيار «انتهاء» لإرسال قيد التحصيل أو السداد إلى المراجعة؛ ويُشطب البيان حتى الاعتماد، ثم ينتقل إلى سجل المنتهية بالأسفل. حذف قيد الإنهاء من المراجعة يحذف بند المتابعة المرتبط به.")),
+    h("div",null,h("h3",{className:"text-lg font-extrabold text-slate-800"},"التحصيلات والاستحقاقات"),h("p",{className:"text-xs text-slate-500"},"شاشة متابعة ورقابة فقط، مستقلة عن الخزينة والتحصيل والسداد. لا تُنشأ سندات أو قيود من هذه الشاشة مباشرة، إلا عند اختيار «انتهاء» لإرسال قيد التحصيل أو السداد إلى المراجعة؛ ويُشطب البيان حتى الاعتماد، ثم ينتقل إلى سجل المنتهية بالأسفل. حذف قيد الإنهاء من المراجعة يُبقي الاستحقاق ظاهرًا في سجل القيود المحذوفة لإعادة الإنهاء.")),
     button(dueCollectionsLoading?"جارٍ التحديث...":"تحديث القائمة",()=>void loadDueCollections(false),"muted",dueCollectionsLoading)
    ),
    h("div",{className:"grid grid-cols-1 sm:grid-cols-3 gap-3"},metric("المتبقي المستحق لنا",moneyLabel(receivableTotal)),metric("المتبقي المستحق علينا",moneyLabel(payableTotal)),metric("إجمالي المتأخرات",moneyLabel(overdueTotal))),
@@ -9752,6 +9754,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
     tableBlock(activeItems,matched.length?"لا توجد بنود مفتوحة مطابقة للفلاتر المحددة.":"لا توجد استحقاقات مفتوحة حاليًا.")
    ),{expandedByDefault:true}),
    panel("قيد إنهاء / المراجعة","هذه البنود تم تحويل حالتها إلى منتهية، ويظهر البيان مشطوبًا حتى يتم اعتماد قيد التحصيل أو السداد. عند رفض القيد يعود البند إلى القائمة المفتوحة.",tableBlock(reviewItems,"لا توجد بنود تنتظر اعتماد قيد الإنهاء."),{expandedByDefault:true}),
+   panel("قيود الإنهاء المحذوفة — إعادة الإنهاء","تم حذف قيد التحصيل أو السداد من المراجعة، لكن الاستحقاق الأصلي يظل محفوظًا. يظهر هنا مرجع القيد المحذوف ويمكن إنشاء قيد إنهاء جديد دون إعادة استخدام القيد المحذوف.",tableBlock(deletedItems,"لا توجد قيود إنهاء محذوفة تحتاج إلى إعادة الإنهاء."),{expandedByDefault:true}),
    panel("الاستحقاقات المنتهية والمعتمدة","بعد اعتماد قيد التحصيل أو السداد ينتقل البيان إلى هذا السجل أسفل القائمة، ويظل ظاهرًا ومشطوبًا كمرجع تاريخي.",tableBlock(completedItems,"لا توجد بنود منتهية ومعتمدة حتى الآن."),{expandedByDefault:true}),
    dueCollectionEditModal
   );
