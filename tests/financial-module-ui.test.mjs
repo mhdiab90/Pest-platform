@@ -2308,7 +2308,7 @@ test("due collections rows provide edit, delete and finish actions with an edit 
   assert.match(source,/button\(rowBusy\?"جارٍ الإنشاء\.\.\."\s*:\s*"انتهاء"/);
   assert.match(source,/field\("تاريخ الاستحقاق"/);
   assert.match(source,/field\("البيان"/);
-  assert.match(source,/table\(\["تاريخ الاستحقاق".*?"الإجراءات"/);
+  assert.match(source,/const columns=\["تاريخ الاستحقاق".*?"الإجراءات"\]/);
   assert.match(apiSource,/dueCollectionSourceKey/);
   assert.match(apiSource,/status:"completed",completedAt:now/);
   assert.match(apiSource,/dueCollectionActions/);
