@@ -9739,7 +9739,7 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
   ):null;
   return h("div",{className:"space-y-4"},
    h("div",{className:"flex flex-wrap items-center justify-between gap-2"},
-    h("div",null,h("h3",{className:"text-lg font-extrabold text-slate-800"},"التحصيلات والاستحقاقات"),h("p",{className:"text-xs text-slate-500"},"تظهر البنود المفتوحة أولًا. عند اختيار «انتهاء» يُرسل قيد التحصيل أو السداد إلى المراجعة ويُشطب البيان، وبعد الاعتماد ينتقل إلى سجل المنتهية بالأسفل. حذف قيد الإنهاء من المراجعة يحذف بند المتابعة المرتبط به.")),
+    h("div",null,h("h3",{className:"text-lg font-extrabold text-slate-800"},"التحصيلات والاستحقاقات"),h("p",{className:"text-xs text-slate-500"},"شاشة متابعة ورقابة فقط، مستقلة عن الخزينة والتحصيل والسداد. لا تُنشأ سندات أو قيود من هذه الشاشة مباشرة، إلا عند اختيار «انتهاء» لإرسال قيد التحصيل أو السداد إلى المراجعة؛ ويُشطب البيان حتى الاعتماد، ثم ينتقل إلى سجل المنتهية بالأسفل. حذف قيد الإنهاء من المراجعة يحذف بند المتابعة المرتبط به.")),
     button(dueCollectionsLoading?"جارٍ التحديث...":"تحديث القائمة",()=>void loadDueCollections(false),"muted",dueCollectionsLoading)
    ),
    h("div",{className:"grid grid-cols-1 sm:grid-cols-3 gap-3"},metric("المتبقي المستحق لنا",moneyLabel(receivableTotal)),metric("المتبقي المستحق علينا",moneyLabel(payableTotal)),metric("إجمالي المتأخرات",moneyLabel(overdueTotal))),
