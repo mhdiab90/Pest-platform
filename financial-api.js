@@ -281,10 +281,10 @@ export function buildFinancialDueCollections(journals,chart,asOfDate,actions){
    const amount=Math.max(0,item.amount),clearedFromItem=Math.min(amount,cleared);
    cleared=Math.max(0,cleared-clearedFromItem);
    const directlyCleared=Math.min(Math.max(0,amount-clearedFromItem),Math.max(0,directClearings.get(item.dueCollectionKey)||0));
-   const outstanding=Math.max(0,amount-clearedFromItem-directlyCleared);
-   if(outstanding<=0.005)return;
+   const outstanding=Math.max(0,amount-clearedFromItem-directlyCleared),isCompleted=item.settlementStatus==="completed";
+   if(outstanding<=0.005&&!isCompleted)return;
    const {groupKey:ignored,...row}=item;
-   result.push({...row,amount:Math.round(amount*100)/100,remainingAmount:Math.round(outstanding*100)/100});
+   result.push({...row,completed:isCompleted,amount:Math.round(amount*100)/100,remainingAmount:Math.round(Math.max(0,outstanding)*100)/100});
   });
  });
  return result.sort((a,b)=>a.dueDate.localeCompare(b.dueDate)||a.journalDate.localeCompare(b.journalDate)||a.journalId.localeCompare(b.journalId)||a.lineNo-b.lineNo);
@@ -4626,6 +4626,15 @@ export async function handleFinancialRequest(ctx){
        ["partnerCurrentAccountTransferHistory/"+operationId+"/cancelledAt"]:now
       });
      }
+    }
+   }
+   for(const familyItem of family){
+    const record=familyItem.record||{};
+    if(String(record.sourceType||"")!=="dueCollectionSettlement"||!record.dueCollectionKey)continue;
+    const collectionKey=id(record.dueCollectionKey),collection=await adminRead("dueCollectionActions/"+collectionKey);
+    if(collection&&String(collection.settlementJournalId||"")===String(familyItem.id)&&["pending_review","needs_correction"].includes(String(collection.status||""))){
+     updates["dueCollectionActions/"+collectionKey]={...collection,status:"deleted",deletedAt:now,deletedBy:claims.sub,deletedBecauseJournalId:familyItem.id,updatedAt:now,updatedBy:claims.sub};
+     updates["audit/"+uid("AUD")]={action:"delete_due_collection_with_review_journal",dueCollectionKey:collectionKey,settlementJournalId:familyItem.id,sourceJournalId:collection.journalId||"",uid:claims.sub,createdAt:now};
     }
    }
    const deletedJournalSummaries=[];
