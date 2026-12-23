@@ -4043,7 +4043,7 @@ const renderJournal = function() {
    const centerOptions=[{value:'',label:'بدون'}].concat(activeCenters.map(function(x){return {value:x.code,label:x.code+' — '+x.name};}));
    const warehouseOptions=[{value:'default',label:'المخزن الافتراضي'}].concat(rows(master.warehouses).filter(function(warehouse){return warehouse.active!==false;}).map(function(warehouse){return {value:warehouse.code,label:warehouse.code+' — '+warehouse.name};}));
    if(line.warehouseCode&&!warehouseOptions.some(function(option){return option.value===line.warehouseCode;}))warehouseOptions.push({value:line.warehouseCode,label:line.warehouseCode+' — كود مخزن يحتاج مراجعة'});
-   return h('div',{key:index,className:'grid grid-cols-12 gap-2 min-w-[1380px] p-3 border bg-slate-50 rounded-xl pest-finance-line-row'},
+   return h('div',{key:index,className:'grid grid-cols-14 gap-2 min-w-[1540px] p-3 border bg-slate-50 rounded-xl pest-finance-line-row'},
     h('div',{className:'col-span-3'},field('وصف البند',line.description,function(v){updateI(index,'description',v);})),
     h('div',{className:'col-span-2'},select('طبيعة البند',line.kind,function(v){updateI(index,'kind',v);},[{value:'stock',label:'بضاعة / صنف يدخل المخزون'},{value:'service',label:'مصروف أو خدمة لا تدخل المخزون'}])),
     h('div',{className:'col-span-2'},line.kind==='stock'?selectWithAdd('كود الصنف',line.itemCode,function(v){updateI(index,'itemCode',v);},itemOptions,'items'):selectWithAdd(invoice.type==='purchase'?'حساب المصروف':'حساب الإيراد',invoice.type==='purchase'?line.accountCode:line.incomeAccountCode,function(v){updateI(index,invoice.type==='purchase'?'accountCode':'incomeAccountCode',v);},accountOptions,'chartOfAccounts',{type:invoice.type==='purchase'?'expense':'revenue',nature:invoice.type==='purchase'?'debit':'credit',parentCode:invoice.type==='purchase'?'6':'4'})),
@@ -4051,7 +4051,7 @@ const renderJournal = function() {
     h('div',{className:'col-span-1'},field('السعر',line.unitPrice,function(v){updateI(index,'unitPrice',v);},'number')),
     h('div',{className:'col-span-1'},field('الخصم',line.discount,function(v){updateI(index,'discount',v);},'number')),
     h('div',{className:'col-span-1'},selectWithAdd('مركز التكلفة',line.costCenterId,function(v){updateI(index,'costCenterId',v);},centerOptions,'costCenters')),
-    line.kind==='stock'?h('div',{className:'col-span-12 flex flex-wrap items-center justify-end gap-2'},h('div',{className:'w-full md:w-1/3'},select('المخزن',line.warehouseCode||'default',function(v){updateI(index,'warehouseCode',v);},warehouseOptions))):null,
+    line.kind==='stock'?h('div',{className:'col-span-2 flex items-end'},h('div',{className:'w-full'},select('المخزن',line.warehouseCode||'default',function(v){updateI(index,'warehouseCode',v);},warehouseOptions))):h('div',{className:'col-span-2'},h('span',{className:'text-xs text-slate-400'},'بدون مخزن للخدمات')),
     h('div',{className:'col-span-1 flex items-end'},button('حذف',function(){setInvoice(function(old){return Object.assign({},old,{lines:old.lines.filter(function(x,j){return j!==index;})});});},'danger'))
    );
   });
