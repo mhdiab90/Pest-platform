@@ -280,6 +280,24 @@ test("refundable third-party deposit opening balances require due dates and the 
   assert.match(apiSource,/يجب تحديد تاريخ الاستحقاق لكل رصيد مدين في حساب التأمينات المستردة/);
 });
 
+test("due collections separates open, review, deleted-retry and approved completed rows",()=>{
+  const dueScreen=source.slice(source.indexOf("const renderDueCollections=()=>"),source.indexOf(" let content=null;",source.indexOf("const renderDueCollections=()=>")));
+  assert.match(dueScreen,/const activeItems=matched\.filter/);
+  assert.match(dueScreen,/const reviewItems=matched\.filter/);
+  assert.match(dueScreen,/const deletedItems=matched\.filter\(isDeleted\)/);
+  assert.match(dueScreen,/const completedItems=matched\.filter/);
+  assert.match(dueScreen,/panel\("الاستحقاقات المفتوحة"/);
+  assert.match(dueScreen,/panel\("قيد إنهاء \/ المراجعة"/);
+  assert.match(dueScreen,/panel\("قيود الإنهاء المحذوفة — إعادة الإنهاء"/);
+  assert.match(dueScreen,/إعادة الإنهاء/);
+  assert.match(dueScreen,/مرجع القيد المحذوف/);
+  assert.match(dueScreen,/panel\("الاستحقاقات المنتهية والمعتمدة"/);
+  assert.match(dueScreen,/line-through decoration-2/);
+  assert.match(apiSource,/completed:isCompleted/);
+  assert.match(apiSource,/deletedSettlementJournalId/);
+  assert.match(apiSource,/delete_due_collection_with_review_journal/);
+});
+
 test("daily journal entry combines header, lines and attachments in one editor panel", () => {
   assert.match(source, /const journalEditorPanel=panel\('القيد اليومي'/);
   assert.match(source, /const headerSection\s*=\s*h\('section'/);
@@ -434,7 +452,7 @@ test("review journal account pickers have independent search state and a wider a
   assert.match(source, /review-journal-"\+String\(draft\.id\)\+"-line-"\+index\+"-center"/);
   assert.match(source, /journal-modal-'\+String\(draft\.id\)\+'-line-'\+index\+'-account'/);
   assert.match(source, /journal-modal-'\+String\(draft\.id\)\+'-line-'\+index\+'-center'/);
-  assert.match(source, /className:"md:col-span-3 min-w-0"},selectWithAdd\("كود \/ اسم الحساب"/);
+  assert.match(source, /className:"col-span-3 min-w-0"},selectWithAdd\("كود \/ اسم الحساب"/);
   assert.match(source, /map\(\(row,i\)=>i===index\?Object\.assign\(\{\},row,\{accountCode:value/);
 });
 
@@ -910,6 +928,17 @@ test("audit findings present current state, recommendations and user-controlled 
   assert.match(source, /تعديل يدوي دون تطبيق الاقتراح/);
   assert.match(source, /إلغاء دون تغيير/);
   assert.match(source, /createJournalRevision/);
+});
+
+test("financial entry line fields stay on one horizontal row with local scrolling across screens",()=>{
+  assert.match(source,/grid grid-cols-12 gap-2 min-w-\[1450px\] rounded-xl border bg-slate-50 p-3 pest-finance-line-row/);
+  assert.match(source,/overflow-x-auto pb-1 pest-finance-line-scroll/);
+  assert.match(source,/gridTemplateColumns:'repeat\(14,minmax\(0,1fr\)\)'/);
+  assert.match(source,/grid gap-2 min-w-\[1540px\] rounded-lg border bg-slate-50 p-2 pest-finance-line-row/);
+  assert.match(source,/grid gap-2 min-w-\[1540px\] p-3 border bg-slate-50 rounded-xl pest-finance-line-row/);
+  assert.match(source,/grid grid-cols-12 min-w-\[1280px\] gap-2 items-end/);
+  assert.match(source,/min-w-\[1680px\] items-end/);
+  assert.match(source,/space-y-3 overflow-x-auto pb-1 pest-finance-line-scroll/);
 });
 
 test("review journal editor supports inline coding for analytical parties above the editor", () => {
@@ -2292,10 +2321,10 @@ test("due collections rows provide edit, delete and finish actions with an edit 
   assert.match(source,/action:"settleDueCollection"/);
   assert.match(source,/button\("تعديل",\(\)=>openDueEdit\(item\)/);
   assert.match(source,/button\("حذف",\(\)=>void deleteDue\(item\)/);
-  assert.match(source,/button\(rowBusy\?"جارٍ الإنشاء\.\.\."\s*:\s*"انتهاء"/);
+  assert.match(source,/button\(rowBusy\?"جارٍ الإنشاء\.\.\."\s*:\s*deleted\?"إعادة الإنهاء":"انتهاء"/);
   assert.match(source,/field\("تاريخ الاستحقاق"/);
   assert.match(source,/field\("البيان"/);
-  assert.match(source,/table\(\["تاريخ الاستحقاق".*?"الإجراءات"/);
+  assert.match(source,/const columns=\["تاريخ الاستحقاق".*?"الإجراءات"\]/);
   assert.match(apiSource,/dueCollectionSourceKey/);
   assert.match(apiSource,/status:"completed",completedAt:now/);
   assert.match(apiSource,/dueCollectionActions/);

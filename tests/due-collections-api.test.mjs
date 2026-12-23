@@ -69,7 +69,11 @@ test("ending a receivable creates one balanced collection journal and approval c
  assert.equal(h.read("dueCollectionActions/"+dueKey).status,"completed");
  assert.equal(h.read("dueCollectionActions/"+dueKey).completedJournalId,result.id);
  const listed=await h.invokeGet("dueCollections");
- assert.equal(listed.items.some(item=>item.dueCollectionKey===dueKey),false);
+ const completedItem=listed.items.find(item=>item.dueCollectionKey===dueKey);
+ assert.ok(completedItem,"an approved due item remains visible in the completed register");
+ assert.equal(completedItem.settlementStatus,"completed");
+ assert.equal(completedItem.completed,true);
+ assert.equal(completedItem.remainingAmount,0);
  const afterApproval=await h.invoke({action:"settleDueCollection",dueCollectionKey:dueKey,date:"2026-12-22"});
  assert.equal(afterApproval.created,false);
  assert.equal(afterApproval.completed,true);
@@ -133,4 +137,31 @@ test("a due collection item with an existing pending or posted settlement cannot
  assert.equal(duplicate.id,first.id);
  assert.equal(duplicate.created,false);
  assert.equal(Object.keys(h.read("documents")).length,1);
+});
+test("deleting a settlement journal from review keeps the due item visible and ready for retry",async()=>{
+ const h=makeHarness();
+ const first=await h.invoke({action:"settleDueCollection",dueCollectionKey:dueKey,date:"2026-12-22"});
+ assert.equal(first.created,true);
+ const deleted=await h.invoke({action:"deleteJournal",id:first.id,reason:"حذف قيد الإنهاء من المراجعة"});
+ assert.equal(deleted.deleted,true);
+ assert.equal(h.read("documents/"+first.id),null);
+ const action=h.read("dueCollectionActions/"+dueKey);
+ assert.equal(action.status,"deleted");
+ assert.equal(action.settlementJournalId,"");
+ assert.equal(action.deletedSettlementJournalId,first.id);
+ assert.equal(action.lastSettlementStatus,"deleted");
+ // Simulate records saved by the previous version, which retained the deleted journal ID.
+ h.database.dueCollectionActions[dueKey]={...action,settlementJournalId:first.id};
+ const listed=await h.invokeGet("dueCollections");
+ const deletedItem=listed.items.find(item=>item.dueCollectionKey===dueKey);
+ assert.ok(deletedItem,"the source due item must remain visible after its review journal is deleted");
+ assert.equal(deletedItem.settlementStatus,"deleted");
+ assert.equal(deletedItem.settlementJournalId,"","the deleted journal must no longer lock the due item");
+ assert.equal(deletedItem.deletedSettlementJournalId,first.id);
+ assert.equal(deletedItem.remainingAmount,100);
+ const retry=await h.invoke({action:"settleDueCollection",dueCollectionKey:dueKey,date:"2026-12-23"});
+ assert.equal(retry.created,true,"the user can create a new settlement journal");
+ assert.notEqual(retry.id,first.id);
+ assert.equal(retry.status,"pending_review");
+ assert.equal(h.read("dueCollectionActions/"+dueKey).settlementAttempts,2);
 });
