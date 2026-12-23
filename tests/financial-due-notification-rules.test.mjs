@@ -24,9 +24,10 @@ test("financial due notification content and routing fields remain immutable", (
     assert.ok(write.includes("newData.child('" + field + "').val() === data.child('" + field + "').val()"),
       "recipient must not be able to change " + field);
   }
-  assert.match(write, /auth\\.uid === \\$recipientUid && data\\.exists\\(\\) && newData\\.exists\\(\\) && data\\.child\\('type'\\)\\.val\\(\\) === 'financialDueCollection'/);
-  assert.doesNotMatch(write, /auth\\.uid !== \\$recipientUid[^)]*data\\.child\\('type'\\)\\.val\\(\\) === 'financialDueCollection'/,
-    "the recipient must not be allowed to create a due notification");
+  const dueBranchStart = write.lastIndexOf("(auth.uid === $recipientUid && data.exists() && newData.exists() && data.child('type').val() === 'financialDueCollection'");
+  assert.ok(dueBranchStart >= 0, "the due notification update must be a separate recipient-owned branch");
+  const dueBranch = write.slice(dueBranchStart);
+  assert.ok(!dueBranch.includes("!data.exists()"), "the recipient must not be allowed to create a due notification");
 });
 
 test("financial due notification validation matches the scheduled Worker payload", () => {
