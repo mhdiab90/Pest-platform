@@ -280,6 +280,19 @@ test("refundable third-party deposit opening balances require due dates and the 
   assert.match(apiSource,/يجب تحديد تاريخ الاستحقاق لكل رصيد مدين في حساب التأمينات المستردة/);
 });
 
+test("due collections separates open rows, review-pending completions and approved completed history",()=>{
+  const dueScreen=source.slice(source.indexOf("const renderDueCollections=()=>"),source.indexOf(" let content=null;",source.indexOf("const renderDueCollections=()=>")));
+  assert.match(dueScreen,/const activeItems=matched\.filter/);
+  assert.match(dueScreen,/const reviewItems=matched\.filter/);
+  assert.match(dueScreen,/const completedItems=matched\.filter/);
+  assert.match(dueScreen,/panel\("الاستحقاقات المفتوحة"/);
+  assert.match(dueScreen,/panel\("قيد إنهاء \/ المراجعة"/);
+  assert.match(dueScreen,/panel\("الاستحقاقات المنتهية والمعتمدة"/);
+  assert.match(dueScreen,/line-through decoration-2/);
+  assert.match(apiSource,/completed:isCompleted/);
+  assert.match(apiSource,/delete_due_collection_with_review_journal/);
+});
+
 test("daily journal entry combines header, lines and attachments in one editor panel", () => {
   assert.match(source, /const journalEditorPanel=panel\('القيد اليومي'/);
   assert.match(source, /const headerSection\s*=\s*h\('section'/);
