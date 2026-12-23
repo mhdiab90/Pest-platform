@@ -69,7 +69,11 @@ test("ending a receivable creates one balanced collection journal and approval c
  assert.equal(h.read("dueCollectionActions/"+dueKey).status,"completed");
  assert.equal(h.read("dueCollectionActions/"+dueKey).completedJournalId,result.id);
  const listed=await h.invokeGet("dueCollections");
- assert.equal(listed.items.some(item=>item.dueCollectionKey===dueKey),false);
+ const completedItem=listed.items.find(item=>item.dueCollectionKey===dueKey);
+ assert.ok(completedItem,"an approved due item remains visible in the completed register");
+ assert.equal(completedItem.settlementStatus,"completed");
+ assert.equal(completedItem.completed,true);
+ assert.equal(completedItem.remainingAmount,0);
  const afterApproval=await h.invoke({action:"settleDueCollection",dueCollectionKey:dueKey,date:"2026-12-22"});
  assert.equal(afterApproval.created,false);
  assert.equal(afterApproval.completed,true);
@@ -133,4 +137,15 @@ test("a due collection item with an existing pending or posted settlement cannot
  assert.equal(duplicate.id,first.id);
  assert.equal(duplicate.created,false);
  assert.equal(Object.keys(h.read("documents")).length,1);
+});
+test("deleting a settlement journal from review also removes its due follow-up item",async()=>{
+ const h=makeHarness();
+ const first=await h.invoke({action:"settleDueCollection",dueCollectionKey:dueKey,date:"2026-12-22"});
+ assert.equal(first.created,true);
+ const deleted=await h.invoke({action:"deleteJournal",id:first.id,reason:"حذف قيد الإنهاء من المراجعة"});
+ assert.equal(deleted.deleted,true);
+ assert.equal(h.read("documents/"+first.id),null);
+ assert.equal(h.read("dueCollectionActions/"+dueKey).status,"deleted");
+ const listed=await h.invokeGet("dueCollections");
+ assert.equal(listed.items.some(item=>item.dueCollectionKey===dueKey),false);
 });
