@@ -2321,7 +2321,7 @@ test("due collections rows provide edit, delete and finish actions with an edit 
   assert.match(source,/action:"settleDueCollection"/);
   assert.match(source,/button\("تعديل",\(\)=>openDueEdit\(item\)/);
   assert.match(source,/button\("حذف",\(\)=>void deleteDue\(item\)/);
-  assert.match(source,/button\(rowBusy\?"جارٍ الإنشاء\.\.\."\s*:\s*"انتهاء"/);
+  assert.match(source,/button\(rowBusy\?"جارٍ الإنشاء\.\.\."\s*:\s*deleted\?"إعادة الإنهاء":"انتهاء"/);
   assert.match(source,/field\("تاريخ الاستحقاق"/);
   assert.match(source,/field\("البيان"/);
   assert.match(source,/const columns=\["تاريخ الاستحقاق".*?"الإجراءات"\]/);
