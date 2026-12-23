@@ -24,7 +24,8 @@ test("financial due notification content and routing fields remain immutable", (
     assert.ok(write.includes("newData.child('" + field + "').val() === data.child('" + field + "').val()"),
       "recipient must not be able to change " + field);
   }
-  assert.doesNotMatch(write, /!data\.exists\(\).*financialDueCollection/,
+  assert.match(write, /auth\\.uid === \\$recipientUid && data\\.exists\\(\\) && newData\\.exists\\(\\) && data\\.child\\('type'\\)\\.val\\(\\) === 'financialDueCollection'/);
+  assert.doesNotMatch(write, /auth\\.uid !== \\$recipientUid[^)]*data\\.child\\('type'\\)\\.val\\(\\) === 'financialDueCollection'/,
     "the recipient must not be allowed to create a due notification");
 });
 
