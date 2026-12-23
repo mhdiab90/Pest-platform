@@ -97,3 +97,23 @@ test("due collection settlement clears only its linked source row and exposes pe
  assert.equal(pending[0].settlementStatus,"pending_review");
  assert.equal(pending[0].settlementJournalId,"DOC-SETTLE");
 });
+test("an approved due collection settlement keeps the source item in completed history with zero remaining",()=>{
+ const chart={"1210":{code:"1210",name:"العملاء",type:"asset",nature:"debit",subledgerType:"customer"}};
+ const key="DUE_SOURCE_1";
+ const journals={
+  SOURCE:{id:"SOURCE",status:"posted",date:"2026-12-01",lines:[
+   {accountCode:"1210",partyType:"customer",partyId:"C-1",debit:100,credit:0,dueDate:"2026-12-10",description:"بيان الاستحقاق"}
+  ]},
+  SETTLEMENT:{id:"SETTLEMENT",status:"posted",date:"2026-12-11",sourceType:"dueCollectionSettlement",lines:[
+   {accountCode:"1210",partyType:"customer",partyId:"C-1",debit:0,credit:100,dueCollectionSourceKey:key}
+  ]}
+ };
+ const items=buildFinancialDueCollections(journals,chart,"2026-12-22",{
+  [key]:{status:"completed",settlementJournalId:"SETTLEMENT",completedJournalId:"SETTLEMENT"}
+ });
+ assert.equal(items.length,1);
+ assert.equal(items[0].dueCollectionKey,key);
+ assert.equal(items[0].settlementStatus,"completed");
+ assert.equal(items[0].completed,true);
+ assert.equal(items[0].remainingAmount,0);
+});
