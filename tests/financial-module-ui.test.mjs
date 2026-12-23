@@ -280,16 +280,21 @@ test("refundable third-party deposit opening balances require due dates and the 
   assert.match(apiSource,/يجب تحديد تاريخ الاستحقاق لكل رصيد مدين في حساب التأمينات المستردة/);
 });
 
-test("due collections separates open rows, review-pending completions and approved completed history",()=>{
+test("due collections separates open, review, deleted-retry and approved completed rows",()=>{
   const dueScreen=source.slice(source.indexOf("const renderDueCollections=()=>"),source.indexOf(" let content=null;",source.indexOf("const renderDueCollections=()=>")));
   assert.match(dueScreen,/const activeItems=matched\.filter/);
   assert.match(dueScreen,/const reviewItems=matched\.filter/);
+  assert.match(dueScreen,/const deletedItems=matched\.filter\(isDeleted\)/);
   assert.match(dueScreen,/const completedItems=matched\.filter/);
   assert.match(dueScreen,/panel\("الاستحقاقات المفتوحة"/);
   assert.match(dueScreen,/panel\("قيد إنهاء \/ المراجعة"/);
+  assert.match(dueScreen,/panel\("قيود الإنهاء المحذوفة — إعادة الإنهاء"/);
+  assert.match(dueScreen,/إعادة الإنهاء/);
+  assert.match(dueScreen,/مرجع القيد المحذوف/);
   assert.match(dueScreen,/panel\("الاستحقاقات المنتهية والمعتمدة"/);
   assert.match(dueScreen,/line-through decoration-2/);
   assert.match(apiSource,/completed:isCompleted/);
+  assert.match(apiSource,/deletedSettlementJournalId/);
   assert.match(apiSource,/delete_due_collection_with_review_journal/);
 });
 
