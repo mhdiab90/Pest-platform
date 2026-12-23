@@ -929,11 +929,11 @@ test("financial entry line fields stay on one horizontal row with local scrollin
   assert.match(source,/grid grid-cols-12 gap-2 min-w-\[1450px\] rounded-xl border bg-slate-50 p-3 pest-finance-line-row/);
   assert.match(source,/overflow-x-auto pb-1 pest-finance-line-scroll/);
   assert.match(source,/gridTemplateColumns:'repeat\(14,minmax\(0,1fr\)\)'/);
-  assert.match(source,/gridTemplateColumns:'repeat\(14,minmax\(0,1fr\)'/);
-  assert.match(source,/grid grid-cols-14 min-w-\[1540px\]/);
+  assert.match(source,/grid gap-2 min-w-\[1540px\] rounded-lg border bg-slate-50 p-2 pest-finance-line-row/);
+  assert.match(source,/grid gap-2 min-w-\[1540px\] p-3 border bg-slate-50 rounded-xl pest-finance-line-row/);
   assert.match(source,/grid grid-cols-12 min-w-\[1280px\] gap-2 items-end/);
-  assert.match(source,/grid grid-cols-12 gap-2 min-w-\[1680px\] items-end/);
-  assert.match(source,/overflow-x-auto pb-1/);
+  assert.match(source,/min-w-\[1680px\] items-end/);
+  assert.match(source,/space-y-3 overflow-x-auto pb-1 pest-finance-line-scroll/);
 });
 
 test("review journal editor supports inline coding for analytical parties above the editor", () => {
