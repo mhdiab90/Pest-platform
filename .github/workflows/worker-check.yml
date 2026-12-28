@@ -8,6 +8,8 @@ on:
       - "cloudflare/origin.js"
       - "financial-api.js"
       - "financial-module.js"
+      - "hr-salaries-api.js"
+      - "hr-salaries-module.js"
       - "code-intelligence.js"
       - "tests/**"
       - "scripts/build-mobile.mjs"
@@ -25,6 +27,8 @@ on:
       - "cloudflare/worker.js"
       - "financial-api.js"
       - "financial-module.js"
+      - "hr-salaries-api.js"
+      - "hr-salaries-module.js"
       - "firebase-rules/**"
       - "scripts/build-mobile.mjs"
       - "index.html"
@@ -55,6 +59,8 @@ jobs:
           node --check cloudflare/origin.js
           node --check financial-api.js
           node --check financial-module.js
+          node --check hr-salaries-api.js
+          node --check hr-salaries-module.js
           node --check scripts/build-mobile.mjs
           node --check scripts/build-web.mjs
       - name: Run financial accounting tests

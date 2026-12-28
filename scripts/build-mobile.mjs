@@ -2,7 +2,7 @@ import { mkdir, copyFile, access, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { build, transform } from 'esbuild';
 
-const required = ['index.html', 'code-intelligence.js', 'pest-crm-module.js', 'financial-module.js', 'financial-api.js', 'capacitor-bridge.mjs', 'firebase-messaging-sw.js', 'assets/pest-logo-horizontal.webp', 'assets/icon.png', 'assets/pest-ui-theme.css'];
+const required = ['index.html', 'code-intelligence.js', 'pest-crm-module.js', 'hr-salaries-module.js', 'financial-module.js', 'financial-api.js', 'capacitor-bridge.mjs', 'firebase-messaging-sw.js', 'assets/pest-logo-horizontal.webp', 'assets/icon.png', 'assets/pest-ui-theme.css'];
 for (const file of required) {
   try { await access(file); }
   catch { throw new Error('Required mobile build input is missing: ' + file); }
@@ -12,6 +12,7 @@ await mkdir('www', { recursive: true });
 await copyFile('index.html', 'www/index.html');
 await copyFile('code-intelligence.js', 'www/code-intelligence.js');
 await copyFile('pest-crm-module.js', 'www/pest-crm-module.js');
+await copyFile('hr-salaries-module.js', 'www/hr-salaries-module.js');
 await copyFile('financial-module.js', 'www/financial-module.js');
 await copyFile('firebase-messaging-sw.js', 'www/firebase-messaging-sw.js');
 await mkdir('www/assets', { recursive: true });
