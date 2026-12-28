@@ -188,7 +188,7 @@ const attendanceView=()=>{
    h("div",{className:"hr-section-title"},tr("طلبات الإجازات","Leave requests")),
    select(tr("الحالة","Status"),leaveFilter,v=>setLeaveFilter(v),[["all",tr("الكل","All")],["pending",tr("معلقة","Pending")],["approved",tr("معتمدة","Approved")],["rejected",tr("مرفوضة","Rejected")]]),
    table(["الموظف","النوع","من","إلى","أيام","الأجر","الحالة","الإجراء"].map(x=>tr(x,({الموظف:"Employee",النوع:"Type",من:"From",إلى:"To",أيام:"Days",الأجر:"Paid",الحالة:"Status",الإجراء:"Action"})[x]||x)),leaveRows.map(r=>h("tr",{key:r.id},h("td",null,(r.employeeCode||"")+" — "+(r.employeeName||"")),h("td",null,status(r.type)),h("td",null,r.startDate),h("td",null,r.endDate),h("td",null,r.days),h("td",null,r.paid?tr("مدفوعة","Yes"):tr("غير مدفوعة","No")),h("td",null,status(r.status)),h("td",null,h("div",{className:"hr-actions"},r.status==="pending"&&can("hr_attendance","edit")?button(tr("تعديل","Edit"),()=>startLeaveEdit(r)):null,r.status==="pending"&&can("hr_attendance","approve")?button(tr("اعتماد","Approve"),()=>void perform({action:"approveLeave",id:r.id},tr("تم الاعتماد.","Approved.")),"success"):null,can("hr_attendance","delete")?button(tr("حذف","Delete"),()=>{if(confirm(tr("حذف الطلب؟","Delete request?")))void perform({action:"delete",resource:"leaves",id:r.id},tr("تم الحذف.","Deleted."));},"danger"):null))))))
- );
+ ));
 };
 const payrollView=()=>{
  const run=runs.find(x=>x.period===period);
@@ -203,7 +203,7 @@ const payrollView=()=>{
   ),
   !run&&h("section",{className:"hr-card hr-muted"},tr("لا يوجد كشف لهذا الشهر. أكمل البيانات والقواعد ثم احتسب المرتبات.","No payroll for this month yet. Complete employee data and rules, then calculate.")),
   h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("تاريخ كشوف المرتبات","Payroll history")),table(["الشهر","عدد الموظفين","الإجمالي","الخصومات","الصافي","الحالة"].map(x=>tr(x,({الشهر:"Month","عدد الموظفين":"Employees",الإجمالي:"Gross",الخصومات:"Deductions",الصافي:"Net",الحالة:"Status"})[x]||x)),runs.slice().sort((a,b)=>String(b.period).localeCompare(String(a.period))).map(r=>h("tr",{key:r.id},h("td",null,r.period),h("td",null,r.employeeCount),h("td",null,fmt(r.grossTotal)),h("td",null,fmt(r.deductionsTotal)),h("td",null,fmt(r.netTotal)),h("td",null,status(r.status)))))
- );
+ ));
 };
 const settingsView=()=>{
  const visible=employees.filter(x=>!employeeSearch||[x.code,x.name,x.department,x.jobTitle].join(" ").toLowerCase().includes(employeeSearch.toLowerCase()));
@@ -255,7 +255,7 @@ const settingsView=()=>{
   ),
   h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("سجل تغييرات المرتبات","Salary change history")),table(["كود الموظف","تاريخ السريان","المرتب","السبب"].map(x=>tr(x,({"كود الموظف":"Employee code","تاريخ السريان":"Effective from",المرتب:"Salary",السبب:"Reason"})[x]||x)),rows(data.salaryHistory).sort((a,b)=>String(b.effectiveFrom).localeCompare(String(a.effectiveFrom))).map(x=>h("tr",{key:x.id},h("td",null,x.employeeCode||x.employeeId),h("td",null,x.effectiveFrom),h("td",null,fmt(x.basicSalary)),h("td",null,x.reason||"—"))))
   )
- );
+ ));
 };
 const body=screen==="hr_payroll"?payrollView():screen==="hr_settings"?settingsView():attendanceView();
 return h("div",{className:"hr-module-shell",dir:props.rtl===false?"ltr":"rtl"},
