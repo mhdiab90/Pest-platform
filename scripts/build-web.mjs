@@ -7,6 +7,7 @@ const requiredAssets = [
   "code-intelligence.js",
   "capacitor-bridge.js",
   "pest-crm-module.js",
+  "hr-salaries-module.js",
   "financial-module.js",
   "firebase-messaging-sw.js"
 ];
@@ -196,7 +197,7 @@ if (!html.includes(appScriptTag)) throw new Error("Compiled application script t
 html = html.replace(appScriptTag, appBootstrap);
 html = html.replace(/<script\b[^>]*babel-standalone[^>]*><\/script>/i, "");
 html = html.replace(
-  /<script\b([^>]*\bsrc=["']\.\/(?:capacitor-bridge|pest-crm-module|financial-module)\.js["'][^>]*)><\/script>/gi,
+  /<script\b([^>]*\bsrc=["']\.\/(?:capacitor-bridge|pest-crm-module|hr-salaries-module|financial-module)\.js["'][^>]*)><\/script>/gi,
   (tag) => /\bdefer\b/i.test(tag) ? tag : tag.replace("<script", "<script defer")
 );
 html = html.replace(

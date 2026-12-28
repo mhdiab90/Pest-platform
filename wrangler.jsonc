@@ -48,7 +48,8 @@
       "/whatsapp/*",
       "/drive/*",
       "/attachments*",
-      "/finance"
+      "/finance",
+      "/hr"
     ]
   },
   "previews": {

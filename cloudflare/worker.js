@@ -1,4 +1,5 @@
 import { handleFinancialRequest } from "../financial-api.js";
+import { handleHrSalariesRequest } from "../hr-salaries-api.js";
 import { callAppsScriptGateway } from "./apps-script-gateway.js";
 import { isAllowedOrigin } from "./origin.js";
 const PROJECT_ID = "pest-plat-form";
@@ -3463,7 +3464,7 @@ export default {
       }, 200, origin);
     }
     if (!["GET","POST","DELETE"].includes(request.method)) return jsonResponse({ error: "Method not allowed." }, 405, origin);
-    if (!["/ask", "/agent", "/execute", "/schedules", "/dashboards", "/whatsapp/notify-message", "/drive/status", "/drive/gateway/test", "/drive/gateway/self-test", "/drive/gateway/size-test", "/drive/connect", "/drive/disconnect", "/attachments", "/attachments/lookup", "/attachments/upload", "/attachments/attach", "/attachments/replace", "/attachments/annotate", "/attachments/file", "/attachments/usage", "/push/notify", "/push/request", "/push/badge/sync", "/admin/users/delete", "/finance"].includes(url.pathname)) return jsonResponse({ error: "Not found." }, 404, origin);
+    if (!["/ask", "/agent", "/execute", "/schedules", "/dashboards", "/whatsapp/notify-message", "/drive/status", "/drive/gateway/test", "/drive/gateway/self-test", "/drive/gateway/size-test", "/drive/connect", "/drive/disconnect", "/attachments", "/attachments/lookup", "/attachments/upload", "/attachments/attach", "/attachments/replace", "/attachments/annotate", "/attachments/file", "/attachments/usage", "/push/notify", "/push/request", "/push/badge/sync", "/admin/users/delete", "/finance", "/hr"].includes(url.pathname)) return jsonResponse({ error: "Not found." }, 404, origin);
 
     try {
       const authorization = request.headers.get("Authorization") || "";
@@ -3560,6 +3561,25 @@ export default {
             /ADMIN_ONLY|SELF_DELETE_BLOCKED|ADMIN_DELETE_BLOCKED/.test(message) ? 403 :
             /USER_NOT_FOUND/.test(message) ? 404 : 400;
           console.error("Administrator user deletion:", message.slice(0, 320));
+          return jsonResponse({ error: message }, status, origin);
+        }
+      }
+      if (url.pathname === "/hr") {
+        if (request.method !== "POST") return jsonResponse({ error: "Method not allowed." }, 405, origin);
+        try {
+          const accessToken = await getFirebaseDatabaseAccessToken(env);
+          const output = await handleHrSalariesRequest({
+            body, claims, profile, hasPermission, requirePermission,
+            readResource: name => adminDatabaseRequest("hr/" + name, accessToken, "GET"),
+            writeResource: (name, id, value) => adminDatabaseRequest("hr/" + name + "/" + encodeURIComponent(id), accessToken, "PUT", value),
+            deleteResource: (name, id) => adminDatabaseRequest("hr/" + name + "/" + encodeURIComponent(id), accessToken, "DELETE"),
+            patchResource: (name, updates) => adminDatabaseRequest("hr/" + name, accessToken, "PATCH", updates)
+          });
+          return jsonResponse(output, 200, origin);
+        } catch (hrError) {
+          const message = String(hrError && hrError.message || hrError);
+          const status = /^Permission denied:/.test(message) ? 403 : /^FIREBASE_ADMIN_DATABASE_ERROR|^FCM_AUTH_FAILED/.test(message) ? 503 : 400;
+          console.error("HR and Salaries module:", message.slice(0, 320));
           return jsonResponse({ error: message }, status, origin);
         }
       }

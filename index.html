@@ -1288,6 +1288,29 @@ function PestCrmModuleSlot(props){
   return <PestCrmModule {...props}/>;
 }
 
+const HR_SALARIES_MODULE_BUILD='20261228-hr-salaries-v1';
+function HrSalariesModuleSlot(props){
+  const [Module,setModule]=useState(()=>window.PEST_HR_SALARIES_MODULE||null);
+  const [loadError,setLoadError]=useState('');
+  useEffect(()=>{
+    if(window.PEST_HR_SALARIES_MODULE){setModule(()=>window.PEST_HR_SALARIES_MODULE);return;}
+    let active=true;
+    const script=document.createElement('script');
+    script.src=new URL('./hr-salaries-module.js?v='+HR_SALARIES_MODULE_BUILD,window.location.href).href;
+    script.async=true;
+    script.onload=()=>{
+      if(!active)return;
+      if(typeof window.PEST_HR_SALARIES_MODULE==='function'){setModule(()=>window.PEST_HR_SALARIES_MODULE);setLoadError('');}
+      else setLoadError(props.rtl?'تم تحميل الملف لكن وحدة الموارد البشرية لم تبدأ. أعد تحميل البرنامج.':'The HR module loaded but did not initialize. Reload the app.');
+    };
+    script.onerror=()=>{if(active)setLoadError(props.rtl?'تعذر تحميل وحدة الموارد البشرية. تحقق من الاتصال.':'Could not load the HR module. Check the connection.');};
+    document.head.appendChild(script);
+    return ()=>{active=false;script.onload=null;script.onerror=null;};
+  },[]);
+  if(!Module)return <section dir={props.rtl?'rtl':'ltr'} className="m-3 rounded-xl border border-amber-300 bg-amber-50 p-5 text-amber-950 space-y-3"><h2 className="font-extrabold text-lg">HR and Salaries</h2><p className="text-sm">{loadError||(props.rtl?'جارٍ تحميل وحدة الموارد البشرية...':'Loading HR and Salaries...')}</p><button type="button" onClick={()=>window.location.reload()} className="rounded-lg bg-amber-700 px-4 py-2 text-white font-bold">{props.rtl?'إعادة تحميل البرنامج':'Reload application'}</button></section>;
+  return <Module {...props}/>;
+}
+
 function FinanceModuleSlot(props){
   const FINANCE_MODULE_BUILD='20261217-legacy-journal-excel-upload-v1';
   const [FinanceModule,setFinanceModule]=useState(()=>window.PEST_FINANCE_MODULE_VERSION===FINANCE_MODULE_BUILD?window.PEST_FINANCE_MODULE:null);
@@ -3529,7 +3552,7 @@ function App(){
   const omarUsername=String(currentUser?.username||'').trim().toLowerCase();
   const omarEmailLocal=String(currentUser?.email||'').split('@')[0].trim().toLowerCase();
   const isOmarProjectUser=omarUsername==='omar'||omarEmailLocal==='omar'||String(currentUser?.fullName||'').trim().toLowerCase()==='omar';
-  const permissionModules=[{id:'dashboard',label:rtl?'لوحة التحكم':'Dashboard'},{id:'master',label:rtl?'دليل الأكواد والبيانات الأساسية':'Master Codes & Master Data'},{id:'pestCrm',label:rtl?'إدارة العملاء والمبيعات (PEST CRM)':'Sales & Customer CRM (PEST)'},{id:'projects',label:rtl?'المشروعات وملفاتها':'Projects & Project files'},{id:'attachments',label:rtl?'المرفقات':'Attachments'},{id:'financial_overview',label:rtl?'الملخص المالي':'Financial · Overview',icon:'fa-calculator'},
+  const permissionModules=[{id:'dashboard',label:rtl?'لوحة التحكم':'Dashboard'},{id:'master',label:rtl?'دليل الأكواد والبيانات الأساسية':'Master Codes & Master Data'},{id:'pestCrm',label:rtl?'إدارة العملاء والمبيعات (PEST CRM)':'Sales & Customer CRM (PEST)'},{id:'hr_attendance',label:rtl?'الموارد البشرية · الحضور والإجازات':'HR · Attendance & Leave'},{id:'hr_payroll',label:rtl?'الموارد البشرية · المرتبات':'HR · Payroll'},{id:'hr_settings',label:rtl?'الموارد البشرية · البيانات والقواعد':'HR · Master Data & Rules'},{id:'projects',label:rtl?'المشروعات وملفاتها':'Projects & Project files'},{id:'attachments',label:rtl?'المرفقات':'Attachments'},{id:'financial_overview',label:rtl?'الملخص المالي':'Financial · Overview',icon:'fa-calculator'},
     {id:'financial_journal',label:rtl?'القيود اليومية':'Financial · Journals'},
     {id:'financial_review',label:rtl?'المراجعة والاعتماد':'Financial · Review & Approval'},
     {id:'financial_invoices',label:rtl?'فواتير العملاء والموردين':'Financial · Invoices'},
@@ -7458,6 +7481,7 @@ function App(){
     {id:'dashboard',label:tr('dashboard'),icon:'fa-gauge',tab:'dashboard'},
     {id:'master',label:rtl?'دليل الأكواد والبيانات الأساسية':'Master Codes & Master Data',icon:'fa-database',tab:'master'},
     {id:'pestCrmGroup',label:rtl?'إدارة المبيعات والعملاء':'Sales & Customer CRM',icon:'fa-handshake',children:[{id:'pestCrm',label:rtl?'PEST CRM — العملاء والعروض':'PEST CRM — Customers & Offers',icon:'fa-address-card'}]},
+    {id:'hrSalariesGroup',label:rtl?'الموارد البشرية والمرتبات':'HR and Salaries',icon:'fa-people-group',children:[{id:'hr_attendance',label:rtl?'الحضور والإجازات والانصراف':'Attendance, Leaves & Exit',icon:'fa-calendar-check'},{id:'hr_payroll',label:rtl?'المرتبات الفعلية':'Actual Payroll',icon:'fa-money-check-dollar'},{id:'hr_settings',label:rtl?'البيانات الأساسية وقواعد المرتبات':'Employee Data & Payroll Rules',icon:'fa-sliders'}]},
     {id:'projectsGroup',label:tr('projects'),icon:'fa-diagram-project',children:[{id:'projects',label:rtl?'قائمة المشروعات':'Project list',icon:'fa-list'},...(selectedProjectCode?[{id:'projectDetail',label:rtl?'ملف المشروع الحالي':'Current project file',icon:'fa-folder-open'}]:[])]},
     {id:'financeGroup',label:rtl?'المالية':'Finance',icon:'fa-coins',children:[{id:'financial',label:rtl?'النظام المالي والمحاسبي':'Financial Accounting',icon:'fa-calculator'},{id:'statement',label:tr('statement'),icon:'fa-file-invoice-dollar'},{id:'cashCustody',label:rtl?'إدارة العهدة الشخصية':'Personal Cash Custody',icon:'fa-wallet'},{id:'custodyStatement',label:rtl?'كشف حساب العهد':'Custody Statement',icon:'fa-book-open'},{id:'reports',label:tr('reportCenter'),icon:'fa-chart-pie'}]},
     {id:'communicationGroup',label:rtl?'التواصل والمهام':'Communication & Tasks',icon:'fa-comments',children:[{id:'messages',label:tr('messages'),icon:'fa-envelope'},{id:'tasks',label:rtl?'المهام':'Tasks',icon:'fa-list-check'},{id:'announcements',label:rtl?'الإعلانات العامة':'Global Announcements',icon:'fa-bullhorn'}]},
@@ -7468,7 +7492,7 @@ function App(){
   useEffect(()=>{if(tab==='auditLogs'&&!isAdmin)setTab('appLauncher');},[tab,isAdmin]);
   useEffect(()=>{if(tab==='announcements'&&!hasPermission('announcements','manage'))setTab('appLauncher');},[tab,currentUser?.role,currentUser?.permissions?.announcements?.manage]);
   useEffect(()=>{if(tab==='custodyStatement'&&!hasPermission('cashCustody','view'))setTab('appLauncher');},[tab,currentUser?.role,currentUser?.permissions?.cashCustody?.view]);
-  const navGroupByTab={pestCrm:'pestCrmGroup',attachments:'settingsGroup',projects:'projectsGroup',projectDetail:'projectsGroup',statement:'financeGroup',financial:'financeGroup',cashCustody:'financeGroup',custodyStatement:'financeGroup',reports:'financeGroup',messages:'communicationGroup',tasks:'communicationGroup',announcements:'communicationGroup',settings:'settingsGroup',profile:'settingsGroup',companySettings:'settingsGroup',aiSettings:'settingsGroup',userRequests:'adminGroup',userManagement:'adminGroup',userPermissions:'adminGroup',auditLogs:'adminGroup'};
+  const navGroupByTab={pestCrm:'pestCrmGroup',hr_attendance:'hrSalariesGroup',hr_payroll:'hrSalariesGroup',hr_settings:'hrSalariesGroup',attachments:'settingsGroup',projects:'projectsGroup',projectDetail:'projectsGroup',statement:'financeGroup',financial:'financeGroup',cashCustody:'financeGroup',custodyStatement:'financeGroup',reports:'financeGroup',messages:'communicationGroup',tasks:'communicationGroup',announcements:'communicationGroup',settings:'settingsGroup',profile:'settingsGroup',companySettings:'settingsGroup',aiSettings:'settingsGroup',userRequests:'adminGroup',userManagement:'adminGroup',userPermissions:'adminGroup',auditLogs:'adminGroup'};
   const visibleNavGroups=navGroups.map(group=>group.tab?group:({...group,children:(group.children||[]).filter(item=>canAccessTab(item.id))})).filter(group=>group.tab?canAccessTab(group.tab):(group.children||[]).length>0).map(group=>group.id==='financeGroup'?{...group,children:[...(group.children||[]),...FINANCE_SCREENS]}:group);
   const navCatalog=visibleNavGroups.flatMap(group=>group.tab?[{id:group.tab,label:group.label,icon:group.icon}]:((group.children||[]).map(item=>({...item}))));
   useEffect(()=>{const uid=currentUser&&currentUser.uid;if(!uid)return;let stored=null;try{stored=JSON.parse(localStorage.getItem('pestNavigation:'+uid)||'null');}catch(_){stored=null;}setNavPreferences(old=>{if(old.uid===uid&&old.mode==='side')return old;return {uid,mode:'side',recent:Array.isArray(stored&&stored.recent)?stored.recent:(old.uid===uid?old.recent:[])};});try{localStorage.setItem('pestNavigation:'+uid,JSON.stringify({mode:'side',recent:Array.isArray(stored&&stored.recent)?stored.recent:[]}));}catch(_){}},[currentUser&&currentUser.uid]);
@@ -7476,7 +7500,7 @@ function App(){
   const recentNavItems=(navPreferences.uid===(currentUser&&currentUser.uid)?navPreferences.recent:[]).map(id=>navCatalog.find(item=>item.id===id)).filter(Boolean).slice(0,6);
   const activeNavId=(tab==='financial'&&financeScreenId)?('fin:'+financeScreenId):tab;
  const activeNavItem=navCatalog.find(item=>item.id===activeNavId);
-  const mainScreenAttachmentModules={dashboard:'dashboard',pestCrm:'pestCrm',projects:'projects',projectDetail:'projects',statement:'statement',cashCustody:'cashCustody',custodyStatement:'cashCustody',reports:'reports',messages:'messages',tasks:'tasks',announcements:'announcements',settings:'settings',attachments:'attachments',profile:'profile',companySettings:'admin',aiSettings:'admin',userRequests:'admin',userManagement:'admin',userPermissions:'admin',auditLogs:'admin'};
+  const mainScreenAttachmentModules={dashboard:'dashboard',pestCrm:'pestCrm',hr_attendance:'hr_attendance',hr_payroll:'hr_payroll',hr_settings:'hr_settings',projects:'projects',projectDetail:'projects',statement:'statement',cashCustody:'cashCustody',custodyStatement:'cashCustody',reports:'reports',messages:'messages',tasks:'tasks',announcements:'announcements',settings:'settings',attachments:'attachments',profile:'profile',companySettings:'admin',aiSettings:'admin',userRequests:'admin',userManagement:'admin',userPermissions:'admin',auditLogs:'admin'};
   useEffect(()=>{
     if(tab==='financial'||tab==='master'){setScreenAttachmentContext(null);return;}
     const moduleId=mainScreenAttachmentModules[tab];
@@ -8366,6 +8390,7 @@ function App(){
           </div>}
         </div>}
         {tab==='pestCrm'&&canAccessTab('pestCrm')&&<PestCrmModuleSlot db={db} currentUser={currentUser} rtl={rtl} can={hasPermission} addLog={addLog}/>}
+        {['hr_attendance','hr_payroll','hr_settings'].includes(tab)&&canAccessTab(tab)&&<HrSalariesModuleSlot currentUser={currentUser} rtl={rtl} can={hasPermission} workerBase={PUSH_WORKER_BASE} section={tab} onScreenChange={next=>{if(canAccessTab(next))setTab(next);}}/>}
         {financialModuleMounted&&(canAccessTab('financial')||canAccessTab('master'))&&<div className={tab==='financial'||tab==='master'?'':'hidden'}><FinanceModuleSlot db={db} currentUser={currentUser} rtl={rtl} language={lang} workerBase={PUSH_WORKER_BASE} userDirectory={userDirectory} addLog={addLog} masterDirectoryOnly={tab==='master'} activeHostTab={tab} onAttachmentScreenChange={context=>{if(context)setScreenAttachmentContext(context);}} onOpenAttachment={(attachment,onDelete)=>void openAttachmentFile(attachment,false,attachment.entityType,attachment.entityId,'side',onDelete)} onManageRecordAttachments={(entityType,entityId,label,onDelete,onChanged)=>{openRecordAttachmentManager(entityType,entityId,label,onDelete,onChanged);}} externalPartyRequest={financialPartyMasterRequest} onPartyMasterRequestComplete={()=>setFinancialPartyMasterRequest(null)} can={(module,action)=>{if(tab==='master'&&module==='financial_masters')return hasPermission('master',action)||hasPermission(module,action);return hasPermission(module,action);}} onOpenPartyMaster={openFinancialPartyMaster}/></div>}
         {tab==='dashboard'&&<div className="space-y-5 print-area">
           <div className="flex flex-wrap justify-between items-center gap-3"><h2 className="font-bold text-xl">{tr('dashboard')} · {tr('cashFlow')}</h2><div className="flex gap-2 no-print"><button onClick={()=>setTab('reports')} className="bg-blue-600 text-white rounded-lg px-4 py-2 text-sm font-bold">{tr('reportCenter')}</button><button onClick={()=>window.print()} className="bg-gray-800 text-white rounded-lg px-4 py-2 text-sm">{tr('printPdf')}</button></div></div>
