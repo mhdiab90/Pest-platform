@@ -92,7 +92,9 @@ export function calculateEmployeePayroll(input) {
   const perDay = hrNumber(salaryRules.perDayDeduction == null ? 0 : salaryRules.perDayDeduction, "absence-day deduction", 0, 10000000);
   const overtimeMultiplier = hrNumber(salaryRules.overtimeMultiplier == null ? 0 : salaryRules.overtimeMultiplier, "overtime multiplier", 0, 10);
   const periodAttendance = attendance.filter(row => String(row.date || "").slice(0, 7) === period);
-  const approvedLeaves = leaves.filter(row => row.status === "approved" && String(row.startDate || "").slice(0, 7) <= period && String(row.endDate || row.startDate || "").slice(0, 7) >= period);
+  const monthStart = Date.parse(period + "-01T00:00:00Z");
+  const monthEnd = Date.UTC(Number(period.slice(0,4)),Number(period.slice(5,7)),0);
+  const approvedLeaves = leaves.filter(row => row.status === "approved" && Date.parse(String(row.startDate || "") + "T00:00:00Z") <= monthEnd && Date.parse(String(row.endDate || row.startDate || "") + "T00:00:00Z") >= monthStart);
   const coveredDates = new Set();
   approvedLeaves.forEach(leave => {
     const start = Date.parse(String(leave.startDate || "") + "T00:00:00Z");
@@ -122,7 +124,15 @@ export function calculateEmployeePayroll(input) {
   });
   let paidLeaveDays = 0, unpaidLeaveDays = 0;
   approvedLeaves.forEach(leave => {
-    const days = Math.max(0, Math.min(31, Number(leave.days) || hrDateDays(leave.startDate, leave.endDate)));
+    const start = Date.parse(String(leave.startDate || "") + "T00:00:00Z");
+    const end = Date.parse(String(leave.endDate || leave.startDate || "") + "T00:00:00Z");
+    const overlapStart = Math.max(start, monthStart);
+    const overlapEnd = Math.min(end, monthEnd);
+    const daysInPeriod = Number.isFinite(overlapStart) && Number.isFinite(overlapEnd) && overlapEnd >= overlapStart
+      ? Math.floor((overlapEnd - overlapStart) / 86400000) + 1 : 0;
+    const totalDays = hrDateDays(leave.startDate, leave.endDate);
+    const declaredDays = Number(leave.days);
+    const days = Math.max(0, Math.min(daysInPeriod, Number.isFinite(declaredDays) && declaredDays > 0 && declaredDays <= totalDays ? declaredDays : daysInPeriod));
     if (leave.paid === true || leave.type === "annual" || leave.type === "sick_paid" || leave.type === "official") paidLeaveDays += days;
     else unpaidLeaveDays += days;
   });
@@ -274,6 +284,14 @@ export async function handleHrSalariesRequest(context) {
         });
       }
     }
+    if (resource === "attendance") {
+      if (!record.employeeId || !/^\d{4}-\d{2}-\d{2}$/.test(record.date || "")) throw new Error("Attendance employee and date are required.");
+      const duplicate = hrRows(await read(resource)).find(item => item.id !== id && item.employeeId === record.employeeId && item.date === record.date);
+      if (duplicate) throw new Error("An attendance record already exists for this employee and date.");
+      if (!["present","absent"].includes(record.status || "present")) throw new Error("Invalid attendance status.");
+      if (record.checkIn && hrTimeMinutes(record.checkIn) === null) throw new Error("Invalid check-in time.");
+      if (record.checkOut && hrTimeMinutes(record.checkOut) === null) throw new Error("Invalid check-out time.");
+    }
     if (resource === "attendanceRules") {
       if (hrTimeMinutes(record.shiftStart) === null || hrTimeMinutes(record.shiftEnd) === null || hrTimeMinutes(record.shiftEnd) <= hrTimeMinutes(record.shiftStart)) throw new Error("Configure a valid attendance shift.");
       hrNumber(record.workingDaysPerMonth,"working days per month",1,31);
@@ -284,6 +302,11 @@ export async function handleHrSalariesRequest(context) {
       hrNumber(record.perMinuteDeduction == null ? 0 : record.perMinuteDeduction,"per-minute deduction",0,1000000);
       hrNumber(record.perDayDeduction == null ? 0 : record.perDayDeduction,"per-day deduction",0,10000000);
       hrNumber(record.overtimeMultiplier == null ? 0 : record.overtimeMultiplier,"overtime multiplier",0,10);
+    }
+    if (resource === "kpiRules") {
+      if (typeof record.enabled !== "boolean") throw new Error("Choose whether KPI bonuses are enabled.");
+      hrNumber(record.minimumScore,"minimum KPI score",0,100);
+      hrNumber(record.bonusPercentAt100,"KPI bonus percentage",0,300);
     }
     if (resource === "leaves" && record.status !== "approved") record.status = "pending";
     await save(resource,id,record);
@@ -296,6 +319,14 @@ export async function handleHrSalariesRequest(context) {
     const current = await read(resource).then(value => value && value[id]);
     if (!current) throw new Error("HR record was not found.");
     if (resource === "payrollRuns" && current.status === "approved") throw new Error("Approved payroll runs cannot be deleted.");
+    if (resource === "employees") {
+      const [attendanceData,leaveData,payrollData,historyData] = await Promise.all([read("attendance"),read("leaves"),read("payrollRuns"),read("salaryHistory")]);
+      const used = hrRows(attendanceData).some(item => item.employeeId === id) ||
+        hrRows(leaveData).some(item => item.employeeId === id) ||
+        hrRows(historyData).some(item => item.employeeId === id) ||
+        hrRows(payrollData).some(run => Array.isArray(run.rows) && run.rows.some(row => row.employeeId === id));
+      if (used) throw new Error("This employee has HR history. Set the employee to inactive instead of deleting the record.");
+    }
     await deleteResource(resource,id);
     return {success:true,deletedId:id};
   }
@@ -356,7 +387,16 @@ export async function handleHrSalariesRequest(context) {
     const attendanceRules = attendanceRuleData && attendanceRuleData.current;
     const salaryRules = salaryRuleData && salaryRuleData.current;
     const kpiRules = kpiRuleData && kpiRuleData.current;
-    if (!attendanceRules || !salaryRules || !kpiRules) throw new Error("Complete attendance, salary and KPI rules before calculating payroll.");
+    if (!attendanceRules || !salaryRules || !kpiRules ||
+        attendanceRules.workingDaysPerMonth === undefined || attendanceRules.workingDaysPerMonth === "" ||
+        !attendanceRules.shiftStart || !attendanceRules.shiftEnd ||
+        salaryRules.perMinuteDeduction === undefined || salaryRules.perMinuteDeduction === "" ||
+        salaryRules.perDayDeduction === undefined || salaryRules.perDayDeduction === "" ||
+        salaryRules.overtimeMultiplier === undefined || salaryRules.overtimeMultiplier === "" ||
+        typeof kpiRules.enabled !== "boolean" || kpiRules.minimumScore === undefined || kpiRules.minimumScore === "" ||
+        kpiRules.bonusPercentAt100 === undefined || kpiRules.bonusPercentAt100 === "") {
+      throw new Error("Complete all attendance, salary and KPI rules before calculating payroll.");
+    }
     const employees = hrRows(employeesData).filter(item => item.status !== "inactive");
     if (!employees.length) throw new Error("Add at least one active employee before calculating payroll.");
     const attendance = hrRows(attendanceData);

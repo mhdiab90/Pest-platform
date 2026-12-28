@@ -26,7 +26,9 @@ const [year,setYear]=React.useState(String(new Date().getFullYear()));
 const [editingId,setEditingId]=React.useState("");
 const [employeeForm,setEmployeeForm]=React.useState({code:"",name:"",department:"",jobTitle:"",hireDate:"",status:"active",monthlySalaries:{},monthlyKpiScores:{},fixedAllowances:0,fixedDeductions:0,notes:""});
 const [attForm,setAttForm]=React.useState({employeeId:"",date:today(),checkIn:"",checkOut:"",status:"present",lateWithPermission:false,earlyExitWithPermission:false,permissionNote:""});
+const [attEditingId,setAttEditingId]=React.useState("");
 const [leaveForm,setLeaveForm]=React.useState({employeeId:"",type:"annual",startDate:today(),endDate:today(),days:1,paid:true,reason:""});
+const [leaveEditingId,setLeaveEditingId]=React.useState("");
 const [file,setFile]=React.useState(null);
 const [fileRows,setFileRows]=React.useState([]);
 const [headers,setHeaders]=React.useState([]);
@@ -34,9 +36,9 @@ const [mapping,setMapping]=React.useState({employeeCode:"",employeeName:"",date:
 const [search,setSearch]=React.useState("");
 const [employeeSearch,setEmployeeSearch]=React.useState("");
 const [leaveFilter,setLeaveFilter]=React.useState("all");
-const [attRules,setAttRules]=React.useState({workingDaysPerMonth:26,shiftStart:"08:00",shiftEnd:"16:00",graceMinutes:10,earlyGraceMinutes:0});
-const [payRules,setPayRules]=React.useState({perMinuteDeduction:0,perDayDeduction:0,overtimeMultiplier:1.5});
-const [kpiRules,setKpiRules]=React.useState({enabled:true,minimumScore:80,bonusPercentAt100:0});
+const [attRules,setAttRules]=React.useState({workingDaysPerMonth:"",shiftStart:"",shiftEnd:"",graceMinutes:0,earlyGraceMinutes:0});
+const [payRules,setPayRules]=React.useState({perMinuteDeduction:"",perDayDeduction:"",overtimeMultiplier:""});
+const [kpiRules,setKpiRules]=React.useState({enabled:false,minimumScore:"",bonusPercentAt100:""});
 const base=String(props.workerBase||"https://pest-platform.ai-mhdiab90.workers.dev").replace(/\/+$/,"");
 const tr=(ar,en)=>props.rtl===false?en:ar;
 const notify=(v,t)=>{setMessage(v||"");setTone(t||"");};
@@ -117,13 +119,23 @@ async function importFile(){
 }
 async function saveAttendance(e){
  e.preventDefault();const emp=employees.find(x=>x.id===attForm.employeeId);if(!emp){notify(tr("اختر الموظف.","Select an employee."),"error");return;}
- const record=Object.assign({},attForm,{employeeCode:emp.code,employeeName:emp.name,source:"manual"});
- await perform({action:"save",resource:"attendance",record},tr("تم حفظ الحركة.","Attendance saved."));
+ const record=Object.assign({},attForm,{id:attEditingId||undefined,employeeCode:emp.code,employeeName:emp.name,source:"manual"});
+ const result=await perform({action:"save",resource:"attendance",record},tr("تم حفظ الحركة.","Attendance saved."));
+ if(result){setAttEditingId("");setAttForm({employeeId:"",date:today(),checkIn:"",checkOut:"",status:"present",lateWithPermission:false,earlyExitWithPermission:false,permissionNote:""});}
+}
+function startAttendanceEdit(item){
+ setAttEditingId(item.id);
+ setAttForm({employeeId:item.employeeId||"",date:item.date||today(),checkIn:item.checkIn||"",checkOut:item.checkOut||"",status:item.status||"present",lateWithPermission:!!item.lateWithPermission,earlyExitWithPermission:!!item.earlyExitWithPermission,permissionNote:item.permissionNote||""});
 }
 async function saveLeave(e){
  e.preventDefault();const emp=employees.find(x=>x.id===leaveForm.employeeId);if(!emp){notify(tr("اختر الموظف.","Select an employee."),"error");return;}
- const record=Object.assign({},leaveForm,{employeeCode:emp.code,employeeName:emp.name,paid:!!leaveForm.paid,status:"pending"});
- await perform({action:"save",resource:"leaves",record},tr("تم تسجيل طلب الإجازة للمراجعة.","Leave request saved for review."));
+ const record=Object.assign({},leaveForm,{id:leaveEditingId||undefined,employeeCode:emp.code,employeeName:emp.name,paid:!!leaveForm.paid,status:"pending"});
+ const result=await perform({action:"save",resource:"leaves",record},tr("تم تسجيل طلب الإجازة للمراجعة.","Leave request saved for review."));
+ if(result){setLeaveEditingId("");setLeaveForm({employeeId:"",type:"annual",startDate:today(),endDate:today(),days:1,paid:true,reason:""});}
+}
+function startLeaveEdit(item){
+ setLeaveEditingId(item.id);
+ setLeaveForm({employeeId:item.employeeId||"",type:item.type||"annual",startDate:item.startDate||today(),endDate:item.endDate||item.startDate||today(),days:item.days||1,paid:!!item.paid,reason:item.reason||""});
 }
 function status(v){return ({draft:tr("مسودة","Draft"),review:tr("قيد المراجعة","In review"),approved:tr("معتمد","Approved"),pending:tr("معلق","Pending"),annual:tr("سنوية","Annual"),sick_paid:tr("مرضية مدفوعة","Paid sick"),sick_unpaid:tr("مرضية بدون أجر","Unpaid sick"),unpaid:tr("بدون أجر","Unpaid"),official:tr("رسمية","Official"),present:tr("حضور","Present"),absent:tr("غياب","Absent")})[v]||v||"—";}
 const tabs=[["hr_attendance","الحضور والإجازات والانصراف","Attendance & Leave"],["hr_payroll","المرتبات الفعلية","Actual Payroll"],["hr_settings","البيانات الأساسية وقواعد المرتبات","Master Data & Rules"]].filter(x=>can(x[0],"view"));
@@ -148,7 +160,7 @@ const attendanceView=()=>{
     h("label",{className:"hr-field"},h("span",null,tr("تأخير بإذن","Late with permission")),h("input",{type:"checkbox",checked:!!attForm.lateWithPermission,onChange:e=>setAttForm(o=>Object.assign({},o,{lateWithPermission:e.target.checked}))})),
     h("label",{className:"hr-field"},h("span",null,tr("انصراف مبكر بإذن","Early exit with permission")),h("input",{type:"checkbox",checked:!!attForm.earlyExitWithPermission,onChange:e=>setAttForm(o=>Object.assign({},o,{earlyExitWithPermission:e.target.checked}))})),
     field(tr("بيان الإذن","Permission note"),attForm.permissionNote,v=>setAttForm(o=>Object.assign({},o,{permissionNote:v}))),
-    h("div",{className:"hr-inline"},h("button",{type:"submit",className:"hr-btn primary",disabled:busy},tr("حفظ الحركة","Save attendance")))
+    h("div",{className:"hr-inline"},h("button",{type:"submit",className:"hr-btn primary",disabled:busy||(!can("hr_attendance","add")&&!attEditingId)||(!can("hr_attendance","edit")&&!!attEditingId)},attEditingId?tr("حفظ التعديل","Save changes"):tr("حفظ الحركة","Save attendance")),attEditingId?button(tr("إلغاء التعديل","Cancel edit"),()=>{setAttEditingId("");setAttForm({employeeId:"",date:today(),checkIn:"",checkOut:"",status:"present",lateWithPermission:false,earlyExitWithPermission:false,permissionNote:""});}):null)
    )
   ),
   can("hr_attendance","add")&&h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("استيراد ملف ماكينة البصمة","Import attendance-machine file")),h("div",{className:"hr-rule-note"},tr("يدعم Excel وCSV مع اختيار يدوي لعناوين الأعمدة؛ لا يشترط ترتيب ثابت. يعرض معاينة قبل الاستيراد، ويطابق الموظف بالكود أو الاسم ويتجاهل التكرار.","Excel/CSV with flexible manual column mapping, preview, employee matching by code or name, and duplicate skipping.")),
@@ -168,14 +180,14 @@ const attendanceView=()=>{
     field(tr("الأيام","Days"),leaveForm.days,v=>setLeaveForm(o=>Object.assign({},o,{days:v})),{type:"number",min:0,step:.5}),
     field(tr("السبب","Reason"),leaveForm.reason,v=>setLeaveForm(o=>Object.assign({},o,{reason:v}))),
     h("label",{className:"hr-inline"},h("input",{type:"checkbox",checked:!!leaveForm.paid,onChange:e=>setLeaveForm(o=>Object.assign({},o,{paid:e.target.checked}))}),tr("مدفوعة الأجر","Paid")),
-    h("div",null,h("button",{type:"submit",className:"hr-btn primary",disabled:busy},tr("تسجيل الطلب","Submit request")))
+    h("div",{className:"hr-inline"},h("button",{type:"submit",className:"hr-btn primary",disabled:busy||(!can("hr_attendance","add")&&!leaveEditingId)||(!can("hr_attendance","edit")&&!!leaveEditingId)},leaveEditingId?tr("حفظ تعديل الطلب","Save leave changes"):tr("تسجيل الطلب","Submit request")),leaveEditingId?button(tr("إلغاء","Cancel"),()=>{setLeaveEditingId("");setLeaveForm({employeeId:"",type:"annual",startDate:today(),endDate:today(),days:1,paid:true,reason:""});}):null)
    )
   ),
-  h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("سجل الحضور","Attendance register")),field(tr("بحث","Search"),search,setSearch),
-   table(["الموظف","التاريخ","دخول","انصراف","الحالة","إذن تأخير","إذن مبكر","إجراء"].map(x=>tr(x,({الموظف:"Employee",التاريخ:"Date",دخول:"In",انصراف:"Out",الحالة:"Status","إذن تأخير":"Late permission","إذن مبكر":"Early permission",إجراء:"Action"})[x]||x)),matches.slice(0,120).map(r=>h("tr",{key:r.id},h("td",null,(r.employeeCode||"")+" — "+(r.employeeName||"")),h("td",null,r.date),h("td",null,r.checkIn||"—"),h("td",null,r.checkOut||"—"),h("td",null,status(r.status)),h("td",null,r.lateWithPermission?"✓":"—"),h("td",null,r.earlyExitWithPermission?"✓":"—"),h("td",null,can("hr_attendance","delete")?button(tr("حذف","Delete"),()=>{if(confirm(tr("حذف الحركة؟","Delete this record?")))void perform({action:"delete",resource:"attendance",id:r.id},tr("تم الحذف.","Deleted."));},"danger"):null))))),
+  h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("سجل الحضور","Attendance register")),h("div",{className:"hr-rule-note"},tr("يُحتسب التأخير والانصراف المبكر وفق القواعد المحفوظة. لا يُسجل الغياب تلقائيًا لمجرد غياب بصمة؛ سجله صراحة أو استورده من تقرير الماكينة حتى لا يُخصم بسبب نقص الملف.","Late and early departure use saved rules. Missing punches are not automatically treated as absence; record absence explicitly or import it from the machine report to avoid incorrect deductions.")),field(tr("بحث","Search"),search,setSearch),
+   table(["الموظف","التاريخ","دخول","انصراف","الحالة","إذن تأخير","إذن مبكر","إجراء"].map(x=>tr(x,({الموظف:"Employee",التاريخ:"Date",دخول:"In",انصراف:"Out",الحالة:"Status","إذن تأخير":"Late permission","إذن مبكر":"Early permission",إجراء:"Action"})[x]||x)),matches.slice(0,120).map(r=>h("tr",{key:r.id},h("td",null,(r.employeeCode||"")+" — "+(r.employeeName||"")),h("td",null,r.date),h("td",null,r.checkIn||"—"),h("td",null,r.checkOut||"—"),h("td",null,status(r.status)),h("td",null,r.lateWithPermission?"✓":"—"),h("td",null,r.earlyExitWithPermission?"✓":"—"),h("td",null,h("div",{className:"hr-actions"},can("hr_attendance","edit")?button(tr("تعديل","Edit"),()=>startAttendanceEdit(r)):null,can("hr_attendance","delete")?button(tr("حذف","Delete"),()=>{if(confirm(tr("حذف الحركة؟","Delete this record?")))void perform({action:"delete",resource:"attendance",id:r.id},tr("تم الحذف.","Deleted."));},"danger"):null)))))),
    h("div",{className:"hr-section-title"},tr("طلبات الإجازات","Leave requests")),
    select(tr("الحالة","Status"),leaveFilter,v=>setLeaveFilter(v),[["all",tr("الكل","All")],["pending",tr("معلقة","Pending")],["approved",tr("معتمدة","Approved")],["rejected",tr("مرفوضة","Rejected")]]),
-   table(["الموظف","النوع","من","إلى","أيام","الأجر","الحالة","الإجراء"].map(x=>tr(x,({الموظف:"Employee",النوع:"Type",من:"From",إلى:"To",أيام:"Days",الأجر:"Paid",الحالة:"Status",الإجراء:"Action"})[x]||x)),leaveRows.map(r=>h("tr",{key:r.id},h("td",null,(r.employeeCode||"")+" — "+(r.employeeName||"")),h("td",null,status(r.type)),h("td",null,r.startDate),h("td",null,r.endDate),h("td",null,r.days),h("td",null,r.paid?tr("مدفوعة","Yes"):tr("غير مدفوعة","No")),h("td",null,status(r.status)),h("td",null,h("div",{className:"hr-actions"},r.status==="pending"&&can("hr_attendance","approve")?button(tr("اعتماد","Approve"),()=>void perform({action:"approveLeave",id:r.id},tr("تم الاعتماد.","Approved.")),"success"):null,can("hr_attendance","delete")?button(tr("حذف","Delete"),()=>{if(confirm(tr("حذف الطلب؟","Delete request?")))void perform({action:"delete",resource:"leaves",id:r.id},tr("تم الحذف.","Deleted."));},"danger"):null)))))))
+   table(["الموظف","النوع","من","إلى","أيام","الأجر","الحالة","الإجراء"].map(x=>tr(x,({الموظف:"Employee",النوع:"Type",من:"From",إلى:"To",أيام:"Days",الأجر:"Paid",الحالة:"Status",الإجراء:"Action"})[x]||x)),leaveRows.map(r=>h("tr",{key:r.id},h("td",null,(r.employeeCode||"")+" — "+(r.employeeName||"")),h("td",null,status(r.type)),h("td",null,r.startDate),h("td",null,r.endDate),h("td",null,r.days),h("td",null,r.paid?tr("مدفوعة","Yes"):tr("غير مدفوعة","No")),h("td",null,status(r.status)),h("td",null,h("div",{className:"hr-actions"},r.status==="pending"&&can("hr_attendance","edit")?button(tr("تعديل","Edit"),()=>startLeaveEdit(r)):null,r.status==="pending"&&can("hr_attendance","approve")?button(tr("اعتماد","Approve"),()=>void perform({action:"approveLeave",id:r.id},tr("تم الاعتماد.","Approved.")),"success"):null,can("hr_attendance","delete")?button(tr("حذف","Delete"),()=>{if(confirm(tr("حذف الطلب؟","Delete request?")))void perform({action:"delete",resource:"leaves",id:r.id},tr("تم الحذف.","Deleted."));},"danger"):null)))))))
  );
 };
 const payrollView=()=>{
@@ -225,21 +237,21 @@ const settingsView=()=>{
     field(tr("نهاية الوردية","Shift end"),attRules.shiftEnd,v=>setAttRules(o=>Object.assign({},o,{shiftEnd:v})),{type:"time"}),
     field(tr("سماح التأخير بالدقائق","Late grace minutes"),attRules.graceMinutes,v=>setAttRules(o=>Object.assign({},o,{graceMinutes:v})),{type:"number",min:0}),
     field(tr("سماح الانصراف المبكر","Early-exit grace minutes"),attRules.earlyGraceMinutes,v=>setAttRules(o=>Object.assign({},o,{earlyGraceMinutes:v})),{type:"number",min:0})
-   ),button(tr("حفظ قواعد الحضور","Save attendance rules"),()=>void saveRule("attendanceRules",{workingDaysPerMonth:num(attRules.workingDaysPerMonth),shiftStart:attRules.shiftStart,shiftEnd:attRules.shiftEnd,graceMinutes:num(attRules.graceMinutes),earlyGraceMinutes:num(attRules.earlyGraceMinutes),calculateAbsenceFromCalendar:false},tr("تم حفظ قواعد الحضور.","Attendance rules saved.")),"primary",busy||!can("hr_settings","edit"))
+   ),button(tr("حفظ قواعد الحضور","Save attendance rules"),()=>void saveRule("attendanceRules",{workingDaysPerMonth:num(attRules.workingDaysPerMonth),shiftStart:attRules.shiftStart,shiftEnd:attRules.shiftEnd,graceMinutes:num(attRules.graceMinutes),earlyGraceMinutes:num(attRules.earlyGraceMinutes),calculateAbsenceFromCalendar:false},tr("تم حفظ قواعد الحضور.","Attendance rules saved.")),"primary",busy||(!can("hr_settings","add")&&!can("hr_settings","edit")))
   ),
   h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("قواعد المرتبات والخصومات","Salary and deduction rules")),
    h("div",{className:"hr-grid"},
     field(tr("خصم الدقيقة","Deduction per minute"),payRules.perMinuteDeduction,v=>setPayRules(o=>Object.assign({},o,{perMinuteDeduction:v})),{type:"number",min:0,step:.01}),
     field(tr("خصم يوم الغياب (0 = أجر اليوم)","Absence deduction/day (0 = daily rate)"),payRules.perDayDeduction,v=>setPayRules(o=>Object.assign({},o,{perDayDeduction:v})),{type:"number",min:0,step:.01}),
     field(tr("معامل الوقت الإضافي","Overtime multiplier"),payRules.overtimeMultiplier,v=>setPayRules(o=>Object.assign({},o,{overtimeMultiplier:v})),{type:"number",min:0,step:.1})
-   ),button(tr("حفظ قواعد المرتبات","Save salary rules"),()=>void saveRule("salaryRules",{perMinuteDeduction:num(payRules.perMinuteDeduction),perDayDeduction:num(payRules.perDayDeduction),overtimeMultiplier:num(payRules.overtimeMultiplier)},tr("تم حفظ قواعد المرتبات.","Salary rules saved.")),"primary",busy||!can("hr_settings","edit"))
+   ),button(tr("حفظ قواعد المرتبات","Save salary rules"),()=>void saveRule("salaryRules",{perMinuteDeduction:num(payRules.perMinuteDeduction),perDayDeduction:num(payRules.perDayDeduction),overtimeMultiplier:num(payRules.overtimeMultiplier)},tr("تم حفظ قواعد المرتبات.","Salary rules saved.")),"primary",busy||(!can("hr_settings","add")&&!can("hr_settings","edit")))
   ),
   h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("قواعد KPI","KPI rules")),
    h("div",{className:"hr-grid"},
     h("label",{className:"hr-inline"},h("input",{type:"checkbox",checked:!!kpiRules.enabled,onChange:e=>setKpiRules(o=>Object.assign({},o,{enabled:e.target.checked}))}),tr("تفعيل حافز KPI","Enable KPI bonus")),
     field(tr("الحد الأدنى للتقييم","Minimum score"),kpiRules.minimumScore,v=>setKpiRules(o=>Object.assign({},o,{minimumScore:v})),{type:"number",min:0,max:100}),
     field(tr("نسبة الحافز من الأساسي عند 100%","Bonus % of basic at 100%"),kpiRules.bonusPercentAt100,v=>setKpiRules(o=>Object.assign({},o,{bonusPercentAt100:v})),{type:"number",min:0,max:300,step:.1})
-   ),button(tr("حفظ قواعد KPI","Save KPI rules"),()=>void saveRule("kpiRules",{enabled:!!kpiRules.enabled,minimumScore:num(kpiRules.minimumScore),bonusPercentAt100:num(kpiRules.bonusPercentAt100)},tr("تم حفظ قواعد KPI.","KPI rules saved.")),"primary",busy||!can("hr_settings","edit"))
+   ),button(tr("حفظ قواعد KPI","Save KPI rules"),()=>void saveRule("kpiRules",{enabled:!!kpiRules.enabled,minimumScore:num(kpiRules.minimumScore),bonusPercentAt100:num(kpiRules.bonusPercentAt100)},tr("تم حفظ قواعد KPI.","KPI rules saved.")),"primary",busy||(!can("hr_settings","add")&&!can("hr_settings","edit")))
   ),
   h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("سجل تغييرات المرتبات","Salary change history")),table(["كود الموظف","تاريخ السريان","المرتب","السبب"].map(x=>tr(x,({"كود الموظف":"Employee code","تاريخ السريان":"Effective from",المرتب:"Salary",السبب:"Reason"})[x]||x)),rows(data.salaryHistory).sort((a,b)=>String(b.effectiveFrom).localeCompare(String(a.effectiveFrom))).map(x=>h("tr",{key:x.id},h("td",null,x.employeeCode||x.employeeId),h("td",null,x.effectiveFrom),h("td",null,fmt(x.basicSalary)),h("td",null,x.reason||"—"))))
   )
