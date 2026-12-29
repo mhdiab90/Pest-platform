@@ -67,12 +67,12 @@ export function interpretPayrollRuleDescription(value) {
   const firstMatch=normalized.match(/(?:اول|first)\s*(\d+)?\s*(?:مره|مرات|حاله|حالات|تأخير|تاخير|غياب|انصراف|late|occurrence)?/);
   const explicitExemption=has(/(?:اعفاء|استثناء|لا\s*(?:يحسب|تحسب|يحتسب|تحتسب|يخصم|تخصم|يطبق|تطبق)|مش\s*محسوب|غير\s*محسوب|do not count|not counted|exempt|ignore)/);
   if(firstMatch&&explicitExemption)exemptOccurrences=Math.max(1,Number(firstMatch[1]||1));
-  const thresholdMatch=normalized.match(/(?:بعد|اكثر من|اكتر من|يتجاوز|after|over|above)\s*(\d+(?:\.\d+)?)\s*(?:دقيقه|دقائق|دقيق|minute|minutes|min)(?=$|\s|[.,])/);
+  const thresholdMatch=normalized.match(/(?:بعد|اكثر من|اكتر من|يتجاوز|after|over|above)\s*(\d+(?:\.\d+)?)\s*(?:دقيقه|دقائق|دقيق|minute|minutes|min)(?=$|\s|[.,،])/);
   const thresholdValue=thresholdMatch?Number(thresholdMatch[1]):0;
   const monthlyTotal=has(/(?:اجمالي الشهر|اجمالي التأخير|مجموع الشهر|مجموع التأخير|حساب شهري|monthly total|total for the month)/);
   const percentageMatch=normalized.match(/(\d+(?:\.\d+)?)\s*(?:%|بالمائه|في الميه|percent)/);
   const fixedMatch=normalized.match(/(\d+(?:\.\d+)?)\s*(?:جنيه|جنيهات|جم|egp|pounds?)/);
-  const multiplierMatch=normalized.match(/(\d+(?:\.\d+)?)\s*(?:x|×|من\s+(?:الاساسي|المرتب|الراتب|basic))/);
+  const multiplierMatch=normalized.match(/(\d+(?:\.\d+)?)\s*(?:x|×|مضاعف(?:ه)?|من\s+(?:(?:اجر\s*)?(?:الساعه\s*)?)?(?:الاساسي|المرتب|الراتب|basic))/);
   let calculationMethod="basic_minute",multiplier=1,fixedRate=0;
   if(percentageMatch){
     calculationMethod="basic_percent";fixedRate=Number(percentageMatch[1]);
