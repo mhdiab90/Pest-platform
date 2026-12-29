@@ -13,9 +13,23 @@ const lineTypes=[
  ["extraDays","إضافي أيام / Overtime days"],["extraHours","إضافي ساعات / Overtime hours"],
  ["adminDeductionDays","خصم إداري أيام / Admin deduction days"],["adminDeductionHours","خصم إداري ساعات / Admin deduction hours"],
  ["lateDeductionDays","خصم تأخير أيام / Late deduction days"],["lateDeductionHours","خصم تأخير ساعات / Late deduction hours"],
- ["advance","سلفة / Advance"],["otherDeduction","خصومات أخرى / Other deductions"]
+ ["advance","سلفة / Advance"],["otherDeduction","خصومات أخرى / Other deductions"],["otherAddition","إضافة أخرى / Other addition"],["incentive","حافز / Incentive"],["kpiBonus","مكافأة KPI / KPI bonus"]
 ];
 const typeLabel=key=>(lineTypes.find(x=>x[0]===key)||[key,key])[1];
+const ruleTriggers=[
+ ["late_minutes","التأخير بالدقائق / Late minutes"],["early_exit_minutes","الانصراف المبكر بالدقائق / Early-exit minutes"],
+ ["overtime_minutes","الإضافي بالدقائق / Overtime minutes"],["absence_days","أيام الغياب / Absence days"],["unpaid_leave_days","أيام الإجازة بدون أجر / Unpaid leave days"]
+];
+const ruleMethods=[
+ ["basic_minute","من المرتب الأساسي لكل دقيقة / Basic per minute"],["basic_hour","من المرتب الأساسي لكل ساعة / Basic per hour"],
+ ["basic_day","من المرتب الأساسي لكل يوم / Basic per day"],["fixed_unit","مبلغ ثابت لكل وحدة / Fixed per unit"],
+ ["fixed_monthly","مبلغ ثابت عند تحقق الشرط / Fixed amount"],["basic_percent","نسبة من المرتب الأساسي / % of basic salary"]
+];
+const benefitMethods=[
+ ["monthly_fixed","مبلغ شهري ثابت / Monthly fixed"],["daily_fixed","قيمة يومية / Daily rate"],
+ ["percent_basic","نسبة من الأساسي (ميزة فقط) / % of basic"],["quantity_rate","الكمية × قيمة الوحدة / Quantity × unit"],
+ ["one_time","مرة واحدة / One-time"]
+];
 const styles=".hr-root{max-width:1600px;margin:0 auto;display:grid;gap:12px;color:#172033;font-size:13px}.hr-titlebar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:linear-gradient(110deg,#102b4e,#16466b);color:white;padding:14px 18px;border-radius:12px}.hr-titlebar h2{font-size:19px;font-weight:900;margin:0}.hr-titlebar p{margin:3px 0 0;color:#d6e5f3;font-size:11px}.hr-tabs,.hr-inline,.hr-actions{display:flex;gap:7px;align-items:center;flex-wrap:wrap}.hr-tabs .hr-tab{border:1px solid #d4dfeb;background:#fff;color:#42526a;padding:8px 12px;border-radius:8px;font-weight:800}.hr-tabs .active{background:#eaf3ff;border-color:#2b66a0;color:#154d7a}.hr-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px}.hr-card{background:#fff;border:1px solid #dbe3ec;border-radius:10px;padding:12px;min-width:0}.hr-metric-label{font-size:11px;color:#64748b}.hr-metric-value{font-size:20px;font-weight:900;color:#102f52;margin-top:4px}.hr-section-title{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-weight:900;font-size:14px;margin-bottom:8px;color:#163c60}.hr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:9px}.hr-field{display:flex;min-width:0;flex-direction:column;gap:4px;font-size:11px;font-weight:800;color:#46566b}.hr-field input,.hr-field select,.hr-field textarea{width:100%;min-width:0;border:1px solid #ccd7e3;border-radius:7px;padding:7px 8px;background:#fff;color:#172033;font-size:12px;min-height:32px}.hr-field textarea{min-height:70px}.hr-btn{border:1px solid #cbd7e3;background:#fff;color:#334155;border-radius:7px;padding:7px 11px;font-size:11px;font-weight:800;cursor:pointer}.hr-btn.primary{background:#15588a;color:#fff;border-color:#15588a}.hr-btn.success{background:#147d61;color:#fff;border-color:#147d61}.hr-btn.danger{color:#a52828;border-color:#f0c9c9;background:#fff8f8}.hr-btn:disabled{opacity:.45;cursor:not-allowed}.hr-notice{padding:9px 11px;border-radius:8px;background:#edf5ff;border:1px solid #cbdff2;color:#16466e;font-size:12px}.hr-notice.error{background:#fff4f2;border-color:#f2cbc5;color:#922f25}.hr-notice.success{background:#edf9f3;border-color:#c1e5d1;color:#17633f}.hr-table-wrap{overflow:auto;border:1px solid #dce4ec;border-radius:9px;background:white}.hr-table-wrap table{width:100%;border-collapse:collapse;min-width:650px;font-size:11px}.hr-table-wrap th{background:#eaf0f6;color:#263c52;text-align:center;white-space:nowrap;padding:8px 7px;font-weight:900;border:1px solid #d1dce6}.hr-table-wrap td{border:1px solid #e0e7ed;padding:7px 8px;white-space:nowrap;text-align:center}.hr-months{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}.hr-muted{color:#64748b;font-size:11px}.hr-pill{font-size:10px;font-weight:900;border-radius:30px;padding:4px 8px;background:#edf2f7;color:#475569}.hr-pill.approved{background:#e1f5e9;color:#17633f}.hr-pill.review{background:#fff3d8;color:#8b5a00}.hr-rule-note{background:#f6f8fb;border:1px dashed #bfcedd;border-radius:8px;padding:9px;font-size:11px;color:#53657b}.hr-import-map{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}.hr-preview{max-height:220px;overflow:auto}.hr-payroll-table{min-width:1720px!important}.hr-payroll-table thead tr:first-child th{background:#36c956;color:#071f10;font-size:12px}.hr-payroll-table thead tr:nth-child(2) th{background:#5bd56e;color:#071f10}.hr-payroll-table tbody tr:nth-child(odd){background:#83df91}.hr-payroll-table tbody tr:nth-child(even){background:#eef9ef}.hr-payroll-table tbody tr.hr-total-row td{background:#68d77b;font-weight:900;border-top:2px solid #1f7d39}.hr-payroll-table .hr-neg{color:#c52222;font-weight:800}.hr-payroll-table .hr-emp{text-align:start;min-width:180px}.hr-subpanel{background:#f8fbfd;border:1px solid #dce7ee;border-radius:9px;padding:10px;display:grid;gap:9px}.hr-subtitle{font-size:12px;font-weight:900;color:#27516f}.hr-item-row{display:grid;grid-template-columns:1.3fr 1.6fr .6fr .8fr auto;gap:6px;align-items:end;border-bottom:1px solid #e6edf2;padding-bottom:7px}.hr-status{font-weight:900}.hr-report{max-width:950px;margin-inline:auto}.hr-report-head{background:#eaf2f8;border:1px solid #d0dce6;border-radius:10px;padding:13px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}.hr-report-breakdown{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}.hr-report-breakdown>div{background:#f7fafc;border:1px solid #e0e7ee;border-radius:8px;padding:9px}.hr-report-breakdown strong{display:block;color:#143f60;font-size:14px;margin-top:4px}.hr-total-net{background:#143e61;color:white;padding:14px;border-radius:9px;display:flex;justify-content:space-between;align-items:center;font-weight:900}.hr-total-net strong{font-size:22px}.hr-detail{background:#f3f9f4;border:1px solid #cfe8d3;border-radius:8px;padding:9px}@media(max-width:650px){.hr-months{grid-template-columns:repeat(2,minmax(0,1fr))}.hr-titlebar h2{font-size:17px}.hr-table-wrap table{min-width:590px}.hr-item-row{grid-template-columns:1fr 1fr}.hr-root{font-size:12px}}";
 const button=(label,action,kind,disabled)=>h("button",{type:"button",onClick:action,disabled:!!disabled,className:"hr-btn "+(kind||"")},label);
 const field=(label,value,onChange,opts={})=>h("label",{className:"hr-field"},h("span",null,label),h("input",{type:opts.type||"text",value:value==null?"":value,onChange:e=>onChange(e.target.value),placeholder:opts.placeholder||"",min:opts.min,max:opts.max,step:opts.step,required:!!opts.required,disabled:!!opts.disabled,dir:"auto"}));
@@ -24,7 +38,7 @@ const textArea=(label,value,onChange)=>h("label",{className:"hr-field"},h("span"
 const table=(headers,body)=>h("div",{className:"hr-table-wrap"},h("table",null,h("thead",null,h("tr",null,headers.map((x,i)=>h("th",{key:i},x)))),h("tbody",null,body)));
 function HrSalariesModule(props){
  const can=typeof props.can==="function"?props.can:()=>false;
- const allowed=["hr_attendance","hr_payroll","hr_payroll_approval","hr_settings","hr_reports"].filter(x=>can(x,"view"));
+ const allowed=["hr_attendance","hr_payroll","hr_payroll_approval","hr_settings","hr_benefits","hr_adjustments","hr_reports"].filter(x=>can(x,"view"));
  const [screen,setScreen]=React.useState(props.section||allowed[0]||"hr_attendance");
  const [data,setData]=React.useState({});
  const [busy,setBusy]=React.useState(false);
@@ -32,11 +46,12 @@ function HrSalariesModule(props){
  const [tone,setTone]=React.useState("");
  const [period,setPeriod]=React.useState(currentPeriod());
  const [reportYear,setReportYear]=React.useState(String(new Date().getFullYear()));
+ const [reportPeriod,setReportPeriod]=React.useState(currentPeriod());
  const [reports,setReports]=React.useState([]);
  const [reportEmployeeId,setReportEmployeeId]=React.useState("");
  const [employeeFormOpen,setEmployeeFormOpen]=React.useState(false);
  const [employeeEditingId,setEmployeeEditingId]=React.useState("");
- const [employeeForm,setEmployeeForm]=React.useState({code:"",name:"",department:"",jobTitle:"",hireDate:"",status:"active",nationalId:"",firstSalary:0,linkedUserUid:"",notes:""});
+ const [employeeForm,setEmployeeForm]=React.useState({code:"",nameAr:"",nameEn:"",department:"",jobTitle:"",hireDate:"",contractEndDate:"",contractEndReason:"",status:"active",nationalId:"",firstSalary:0,linkedUserUid:"",notes:""});
  const [salaryForm,setSalaryForm]=React.useState({employeeId:"",effectiveFrom:today(),basicSalary:"",kpiAmount:0,reason:""});
  const [attForm,setAttForm]=React.useState({employeeId:"",date:today(),checkIn:"",checkOut:"",status:"present",lateWithPermission:false,earlyExitWithPermission:false,permissionNote:""});
  const [attEditingId,setAttEditingId]=React.useState("");
@@ -51,12 +66,22 @@ function HrSalariesModule(props){
  const [reviewNote,setReviewNote]=React.useState("");
  const [selectedApprovalRunId,setSelectedApprovalRunId]=React.useState("");
  const [accountingRules,setAccountingRules]=React.useState({salaryExpenseAccountCode:"",salaryPayableAccountCode:"",employeeAdvanceAccountCode:"1230",deductionsOffsetAccountCode:""});
+ const [ruleEditingId,setRuleEditingId]=React.useState("");
+ const [ruleForm,setRuleForm]=React.useState({ruleName:"",trigger:"late_minutes",action:"deduction",applicationMode:"per_occurrence",thresholdValue:15,maximumValue:"",calculationMethod:"basic_minute",multiplier:1,fixedRate:0,itemType:"lateDeductionHours",active:true,description:""});
+ const [benefitTypeEditingId,setBenefitTypeEditingId]=React.useState("");
+ const [benefitTypeForm,setBenefitTypeForm]=React.useState({code:"",nameAr:"",nameEn:"",description:"",defaultCalculationMethod:"monthly_fixed",defaultAmount:0,unit:"EGP",status:"active"});
+ const [benefitForm,setBenefitForm]=React.useState({employeeId:"",benefitTypeId:"",amount:0,quantity:1,calculationMethod:"monthly_fixed",effectiveFrom:today(),effectiveTo:"",notes:""});
+ const [adjustmentForm,setAdjustmentForm]=React.useState({employeeId:"",period:currentPeriod(),type:"bonusDays",description:"",quantity:1,amount:0,reference:"",notes:""});
  const base=String(props.workerBase||"https://pest-platform.ai-mhdiab90.workers.dev").replace(/\/+$/,"");
  const tr=(ar,en)=>props.rtl===false?en:ar;
+ const displayEmployeeName=employee=>props.rtl===false?(employee&&employee.nameEn||employee&&employee.employeeNameEn||employee&&employee.name||employee&&employee.employeeName):(employee&&employee.nameAr||employee&&employee.employeeNameAr||employee&&employee.name||employee&&employee.employeeName);
+ const searchSelect=(label,value,onChange,options,placeholder)=>h("label",{className:"hr-field"},h("span",null,label),typeof PestSearchableSelect==="function"?h(PestSearchableSelect,{value:value||"",onChange:e=>onChange(e.target.value),placeholder:placeholder||tr("ابحث بالاسم أو الكود...","Search by name or code...")},[h("option",{key:"",value:""},tr("اختر من القائمة","Choose from list")),...options.map((item,i)=>h("option",{key:i,value:item[0]},item[1]))]):select(label,value,onChange,[["",tr("اختر من القائمة","Choose from list")],...options]));
  const notify=(v,t)=>{setMessage(v||"");setTone(t||"");};
  const employees=rows(data.employees),attendance=rows(data.attendance),leaves=rows(data.leaves),runs=rows(data.payrollRuns),history=rows(data.salaryHistory),linkedUsers=Array.isArray(data.linkedUsers)?data.linkedUsers:[];
+ const payrollRules=rows(data.payrollRules),benefitTypes=rows(data.benefitTypes),employeeBenefits=rows(data.employeeBenefits),payrollAdjustments=rows(data.payrollAdjustments),attendanceImports=rows(data.attendanceImports);
  const currentRun=runs.find(x=>x.period===period)||null;
- const employeeOptions=employees.filter(x=>x.status!=="inactive").map(x=>[x.id,String(x.code||"")+" — "+String(x.name||"")]);
+ const employeeOptions=employees.map(x=>[x.id,String(x.code||"")+" — "+String(x.nameAr||x.name||x.nameEn||"")+" / "+String(x.nameEn||"")]);
+ const benefitTypeOptions=benefitTypes.filter(x=>x.status!=="inactive").map(x=>[x.id,String(x.code||"")+" — "+String(props.rtl===false?x.nameEn||x.nameAr:x.nameAr||x.nameEn||"")]);
  const chartOptions=rows(data.chartOfAccounts).filter(x=>x.active!==false&&!x.isGroup&&!x.isComputed);
  const chartMap=data.chartOfAccounts||{};
  const statusText=value=>({draft:tr("مسودة","Draft"),review:tr("بانتظار اعتماد المرتبات","Awaiting payroll approval"),returned:tr("معاد للتعديل","Returned for correction"),hr_approved:tr("معتمد من HR","HR approved"),finance_pending:tr("قيد المراجعة المالية","In financial review"),finance_returned:tr("معاد من المراجعة المالية","Returned from financial review"),finance_rejected:tr("مرفوض ماليًا","Rejected by finance"),financial_posted:tr("معتمد ومرحّل ماليًا","Financially approved and posted"),pending:tr("معلق","Pending"),approved:tr("معتمد","Approved"),annual:tr("سنوية","Annual"),sick_paid:tr("مرضية مدفوعة","Paid sick"),sick_unpaid:tr("مرضية بدون أجر","Unpaid sick"),unpaid:tr("بدون أجر","Unpaid"),official:tr("رسمية","Official"),present:tr("حضور","Present"),absent:tr("غياب","Absent")})[value]||value||"—";
@@ -86,7 +111,7 @@ function HrSalariesModule(props){
  React.useEffect(()=>{if(screen==="hr_reports"&&can("hr_reports","view"))void loadReports();},[screen,reportYear,props.currentUser&&props.currentUser.uid]);
  async function loadReports(employeeId){
   try{
-   const result=await request("/hr",{action:"employeeReports",year:Number(reportYear),employeeId:can("hr_reports","viewOthers")?(employeeId||reportEmployeeId||undefined):undefined});
+   const result=await request("/hr",{action:"employeeReports",year:Number(reportYear)});
    setReports(result.records||[]);
    if(result.records&&result.records.length===1&&!can("hr_reports","viewOthers"))setReportEmployeeId(result.records[0].employee.id);
   }catch(error){notify(error.message,"error");setReports([]);}
@@ -99,13 +124,38 @@ function HrSalariesModule(props){
  const updateEmployee=(key,value)=>setEmployeeForm(old=>Object.assign({},old,{[key]:value}));
  function startEmployee(item){
   setEmployeeEditingId(item&&item.id||"");setEmployeeFormOpen(true);
-  setEmployeeForm(item?Object.assign({},item):{code:"",name:"",department:"",jobTitle:"",hireDate:"",status:"active",nationalId:"",firstSalary:0,linkedUserUid:"",notes:""});
+  setEmployeeForm(item?Object.assign({},item,{nameAr:item.nameAr||item.name||"",nameEn:item.nameEn||"",contractEndDate:item.contractEndDate||"",contractEndReason:item.contractEndReason||""}):{code:"",nameAr:"",nameEn:"",department:"",jobTitle:"",hireDate:"",contractEndDate:"",contractEndReason:"",status:"active",nationalId:"",firstSalary:0,linkedUserUid:"",notes:""});
  }
  async function saveEmployee(event){
   event.preventDefault();
   const record=Object.assign({},employeeForm,{id:employeeEditingId||undefined,firstSalary:n(employeeForm.firstSalary)});
   const result=await perform({action:"save",resource:"employees",record},tr("تم حفظ بيانات الموظف.","Employee saved."));
-  if(result){setEmployeeEditingId("");setEmployeeFormOpen(false);setEmployeeForm({code:"",name:"",department:"",jobTitle:"",hireDate:"",status:"active",nationalId:"",firstSalary:0,linkedUserUid:"",notes:""});}
+  if(result){setEmployeeEditingId("");setEmployeeFormOpen(false);setEmployeeForm({code:"",nameAr:"",nameEn:"",department:"",jobTitle:"",hireDate:"",contractEndDate:"",contractEndReason:"",status:"active",nationalId:"",firstSalary:0,linkedUserUid:"",notes:""});}
+ }
+ async function savePayrollRule(event){
+  event.preventDefault();
+  const record=Object.assign({},ruleForm,{id:ruleEditingId||undefined,thresholdValue:n(ruleForm.thresholdValue),maximumValue:ruleForm.maximumValue===""?null:n(ruleForm.maximumValue),multiplier:n(ruleForm.multiplier),fixedRate:n(ruleForm.fixedRate),active:!!ruleForm.active});
+  const result=await perform({action:"save",resource:"payrollRules",record},tr("تم حفظ قاعدة المرتبات.","Payroll rule saved."));
+  if(result){setRuleEditingId("");setRuleForm({ruleName:"",trigger:"late_minutes",action:"deduction",applicationMode:"per_occurrence",thresholdValue:15,maximumValue:"",calculationMethod:"basic_minute",multiplier:1,fixedRate:0,itemType:"lateDeductionHours",active:true,description:""});}
+ }
+ function editPayrollRule(item){
+  setRuleEditingId(item.id);
+  setRuleForm(Object.assign({ruleName:"",trigger:"late_minutes",action:"deduction",applicationMode:"per_occurrence",thresholdValue:0,maximumValue:"",calculationMethod:"basic_minute",multiplier:1,fixedRate:0,itemType:"lateDeductionHours",active:true,description:""},item,{maximumValue:item.maximumValue==null?"":item.maximumValue}));
+ }
+ async function saveBenefitType(event){
+  event.preventDefault();
+  const result=await perform({action:"save",resource:"benefitTypes",record:Object.assign({},benefitTypeForm,{id:benefitTypeEditingId||undefined,defaultAmount:n(benefitTypeForm.defaultAmount)})},tr("تم حفظ نوع الميزة.","Benefit type saved."));
+  if(result){setBenefitTypeEditingId("");setBenefitTypeForm({code:"",nameAr:"",nameEn:"",description:"",defaultCalculationMethod:"monthly_fixed",defaultAmount:0,unit:"EGP",status:"active"});}
+ }
+ async function saveEmployeeBenefit(event){
+  event.preventDefault();
+  const result=await perform({action:"save",resource:"employeeBenefits",record:Object.assign({},benefitForm,{amount:n(benefitForm.amount),quantity:n(benefitForm.quantity),status:"approved"})},tr("تم ربط الميزة بالموظف.","Benefit assigned to employee."));
+  if(result)setBenefitForm({employeeId:"",benefitTypeId:"",amount:0,quantity:1,calculationMethod:"monthly_fixed",effectiveFrom:today(),effectiveTo:"",notes:""});
+ }
+ async function savePayrollAdjustment(event){
+  event.preventDefault();
+  const result=await perform({action:"save",resource:"payrollAdjustments",record:Object.assign({},adjustmentForm,{quantity:n(adjustmentForm.quantity),amount:n(adjustmentForm.amount),status:"approved"})},tr("تم حفظ المؤثر وسيظهر عند إعادة احتساب مسودة الشهر.","Payroll adjustment saved; it will be included when the month is recalculated."));
+  if(result)setAdjustmentForm(o=>Object.assign({},o,{employeeId:"",description:"",quantity:1,amount:0,reference:"",notes:""}));
  }
  async function saveSalaryProfile(event){
   event.preventDefault();
@@ -159,49 +209,51 @@ function HrSalariesModule(props){
  }
  const runForPeriod=runs.find(x=>x.period===period)||currentRun;
  function displayRow(row){
-  const totals={perks:0,bonusDays:0,bonusHours:0,projectBonus:0,extraDays:0,extraHours:0,adminDeductionDays:0,adminDeductionHours:0,lateDeductionDays:0,lateDeductionHours:0,advances:0,otherDeductions:0};
-  const map={perk:"perks",bonusDays:"bonusDays",bonusHours:"bonusHours",projectBonus:"projectBonus",extraDays:"extraDays",extraHours:"extraHours",adminDeductionDays:"adminDeductionDays",adminDeductionHours:"adminDeductionHours",lateDeductionDays:"lateDeductionDays",lateDeductionHours:"lateDeductionHours",advance:"advances",otherDeduction:"otherDeductions"};
+  const totals={perks:0,bonusDays:0,bonusHours:0,projectBonus:0,extraDays:0,extraHours:0,adminDeductionDays:0,adminDeductionHours:0,lateDeductionDays:0,lateDeductionHours:0,advances:0,otherDeductions:0,otherAdditions:0,incentives:0,kpiBonuses:0};
+  const map={perk:"perks",bonusDays:"bonusDays",bonusHours:"bonusHours",projectBonus:"projectBonus",extraDays:"extraDays",extraHours:"extraHours",adminDeductionDays:"adminDeductionDays",adminDeductionHours:"adminDeductionHours",lateDeductionDays:"lateDeductionDays",lateDeductionHours:"lateDeductionHours",advance:"advances",otherDeduction:"otherDeductions",otherAddition:"otherAdditions",incentive:"incentives",kpiBonus:"kpiBonuses"};
   (row.lineItems||[]).forEach(item=>{const key=map[item.type];if(key)totals[key]+=n(item.amount);});
+  const benefitsTotal=n(row.benefitsTotal)||((row.benefitItems||[]).reduce((sum,item)=>sum+n(item.amount),0));
   const automaticAdmin=n(row.absenceDeduction)+n(row.unpaidLeaveDeduction);
   const automaticLate=n(row.lateDeduction)+n(row.earlyExitDeduction);
-  const gross=n(row.basicSalary)+n(row.kpiAmount)+totals.perks+totals.bonusDays+totals.bonusHours+totals.projectBonus+totals.extraDays+totals.extraHours;
+  const gross=n(row.basicSalary)+n(row.kpiAmount)+benefitsTotal+totals.perks+totals.bonusDays+totals.bonusHours+totals.projectBonus+totals.extraDays+totals.extraHours+totals.otherAdditions+totals.incentives+totals.kpiBonuses;
   const deductions=automaticAdmin+automaticLate+Object.entries(totals).filter(([key])=>["adminDeductionDays","adminDeductionHours","lateDeductionDays","lateDeductionHours","advances","otherDeductions"].includes(key)).reduce((sum,[,v])=>sum+v,0);
   return Object.assign({},row,totals,{
+    benefitsTotal,
     adminDeductionDays:totals.adminDeductionDays+automaticAdmin,
     lateDeductionHours:totals.lateDeductionHours+automaticLate,
     grossSalary:gross,totalDeductions:deductions,netSalary:gross-deductions,
-    totalSalary:n(row.basicSalary)+n(row.kpiAmount)+totals.perks,
+    totalSalary:n(row.basicSalary)+n(row.kpiAmount)+totals.perks+benefitsTotal,
     automaticAdmin,automaticLate
   });
  }
  function payrollTotals(source){
   const view=source.map(displayRow);
-  return {gross:view.reduce((s,x)=>s+x.grossSalary,0),deductions:view.reduce((s,x)=>s+x.totalDeductions,0),net:view.reduce((s,x)=>s+x.netSalary,0),basic:view.reduce((s,x)=>s+n(x.basicSalary),0),kpi:view.reduce((s,x)=>s+n(x.kpiAmount),0),perk:view.reduce((s,x)=>s+x.perks,0),totalSalary:view.reduce((s,x)=>s+x.totalSalary,0)};
+  return {gross:view.reduce((s,x)=>s+x.grossSalary,0),deductions:view.reduce((s,x)=>s+x.totalDeductions,0),net:view.reduce((s,x)=>s+x.netSalary,0),basic:view.reduce((s,x)=>s+n(x.basicSalary),0),kpi:view.reduce((s,x)=>s+n(x.kpiAmount),0),benefits:view.reduce((s,x)=>s+n(x.benefitsTotal),0),perk:view.reduce((s,x)=>s+x.perks,0),totalSalary:view.reduce((s,x)=>s+x.totalSalary,0),otherAdditions:view.reduce((s,x)=>s+x.otherAdditions+x.incentives+x.kpiBonuses,0)};
  }
  const payrollHeaders=()=>h("thead",null,
-  h("tr",null,h("th",{rowSpan:2},"Code"),h("th",{rowSpan:2},tr("اسم الموظف","Name")),h("th",{colSpan:3},tr("إجمالي الراتب","Gross salary")),h("th",{rowSpan:2},tr("مزايا","Perks")),h("th",{rowSpan:2},tr("إجمالي بعد المزايا","Total salary")),h("th",{colSpan:3},tr("المكافآت","Bonuses")),h("th",{colSpan:2},tr("الإضافي","Overtime")),h("th",{colSpan:4},tr("الخصومات الإدارية والتأخير","Admin & late deductions")),h("th",{rowSpan:2},tr("السلف","Advance")),h("th",{rowSpan:2},tr("خصومات أخرى","Other")),h("th",{rowSpan:2},tr("الصافي","Net salary")),h("th",{rowSpan:2},tr("تفاصيل","Details"))),
-  h("tr",null,...["أساسي","KPI","إجمالي","أيام","ساعات","مشروعات","أيام","ساعات","إداري أيام","إداري ساعات","تأخير أيام","تأخير ساعات"].map(x=>h("th",{key:x},x)))
+  h("tr",null,h("th",{rowSpan:2},"Code"),h("th",{rowSpan:2},tr("اسم الموظف","Name")),h("th",{colSpan:3},tr("أساس المرتب","Salary basis")),h("th",{rowSpan:2},tr("المزايا","Benefits")),h("th",{rowSpan:2},tr("الإجمالي قبل الخصم","Gross total")),h("th",{rowSpan:2},tr("إضافات أخرى","Other additions")),h("th",{colSpan:4},tr("المكافآت والحوافز","Bonuses & incentives")),h("th",{colSpan:2},tr("الإضافي","Overtime")),h("th",{colSpan:4},tr("الخصومات الإدارية والتأخير","Admin & late deductions")),h("th",{rowSpan:2},tr("السلف","Advance")),h("th",{rowSpan:2},tr("خصومات أخرى","Other deductions")),h("th",{rowSpan:2},tr("الصافي","Net salary")),h("th",{rowSpan:2},tr("تفاصيل","Details"))),
+  h("tr",null,...[tr("أساسي","Basic"),"KPI",tr("أساسي + KPI","Basic + KPI"),tr("أيام","Days"),tr("ساعات","Hours"),tr("مشروعات","Projects"),tr("حوافز","Incentives / KPI"),tr("أيام","Days"),tr("ساعات","Hours"),tr("إداري أيام","Admin days"),tr("إداري ساعات","Admin hours"),tr("تأخير أيام","Late days"),tr("تأخير/مبكر ساعات","Late/early hours")].map((x,i)=>h("th",{key:i},x)))
  );
  const payrollTable=source=>{
-  const view=source.map(displayRow),total=payrollTotals(source);
+  const view=source.map(displayRow),total=payrollTotals(source),parts=totalView(source);
   const cell=(v)=>h("td",null,n(v)>0?fmt(v):"—");
   return h("div",{className:"hr-table-wrap"},h("table",{className:"hr-payroll-table",dir:"rtl"},payrollHeaders(),
    h("tbody",null,...view.map(row=>h("tr",{key:row.employeeId},
-    h("td",null,row.employeeCode),h("td",{className:"hr-emp"},row.employeeName),
-    cell(row.basicSalary),cell(row.kpiAmount),cell(n(row.basicSalary)+n(row.kpiAmount)),cell(row.perks),cell(row.totalSalary),
-    cell(row.bonusDays),cell(row.bonusHours),cell(row.projectBonus),cell(row.extraDays),cell(row.extraHours),
+    h("td",null,row.employeeCode),h("td",{className:"hr-emp"},displayEmployeeName(row)),
+    cell(row.basicSalary),cell(row.kpiAmount),cell(n(row.basicSalary)+n(row.kpiAmount)),cell(row.benefitsTotal),cell(row.grossSalary),cell(row.perks+row.otherAdditions),
+    cell(row.bonusDays),cell(row.bonusHours),cell(row.projectBonus),cell(row.incentives+row.kpiBonuses),cell(row.extraDays),cell(row.extraHours),
     cell(row.adminDeductionDays),cell(row.adminDeductionHours),cell(row.lateDeductionDays),cell(row.lateDeductionHours),
     cell(row.advances),cell(row.otherDeductions),h("td",{style:{fontWeight:900}},fmt(row.netSalary)),
     h("td",null,button(tr("فتح التفاصيل","Details"),()=>setDetailEmployeeId(detailEmployeeId===row.employeeId?"":row.employeeId)))
    )),
-   h("tr",{className:"hr-total-row"},h("td",{colSpan:2},tr("الإجمالي","Total")),cell(total.basic),cell(total.kpi),cell(total.basic+total.kpi),cell(total.perk),cell(total.totalSalary),
-     cell(totalView(source).bonusDays),cell(totalView(source).bonusHours),cell(totalView(source).projectBonus),cell(totalView(source).extraDays),cell(totalView(source).extraHours),
-     cell(totalView(source).adminDeductionDays),cell(totalView(source).adminDeductionHours),cell(totalView(source).lateDeductionDays),cell(totalView(source).lateDeductionHours),
-     cell(totalView(source).advances),cell(totalView(source).otherDeductions),h("td",null,fmt(total.net)),h("td",null,"—"))
+   h("tr",{className:"hr-total-row"},h("td",{colSpan:2},tr("الإجمالي","Total")),cell(total.basic),cell(total.kpi),cell(total.basic+total.kpi),cell(total.benefits),cell(total.gross),cell(total.perk+total.otherAdditions),
+     cell(parts.bonusDays),cell(parts.bonusHours),cell(parts.projectBonus),cell(parts.incentives+parts.kpiBonuses),cell(parts.extraDays),cell(parts.extraHours),
+     cell(parts.adminDeductionDays),cell(parts.adminDeductionHours),cell(parts.lateDeductionDays),cell(parts.lateDeductionHours),
+     cell(parts.advances),cell(parts.otherDeductions),h("td",null,fmt(total.net)),h("td",null,"—"))
    )
   ));
  };
- function totalView(source){return source.map(displayRow).reduce((t,x)=>{["bonusDays","bonusHours","projectBonus","extraDays","extraHours","adminDeductionDays","adminDeductionHours","lateDeductionDays","lateDeductionHours","advances","otherDeductions"].forEach(k=>t[k]=(t[k]||0)+n(x[k]));return t;},{});}
+ function totalView(source){return source.map(displayRow).reduce((t,x)=>{["bonusDays","bonusHours","projectBonus","extraDays","extraHours","adminDeductionDays","adminDeductionHours","lateDeductionDays","lateDeductionHours","advances","otherDeductions","otherAdditions","incentives","kpiBonuses"].forEach(k=>t[k]=(t[k]||0)+n(x[k]));return t;},{});}
  const savePayrollDraft=async()=>{
   if(!runForPeriod)return null;
   return await perform({action:"savePayrollDraft",id:runForPeriod.id,rows:payrollRowsForView.map(row=>({employeeId:row.employeeId,lineItems:row.lineItems||[]}))},tr("تم حفظ مسودة المرتبات.","Payroll draft saved."));
@@ -246,7 +298,7 @@ function HrSalariesModule(props){
    ].map((x,i)=>h("div",{className:"hr-card",key:i},h("div",{className:"hr-metric-label"},x[0]),h("div",{className:"hr-metric-value"},x[1])))),
    can("hr_attendance","add")&&h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("تسجيل الحضور والانصراف والتأخير والغياب","Attendance, lateness, departure and absence")),
     h("form",{className:"hr-grid",onSubmit:saveAttendance},
-     select(tr("الموظف","Employee"),attForm.employeeId,v=>setAttForm(o=>Object.assign({},o,{employeeId:v})),[["",tr("اختر الموظف","Select employee")],...employeeOptions]),
+     searchSelect(tr("الموظف","Employee"),attForm.employeeId,v=>setAttForm(o=>Object.assign({},o,{employeeId:v})),employeeOptions),
      field(tr("التاريخ","Date"),attForm.date,v=>setAttForm(o=>Object.assign({},o,{date:v})),{type:"date"}),
      select(tr("الحالة","Status"),attForm.status,v=>setAttForm(o=>Object.assign({},o,{status:v})),[["present",tr("حضور","Present")],["absent",tr("غياب","Absent")]]),
      field(tr("وقت الحضور","Check-in"),attForm.checkIn,v=>setAttForm(o=>Object.assign({},o,{checkIn:v})),{type:"time"}),
@@ -265,10 +317,14 @@ function HrSalariesModule(props){
      h("div",{className:"hr-inline"},h("span",{className:"hr-muted"},tr("عدد الصفوف: ","Rows: ")+fileRows.length),button(tr("تأكيد الاستيراد","Import rows"),()=>void importFile(),"primary",busy||!fileRows.length))
     )
    ),
+   h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("دفعات ملفات البصمة واعتمادها","Attendance import batches and approval")),
+    h("div",{className:"hr-rule-note"},tr("أي ملف بصمة جديد يُحفظ كدفعة معلقة ولا يدخل في حساب المرتبات حتى تعتمد الدفعة. يمكن اعتماد كل دفعة بعد مراجعة السجلات والتكرارات.","Every new machine file is saved as pending and excluded from payroll until the batch is approved. Review rows and duplicates before approving.")),
+    table(["الملف","تاريخ الرفع","صفوف الملف","تم إضافتها","تكرارات","غير مطابقة","غير صالحة","الحالة","الإجراء"].map(x=>tr(x,x)),attendanceImports.slice().sort((a,b)=>n(b.importedAt)-n(a.importedAt)).map(batch=>h("tr",{key:batch.id},h("td",null,batch.fileName),h("td",null,batch.importedAt?new Date(batch.importedAt).toLocaleString():"—"),h("td",null,batch.totalRows),h("td",null,batch.insertedRows),h("td",null,batch.duplicateRows),h("td",null,batch.unmatchedRows),h("td",null,batch.invalidRows),h("td",null,statusText(batch.status)),h("td",null,batch.status==="pending"&&can("hr_attendance","approve")?button(tr("اعتماد الدفعة","Approve batch"),()=>{if(confirm(tr("اعتماد سجلات هذه الدفعة لتدخل في حساب المرتبات؟","Approve this batch so its attendance records can affect payroll?")))void perform({action:"approveAttendanceBatch",id:batch.id},tr("تم اعتماد دفعة البصمة. أعد احتساب مسودة المرتبات لتطبيقها.","Attendance batch approved. Recalculate payroll to apply it."));},"success"):h("span",{className:"hr-muted"},batch.approvedAt?tr("معتمدة","Approved"):"—")))))
+   ),
    can("hr_attendance","add")&&h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("الإجازات والأذون","Leaves and permissions")),
     h("div",{className:"hr-rule-note"},tr("الرصيد السنوي 21 يومًا يضاف في أول يناير، والرصيد غير المستخدم يرحّل للسنة التالية. تُخصم الإجازات السنوية المعتمدة فقط من رصيد السنوي.","Annual leave accrues 21 days on January 1; unused balance carries forward. Only approved annual leave consumes this balance.")),
     h("form",{className:"hr-grid",onSubmit:saveLeave},
-     select(tr("الموظف","Employee"),leaveForm.employeeId,v=>setLeaveForm(o=>Object.assign({},o,{employeeId:v})),[["",tr("اختر الموظف","Select employee")],...employeeOptions]),
+     searchSelect(tr("الموظف","Employee"),leaveForm.employeeId,v=>setLeaveForm(o=>Object.assign({},o,{employeeId:v})),employeeOptions),
      select(tr("النوع","Type"),leaveForm.type,v=>setLeaveForm(o=>Object.assign({},o,{type:v,paid:["annual","sick_paid","official"].includes(v)})),[["annual",tr("سنوية","Annual")],["sick_paid",tr("مرضية مدفوعة","Paid sick")],["sick_unpaid",tr("مرضية بدون أجر","Unpaid sick")],["unpaid",tr("بدون أجر","Unpaid")],["official",tr("رسمية","Official")]]),
      field(tr("من","From"),leaveForm.startDate,v=>setLeaveForm(o=>Object.assign({},o,{startDate:v})),{type:"date"}),
      field(tr("إلى","To"),leaveForm.endDate,v=>setLeaveForm(o=>Object.assign({},o,{endDate:v})),{type:"date"}),
@@ -279,7 +335,7 @@ function HrSalariesModule(props){
     )
    ),
    h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("سجل الحضور","Attendance register")),field(tr("بحث","Search"),search,setSearch),
-    table(["الموظف","التاريخ","دخول","انصراف","الحالة","إذن تأخير","إذن مبكر","الإجراء"].map(x=>tr(x,x)),matched.slice(0,140).map(row=>h("tr",{key:row.id},h("td",null,(row.employeeCode||"")+" — "+(row.employeeName||"")),h("td",null,row.date),h("td",null,row.checkIn||"—"),h("td",null,row.checkOut||"—"),h("td",null,statusText(row.status)),h("td",null,row.lateWithPermission?"✓":"—"),h("td",null,row.earlyExitWithPermission?"✓":"—"),h("td",null,h("div",{className:"hr-actions"},can("hr_attendance","edit")?button(tr("تعديل","Edit"),()=>startAttendanceEdit(row)):null,can("hr_attendance","delete")?button(tr("حذف","Delete"),()=>{if(confirm(tr("حذف الحركة؟","Delete attendance?")))void perform({action:"delete",resource:"attendance",id:row.id},tr("تم الحذف.","Deleted."));},"danger"):null))))),
+    table(["الموظف","التاريخ","دخول","انصراف","الحالة","إذن تأخير","إذن مبكر","الإجراء"].map(x=>tr(x,x)),matched.slice(0,140).map(row=>h("tr",{key:row.id},h("td",null,(row.employeeCode||"")+" — "+(row.employeeName||"")),h("td",null,row.date),h("td",null,row.checkIn||"—"),h("td",null,row.checkOut||"—"),h("td",null,statusText(row.status)+" · "+statusText(row.approvalStatus||"approved")),h("td",null,row.lateWithPermission?"✓":"—"),h("td",null,row.earlyExitWithPermission?"✓":"—"),h("td",null,h("div",{className:"hr-actions"},row.approvalStatus==="pending"&&can("hr_attendance","approve")?button(tr("اعتماد","Approve"),()=>void perform({action:"approveAttendance",id:row.id},tr("تم اعتماد الحضور وسيؤثر في المرتب عند إعادة الاحتساب.","Attendance approved; it will affect payroll when recalculated.")),"success"):null,can("hr_attendance","edit")?button(tr("تعديل","Edit"),()=>startAttendanceEdit(row)):null,can("hr_attendance","delete")?button(tr("حذف","Delete"),()=>{if(confirm(tr("حذف الحركة؟","Delete attendance?")))void perform({action:"delete",resource:"attendance",id:row.id},tr("تم الحذف.","Deleted."));},"danger"):null))))),
     h("div",{className:"hr-section-title"},tr("طلبات الإجازات","Leave requests")),
     select(tr("الحالة","Status"),leaveFilter,v=>setLeaveFilter(v),[["all",tr("الكل","All")],["pending",tr("معلقة","Pending")],["approved",tr("معتمدة","Approved")],["rejected",tr("مرفوضة","Rejected")]]),
     table(["الموظف","النوع","من","إلى","أيام","الأجر","الحالة","الإجراء"].map(x=>tr(x,x)),leaveRows.map(row=>h("tr",{key:row.id},h("td",null,(row.employeeCode||"")+" — "+(row.employeeName||"")),h("td",null,statusText(row.type)),h("td",null,row.startDate),h("td",null,row.endDate),h("td",null,row.days),h("td",null,row.paid?tr("مدفوعة","Paid"):tr("غير مدفوعة","Unpaid")),h("td",null,statusText(row.status)),h("td",null,h("div",{className:"hr-actions"},row.status==="pending"&&can("hr_attendance","edit")?button(tr("تعديل","Edit"),()=>startLeaveEdit(row)):null,row.status==="pending"&&can("hr_attendance","approve")?button(tr("اعتماد","Approve"),()=>void perform({action:"approveLeave",id:row.id},tr("تم اعتماد الإجازة.","Leave approved.")),"success"):null,can("hr_attendance","delete")?button(tr("حذف","Delete"),()=>{if(confirm(tr("حذف الطلب؟","Delete request?")))void perform({action:"delete",resource:"leaves",id:row.id},tr("تم الحذف.","Deleted."));},"danger"):null)))))))
@@ -292,12 +348,14 @@ function HrSalariesModule(props){
   return h("div",{className:"hr-root",dir:props.rtl===false?"ltr":"rtl"},
    h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("كشف المرتبات الفعلية","Actual monthly payroll")),h("div",{className:"hr-inline"},field(tr("شهر المرتب","Payroll month"),period,setPeriod,{type:"month"}),button(tr("احتساب / تحديث المسودة","Calculate / refresh draft"),()=>void perform({action:"calculatePayroll",period},tr("تم احتساب المسودة باستخدام المرتب الساري خلال الشهر الميلادي المحدد.","Draft calculated using the salary profiles effective during the selected calendar month.")),"primary",busy||!can("hr_payroll","add")),button(tr("تحديث","Refresh"),refresh,"",busy))),
    run&&h(React.Fragment,null,
-    h("div",{className:"hr-metrics"},[[tr("إجمالي الأساسي وKPI","Basic + KPI"),totals.basic+totals.kpi],[tr("الإجمالي قبل الخصومات","Gross payroll"),totals.gross],[tr("إجمالي الخصومات","Deductions"),totals.deductions],[tr("صافي المرتبات","Net payroll"),totals.net],[tr("عدد الموظفين","Employees"),viewRows.length]].map((x,i)=>h("div",{className:"hr-card",key:i},h("div",{className:"hr-metric-label"},x[0]),h("div",{className:"hr-metric-value"},i===4?x[1]:fmt(x[1]))))),
+    h("div",{className:"hr-metrics"},[[tr("المرتب الأساسي","Basic salary"),totals.basic],[tr("إجمالي المزايا المستقلة","Separate benefits"),totals.benefits],[tr("الإجمالي قبل الخصومات","Gross payroll"),totals.gross],[tr("إجمالي الخصومات","Deductions"),totals.deductions],[tr("صافي المرتبات","Net payroll"),totals.net],[tr("عدد الموظفين","Employees"),viewRows.length]].map((x,i)=>h("div",{className:"hr-card",key:i},h("div",{className:"hr-metric-label"},x[0]),h("div",{className:"hr-metric-value"},i===5?x[1]:fmt(x[1]))))),
     h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},h("span",null,tr("كشف المرتبات التفصيلي","Detailed salary statement")),h("span",{className:"hr-pill "+(run.status==="hr_approved"||run.status==="financial_posted"?"approved":run.status==="review"||run.status==="finance_pending"?"review":"")},statusText(run.status))),
-     h("div",{className:"hr-rule-note"},tr("الفترة من ","Period from ")+run.periodStart+tr(" إلى "," to ")+run.periodEnd+tr(". المرتب الأول بيانات تعريفية ولا يدخل في الحساب. يتم احتساب الأساسي وKPI من سجل المرتبات الساري بالتاريخ.",". First salary is informational only. Basic salary and KPI come from the effective-dated salary history.")),
+     h("div",{className:"hr-rule-note"},tr("الفترة من ","Period from ")+run.periodStart+tr(" إلى "," to ")+run.periodEnd+tr(". المرتب الأول للعرض فقط. الأساسي هو أساس حساب النسب والخصومات والإضافي، وKPI والمزايا تُضاف كبنود مستقلة. الموظف المنضم أو المنتهي تعاقده خلال الشهر يُحتسب له الأساسي عن أيام خدمته فقط.",". First salary is display-only. Basic salary is the sole base for percentages, deductions and overtime; KPI and benefits are separate additions. Employees hired or terminated during the month are prorated to service days.")),
+      run.warnings&&run.warnings.length?h("div",{className:"hr-notice"},run.warnings.map((w,i)=>h("div",{key:i},w))):null,
      payrollTable(viewRows),
-     selected&&h("div",{className:"hr-subpanel",style:{marginTop:"10px"}},h("div",{className:"hr-section-title"},tr("تفاصيل المكافآت والإضافي والخصومات — ","Bonus, overtime and deduction details — ")+selected.employeeName),
-      h("div",{className:"hr-muted"},tr("أضف أكثر من بند لكل نوع مع وصف وكمية وقيمة. تُجمع البنود تلقائيًا في الأعمدة الرئيسية.","Add multiple lines per category with description, quantity and amount. Totals roll up into the main columns.")),
+     selected&&h("div",{className:"hr-subpanel",style:{marginTop:"10px"}},h("div",{className:"hr-section-title"},tr("تفاصيل المكافآت والإضافي والخصومات — ","Bonus, overtime and deduction details — ")+displayEmployeeName(selected)),
+      h("div",{className:"hr-muted"},tr("أضف أكثر من بند لكل نوع مع وصف وكمية وقيمة. تُجمع البنود تلقائيًا في الأعمدة الرئيسية. المزايا المفصلة أدناه لا تدخل في أساس أي معادلة.","Add multiple lines per category with description, quantity and amount. Benefits listed below are excluded from all calculation bases.")),
+      h("div",{className:"hr-detail"},h("div",{className:"hr-subtitle"},tr("مزايا الموظف — إضافة مستقلة","Employee benefits — separate additions")),table(["الميزة","طريقة الحساب","الأيام","القيمة"].map(x=>tr(x,x)),(selected.benefitItems||[]).map(item=>h("tr",{key:item.id},h("td",null,props.rtl===false?item.nameEn:item.nameAr),h("td",null,(benefitMethods.find(x=>x[0]===item.method)||[item.method,item.method])[1]),h("td",null,item.eligibleDays),h("td",null,fmt(item.amount))))),
       (selected.lineItems||[]).map(item=>h("div",{className:"hr-item-row",key:item.id},
        select(tr("النوع","Type"),item.type,value=>updateLineItem(selected.employeeId,item.id,"type",value),lineTypes,!editAllowed),
        field(tr("البيان","Description"),item.description,value=>updateLineItem(selected.employeeId,item.id,"description",value),{disabled:!editAllowed}),
@@ -340,8 +398,90 @@ function HrSalariesModule(props){
    !selected&&h("div",{className:"hr-card hr-muted"},tr("لا توجد كشوف مرتبات بانتظار الاعتماد.","No payrolls are awaiting approval."))
   );
  };
+ const benefitsView=()=>{
+  const typeMap=Object.fromEntries(benefitTypes.map(item=>[item.id,item]));
+  const assigned=employeeBenefits.slice().sort((a,b)=>String(b.effectiveFrom||"").localeCompare(String(a.effectiveFrom||"")));
+  const totalsByEmployee=assigned.reduce((acc,item)=>{
+   const key=item.employeeId||"";
+   if(!acc[key])acc[key]={employeeCode:item.employeeCode||"",employeeName:item.employeeName||"",amount:0,count:0};
+   acc[key].amount+=n(item.amount);acc[key].count+=1;return acc;
+  },{});
+  const totalAssigned=assigned.reduce((sum,item)=>sum+n(item.amount),0);
+  return h("div",{className:"hr-root",dir:props.rtl===false?"ltr":"rtl"},
+   h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("أنواع المزايا وتعريفاتها","Benefit types and definitions")),
+    h("form",{className:"hr-grid",onSubmit:saveBenefitType},
+     field(tr("كود الميزة","Benefit code"),benefitTypeForm.code,v=>setBenefitTypeForm(o=>Object.assign({},o,{code:v})),{required:true}),
+     field(tr("اسم الميزة بالعربية","Benefit name in Arabic"),benefitTypeForm.nameAr,v=>setBenefitTypeForm(o=>Object.assign({},o,{nameAr:v})),{required:true}),
+     field(tr("اسم الميزة بالإنجليزية","Benefit name in English"),benefitTypeForm.nameEn,v=>setBenefitTypeForm(o=>Object.assign({},o,{nameEn:v}))),
+     searchSelect(tr("طريقة الحساب الافتراضية","Default calculation method"),benefitTypeForm.defaultCalculationMethod,v=>setBenefitTypeForm(o=>Object.assign({},o,{defaultCalculationMethod:v})),benefitMethods),
+     field(tr("القيمة الافتراضية","Default value"),benefitTypeForm.defaultAmount,v=>setBenefitTypeForm(o=>Object.assign({},o,{defaultAmount:v})),{type:"number",min:0,step:.01}),
+     field(tr("وحدة القياس","Unit"),benefitTypeForm.unit,v=>setBenefitTypeForm(o=>Object.assign({},o,{unit:v}))),
+     field(tr("الوصف","Description"),benefitTypeForm.description,v=>setBenefitTypeForm(o=>Object.assign({},o,{description:v}))),
+     select(tr("الحالة","Status"),benefitTypeForm.status,v=>setBenefitTypeForm(o=>Object.assign({},o,{status:v})),[["active",tr("نشطة","Active")],["inactive",tr("غير نشطة","Inactive")]]),
+     h("div",{className:"hr-inline"},h("button",{type:"submit",className:"hr-btn primary",disabled:busy||(!can("hr_benefits","add")&&!can("hr_benefits","edit"))},benefitTypeEditingId?tr("حفظ تعديل الميزة","Save benefit changes"):tr("إضافة نوع ميزة","Add benefit type")),benefitTypeEditingId?button(tr("إلغاء","Cancel"),()=>{setBenefitTypeEditingId("");setBenefitTypeForm({code:"",nameAr:"",nameEn:"",description:"",defaultCalculationMethod:"monthly_fixed",defaultAmount:0,unit:"EGP",status:"active"});}):null)
+    ),
+    table(["الكود","الميزة بالعربية","الميزة بالإنجليزية","طريقة الحساب","القيمة الافتراضية","الحالة","إجراء"].map(x=>tr(x,x)),benefitTypes.map(item=>h("tr",{key:item.id},h("td",null,item.code),h("td",null,item.nameAr||"—"),h("td",null,item.nameEn||"—"),h("td",null,(benefitMethods.find(x=>x[0]===item.defaultCalculationMethod)||[item.defaultCalculationMethod,item.defaultCalculationMethod])[1]),h("td",null,fmt(item.defaultAmount)),h("td",null,statusText(item.status)),h("td",null,button(tr("تعديل","Edit"),()=>{setBenefitTypeEditingId(item.id);setBenefitTypeForm(Object.assign({},benefitTypeForm,item));})))))
+   ),
+   h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("تخصيص ميزة لموظف","Assign a benefit to an employee")),
+    h("div",{className:"hr-rule-note"},tr("المزايا تضاف إلى صافي المرتب كعنصر مستقل. لا تدخل في أساس حساب التأخير أو الغياب أو الإضافي أو المكافآت أو أي نسبة إدارية. يمكن تحديد فترة السريان وطريقة الحساب لكل موظف.","Benefits are added as a separate payroll component. They are excluded from the basis for lateness, absence, overtime, bonuses and administrative percentages. Each employee assignment has its own method and effective dates.")),
+    h("form",{className:"hr-grid",onSubmit:saveEmployeeBenefit,style:{marginTop:"9px"}},
+     searchSelect(tr("الموظف","Employee"),benefitForm.employeeId,v=>setBenefitForm(o=>Object.assign({},o,{employeeId:v})),employeeOptions),
+     searchSelect(tr("الميزة","Benefit"),benefitForm.benefitTypeId,v=>{const type=typeMap[v];setBenefitForm(o=>Object.assign({},o,{benefitTypeId:v,amount:type?type.defaultAmount||0:o.amount,calculationMethod:type?type.defaultCalculationMethod||"monthly_fixed":o.calculationMethod}));},benefitTypeOptions),
+     searchSelect(tr("طريقة الحساب","Calculation method"),benefitForm.calculationMethod,v=>setBenefitForm(o=>Object.assign({},o,{calculationMethod:v})),benefitMethods),
+     field(tr("القيمة / النسبة / سعر الوحدة","Value / percent / unit rate"),benefitForm.amount,v=>setBenefitForm(o=>Object.assign({},o,{amount:v})),{type:"number",min:0,step:.01}),
+     field(tr("الكمية","Quantity"),benefitForm.quantity,v=>setBenefitForm(o=>Object.assign({},o,{quantity:v})),{type:"number",min:0,step:.01}),
+     field(tr("بداية السريان","Effective from"),benefitForm.effectiveFrom,v=>setBenefitForm(o=>Object.assign({},o,{effectiveFrom:v})),{type:"date"}),
+     field(tr("نهاية السريان (اختياري)","Effective to (optional)"),benefitForm.effectiveTo,v=>setBenefitForm(o=>Object.assign({},o,{effectiveTo:v})),{type:"date"}),
+     field(tr("ملاحظات","Notes"),benefitForm.notes,v=>setBenefitForm(o=>Object.assign({},o,{notes:v}))),
+     h("div",{className:"hr-inline"},h("button",{type:"submit",className:"hr-btn primary",disabled:busy||!can("hr_benefits","add")},tr("إضافة الميزة للموظف","Assign benefit to employee")))
+    )
+   ),
+   h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("تقرير المزايا لكل الموظفين","Benefits report for all employees")),
+    h("div",{className:"hr-metrics"},[
+     [tr("عدد تخصيصات المزايا","Benefit assignments"),assigned.length],
+     [tr("عدد الموظفين المستفيدين","Employees with benefits"),Object.keys(totalsByEmployee).length],
+     [tr("مجموع القيم المسجلة","Total recorded values"),fmt(totalAssigned)]
+    ].map((x,i)=>h("div",{className:"hr-card",key:i},h("div",{className:"hr-metric-label"},x[0]),h("div",{className:"hr-metric-value"},x[1])))),
+    table(["كود الموظف","اسم الموظف","اسم الميزة","طريقة الحساب","القيمة المسجلة","الكمية","من","إلى","حالة السريان","الإجراء"].map(x=>tr(x,x)),assigned.map(item=>{
+     const type=typeMap[item.benefitTypeId]||{};
+     return h("tr",{key:item.id},h("td",null,item.employeeCode),h("td",null,item.employeeName||"—"),h("td",null,props.rtl===false?type.nameEn||type.nameAr:type.nameAr||type.nameEn),h("td",null,(benefitMethods.find(x=>x[0]===item.calculationMethod)||[item.calculationMethod,item.calculationMethod])[1]),h("td",null,fmt(item.amount)),h("td",null,item.quantity),h("td",null,item.effectiveFrom),h("td",null,item.effectiveTo||tr("مفتوحة","Open")),h("td",null,statusText(item.status)),h("td",null,can("hr_benefits","delete")?button(tr("حذف","Delete"),()=>{if(confirm(tr("حذف تخصيص الميزة؟","Delete benefit assignment?")))void perform({action:"delete",resource:"employeeBenefits",id:item.id},tr("تم حذف تخصيص الميزة.","Benefit assignment deleted."));},"danger"):null));
+    })),
+    table(["الكود","اسم الموظف","عدد المزايا","إجمالي القيم المسجلة"].map(x=>tr(x,x)),Object.entries(totalsByEmployee).map(([id,item])=>h("tr",{key:id},h("td",null,item.employeeCode),h("td",null,item.employeeName),h("td",null,item.count),h("td",null,fmt(item.amount)))))
+   )
+  );
+ };
+ const adjustmentsView=()=>{
+  const filtered=payrollAdjustments.filter(item=>item.period===adjustmentForm.period).slice().sort((a,b)=>String(a.employeeName).localeCompare(String(b.employeeName)));
+  const totalAdd=filtered.filter(item=>["bonusDays","bonusHours","projectBonus","extraDays","extraHours","otherAddition","incentive","kpiBonus","perk"].includes(item.type)).reduce((sum,item)=>sum+n(item.amount),0);
+  const totalDed=filtered.filter(item=>["adminDeductionDays","adminDeductionHours","lateDeductionDays","lateDeductionHours","advance","otherDeduction"].includes(item.type)).reduce((sum,item)=>sum+n(item.amount),0);
+  return h("div",{className:"hr-root",dir:props.rtl===false?"ltr":"rtl"},
+   h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("إضافة بيان مؤثر في المرتبات","Add a payroll-impacting entry")),
+    h("div",{className:"hr-rule-note"},tr("اختر المؤثر من القائمة القابلة للبحث، ثم الموظف والشهر والقيمة. كل بيان يظهر كبند مستقل في كشف المرتبات، ولا يتم تغييره في الشهور التي دخلت المراجعة أو الاعتماد.","Choose a searchable payroll item, employee, month and amount. Each entry appears as a separate payroll line. Periods already in review or approved are locked.")),
+    h("form",{className:"hr-grid",onSubmit:savePayrollAdjustment,style:{marginTop:"9px"}},
+     field(tr("شهر المرتب","Payroll month"),adjustmentForm.period,v=>setAdjustmentForm(o=>Object.assign({},o,{period:v})),{type:"month"}),
+     searchSelect(tr("المؤثر في المرتب","Payroll item / effect"),adjustmentForm.type,v=>setAdjustmentForm(o=>Object.assign({},o,{type:v})),lineTypes),
+     searchSelect(tr("الموظف","Employee"),adjustmentForm.employeeId,v=>setAdjustmentForm(o=>Object.assign({},o,{employeeId:v})),employeeOptions),
+     field(tr("البيان / السبب","Description / reason"),adjustmentForm.description,v=>setAdjustmentForm(o=>Object.assign({},o,{description:v}))),
+     field(tr("الكمية","Quantity"),adjustmentForm.quantity,v=>setAdjustmentForm(o=>Object.assign({},o,{quantity:v})),{type:"number",min:0,step:.01}),
+     field(tr("القيمة","Amount"),adjustmentForm.amount,v=>setAdjustmentForm(o=>Object.assign({},o,{amount:v})),{type:"number",min:0,step:.01,required:true}),
+     field(tr("رقم مرجعي","Reference"),adjustmentForm.reference,v=>setAdjustmentForm(o=>Object.assign({},o,{reference:v}))),
+     field(tr("ملاحظات","Notes"),adjustmentForm.notes,v=>setAdjustmentForm(o=>Object.assign({},o,{notes:v}))),
+     h("div",{className:"hr-inline"},h("button",{type:"submit",className:"hr-btn primary",disabled:busy||!can("hr_adjustments","add")},tr("حفظ البيان المؤثر","Save payroll entry")))
+    )
+   ),
+   h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("سجل مؤثرات شهر ","Monthly payroll adjustments ")+adjustmentForm.period),
+    h("div",{className:"hr-metrics"},[
+     [tr("إجمالي الإضافات","Total additions"),fmt(totalAdd)],
+     [tr("إجمالي الخصومات","Total deductions"),fmt(totalDed)],
+     [tr("عدد البيانات","Entries"),filtered.length]
+    ].map((x,i)=>h("div",{className:"hr-card",key:i},h("div",{className:"hr-metric-label"},x[0]),h("div",{className:"hr-metric-value"},x[1])))),
+    table(["الشهر","كود الموظف","الموظف","المؤثر","البيان","الكمية","القيمة","الحالة","إجراء"].map(x=>tr(x,x)),filtered.map(item=>h("tr",{key:item.id},h("td",null,item.period),h("td",null,item.employeeCode),h("td",null,item.employeeName),h("td",null,typeLabel(item.type)),h("td",null,item.description||"—"),h("td",null,item.quantity),h("td",null,fmt(item.amount)),h("td",null,statusText(item.status)),h("td",null,can("hr_adjustments","delete")?button(tr("حذف","Delete"),()=>{if(confirm(tr("حذف البيان؟","Delete payroll entry?")))void perform({action:"delete",resource:"payrollAdjustments",id:item.id},tr("تم حذف البيان.","Entry deleted."));},"danger"):null)))),
+    h("div",{className:"hr-rule-note"},tr("بعد إضافة أو تعديل أي بيان، ارجع لشاشة المرتبات واضغط «احتساب / تحديث المسودة» ليتم إدخاله في الكشف قبل الإرسال للاعتماد.","After adding or changing an entry, recalculate the payroll draft so the new line is included before submission for approval."))
+   )
+  );
+ };
  const settingsView=()=>{
-  const visibleEmployees=employees.filter(x=>!employeeSearch||[x.code,x.name,x.department,x.jobTitle,x.nationalId].join(" ").toLowerCase().includes(employeeSearch.toLowerCase()));
+  const visibleEmployees=employees.filter(x=>!employeeSearch||[x.code,x.nameAr,x.nameEn,x.name,x.department,x.jobTitle,x.nationalId,x.contractEndDate].join(" ").toLowerCase().includes(employeeSearch.toLowerCase()));
   const employeeProfiles=history.slice().sort((a,b)=>String(b.effectiveFrom).localeCompare(String(a.effectiveFrom)));
   const postingOptions=chartOptions.map(x=>[x.id||x.code,String(x.code||x.id)+" — "+String(x.name||"")]);
   return h("div",{className:"hr-root",dir:props.rtl===false?"ltr":"rtl"},
@@ -350,24 +490,27 @@ function HrSalariesModule(props){
      h("div",{className:"hr-section-title"},employeeEditingId?tr("تعديل بيانات الموظف","Edit employee"):tr("إضافة موظف جديد","Add employee")),
      h("div",{className:"hr-grid"},
       field(tr("كود الموظف","Employee code"),employeeForm.code,v=>updateEmployee("code",v),{required:true}),
-      field(tr("اسم الموظف","Employee name"),employeeForm.name,v=>updateEmployee("name",v),{required:true}),
+      field(tr("الاسم بالعربية","Arabic name"),employeeForm.nameAr,v=>updateEmployee("nameAr",v),{required:true}),
+      field(tr("الاسم بالإنجليزية","English name"),employeeForm.nameEn,v=>updateEmployee("nameEn",v)),
       field(tr("تاريخ التعيين","Hire date"),employeeForm.hireDate,v=>updateEmployee("hireDate",v),{type:"date"}),
+      field(tr("تاريخ انتهاء التعاقد","Contract end date"),employeeForm.contractEndDate,v=>updateEmployee("contractEndDate",v),{type:"date"}),
+      field(tr("سبب انتهاء التعاقد","Contract end reason"),employeeForm.contractEndReason,v=>updateEmployee("contractEndReason",v)),
       field(tr("الوظيفة","Job title"),employeeForm.jobTitle,v=>updateEmployee("jobTitle",v)),
       field(tr("القسم","Department"),employeeForm.department,v=>updateEmployee("department",v)),
       field(tr("أول راتب — بيانات فقط","First salary — informational only"),employeeForm.firstSalary,v=>updateEmployee("firstSalary",v),{type:"number",min:0,step:.01}),
       field(tr("الرقم القومي","National ID"),employeeForm.nationalId,v=>updateEmployee("nationalId",v)),
-      select(tr("حساب المستخدم المرتبط","Linked application user"),employeeForm.linkedUserUid,v=>updateEmployee("linkedUserUid",v),[["",tr("بدون ربط","Not linked")],...linkedUsers.map(user=>[user.uid,(user.fullName||user.username||user.email||user.uid)+" — "+user.uid])]),
+      searchSelect(tr("حساب المستخدم المرتبط","Linked application user"),employeeForm.linkedUserUid,v=>updateEmployee("linkedUserUid",v),linkedUsers.map(user=>[user.uid,(user.fullName||user.username||user.email||user.uid)+" — "+user.uid])),
       select(tr("الحالة","Status"),employeeForm.status,v=>updateEmployee("status",v),[["active",tr("نشط","Active")],["inactive",tr("غير نشط","Inactive")]])
      ),
      h("div",{className:"hr-inline"},h("button",{type:"submit",className:"hr-btn primary",disabled:busy||(!employeeEditingId&&!can("hr_settings","add"))||(!!employeeEditingId&&!can("hr_settings","edit"))},tr("حفظ بيانات الموظف","Save employee")),button(tr("إلغاء","Cancel"),()=>{setEmployeeFormOpen(false);setEmployeeEditingId("");}))
     ),
     field(tr("بحث","Search"),employeeSearch,setEmployeeSearch),
-    table(["الكود","الاسم","الوظيفة","التعيين","أول راتب","المستخدم المرتبط","الحالة","إجراءات"].map(x=>tr(x,x)),visibleEmployees.map(employee=>h("tr",{key:employee.id},h("td",null,employee.code),h("td",null,employee.name),h("td",null,employee.jobTitle||"—"),h("td",null,employee.hireDate||"—"),h("td",null,fmt(employee.firstSalary)),h("td",null,employee.linkedUserUid||"—"),h("td",null,statusText(employee.status)),h("td",null,h("div",{className:"hr-actions"},can("hr_settings","edit")?button(tr("تعديل","Edit"),()=>startEmployee(employee)):null,can("hr_settings","delete")?button(tr("حذف","Delete"),()=>{if(confirm(tr("حذف الموظف؟ لن تُحذف السجلات التاريخية.","Delete employee? Historical records will remain protected.")))void perform({action:"delete",resource:"employees",id:employee.id},tr("تم حذف الموظف.","Employee deleted."));},"danger"):null)))))
+    table(["الكود","الاسم العربي","الاسم الإنجليزي","الوظيفة","التعيين","نهاية التعاقد","أول راتب","المستخدم المرتبط","الحالة","إجراءات"].map(x=>tr(x,x)),visibleEmployees.map(employee=>h("tr",{key:employee.id},h("td",null,employee.code),h("td",null,employee.nameAr||employee.name||"—"),h("td",null,employee.nameEn||"—"),h("td",null,employee.jobTitle||"—"),h("td",null,employee.hireDate||"—"),h("td",null,employee.contractEndDate||"—"),h("td",null,fmt(employee.firstSalary)),h("td",null,employee.linkedUserUid||"—"),h("td",null,statusText(employee.status)),h("td",null,h("div",{className:"hr-actions"},can("hr_settings","edit")?button(tr("تعديل","Edit"),()=>startEmployee(employee)):null,can("hr_settings","delete")?button(tr("حذف","Delete"),()=>{if(confirm(tr("حذف الموظف؟ لن تُحذف السجلات التاريخية.","Delete employee? Historical records will remain protected.")))void perform({action:"delete",resource:"employees",id:employee.id},tr("تم حذف الموظف.","Employee deleted."));},"danger"):null)))))
    ),
    (can("hr_settings","add")||can("hr_settings","edit"))&&h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("المرتبات الأساسية وKPI — بفترات سريان","Basic salary and KPI — effective-dated history")),
     h("div",{className:"hr-rule-note"},tr("كل تغيير ينشئ سجلًا جديدًا بتاريخ بداية، ويغلق السجل السابق تلقائيًا في اليوم السابق. المرتب الأول في بيانات الموظف لا يدخل في حساب المرتبات.","Each change creates a new effective-dated record and automatically closes the previous one the day before. The employee's first salary is not used in payroll calculations.")),
     h("form",{className:"hr-grid",onSubmit:saveSalaryProfile,style:{marginTop:"9px"}},
-     select(tr("الموظف","Employee"),salaryForm.employeeId,v=>setSalaryForm(o=>Object.assign({},o,{employeeId:v})),[["",tr("اختر الموظف","Select employee")],...employeeOptions]),
+     searchSelect(tr("الموظف","Employee"),salaryForm.employeeId,v=>setSalaryForm(o=>Object.assign({},o,{employeeId:v})),employeeOptions),
      field(tr("تاريخ بداية السريان","Effective from"),salaryForm.effectiveFrom,v=>setSalaryForm(o=>Object.assign({},o,{effectiveFrom:v})),{type:"date"}),
      field(tr("المرتب الأساسي","Basic salary"),salaryForm.basicSalary,v=>setSalaryForm(o=>Object.assign({},o,{basicSalary:v})),{type:"number",min:0,step:.01,required:true}),
      field(tr("قيمة KPI الشهرية","Monthly KPI amount"),salaryForm.kpiAmount,v=>setSalaryForm(o=>Object.assign({},o,{kpiAmount:v})),{type:"number",min:0,step:.01}),
@@ -388,6 +531,30 @@ function HrSalariesModule(props){
     ),
     h("div",{className:"hr-inline",style:{marginTop:"9px"}},button(tr("حفظ قواعد الحضور والخصم","Save attendance rules"),async()=>{const a=await perform({action:"save",resource:"attendanceRules",record:Object.assign({id:"current"},attRules,{workingDaysPerMonth:n(attRules.workingDaysPerMonth),graceMinutes:n(attRules.graceMinutes),earlyGraceMinutes:n(attRules.earlyGraceMinutes)})},tr("تم حفظ قواعد الحضور.","Attendance rules saved."));if(a)await perform({action:"save",resource:"salaryRules",record:Object.assign({id:"current"},payRules,{perMinuteDeduction:n(payRules.perMinuteDeduction),perDayDeduction:n(payRules.perDayDeduction),overtimeMultiplier:1})},tr("تم حفظ قواعد الخصم.","Deduction rules saved."));},"primary",busy||(!can("hr_settings","edit")&&!can("hr_settings","add"))))
    ),
+   (can("hr_settings","add")||can("hr_settings","edit"))&&h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("قواعد حساب المرتبات المتعددة","Multiple payroll calculation rules")),
+    h("div",{className:"hr-rule-note"},tr("المرتب الأساسي وحده هو أساس حساب التأخير والغياب والإضافي والنسب. لا تُضاف المزايا أو المكافآت إلى أساس الحساب. يمكنك إنشاء عدة قواعد وتحديد مجال تطبيق كل قاعدة وحدودها.", "Basic salary alone is the calculation base for lateness, absence, overtime and percentages. Benefits and bonuses are excluded from the calculation base. Add multiple named rules, set thresholds and optional employee/department scope.")),
+    h("form",{className:"hr-subpanel",onSubmit:savePayrollRule},
+     h("div",{className:"hr-subtitle"},ruleEditingId?tr("تعديل قاعدة","Edit rule"):tr("إضافة قاعدة جديدة","Add a new rule")),
+     h("div",{className:"hr-grid"},
+      field(tr("اسم القاعدة","Rule name"),ruleForm.ruleName,v=>setRuleForm(o=>Object.assign({},o,{ruleName:v})),{required:true}),
+      searchSelect(tr("المؤثر","Trigger"),ruleForm.trigger,v=>setRuleForm(o=>Object.assign({},o,{trigger:v})),ruleTriggers),
+      select(tr("النتيجة","Effect"),ruleForm.action,v=>setRuleForm(o=>Object.assign({},o,{action:v,itemType:v==="earning"?"extraHours":"lateDeductionHours"})),[["deduction",tr("خصم","Deduction")],["earning",tr("إضافة / مكافأة","Addition / Bonus")]]),
+      field(tr("يبدأ التطبيق بعد","Apply after"),ruleForm.thresholdValue,v=>setRuleForm(o=>Object.assign({},o,{thresholdValue:v})),{type:"number",min:0,step:.01}),
+      field(tr("حد أقصى للتطبيق (اختياري)","Maximum limit (optional)"),ruleForm.maximumValue,v=>setRuleForm(o=>Object.assign({},o,{maximumValue:v})),{type:"number",min:0,step:.01}),
+      searchSelect(tr("تطبيق الشرط على","Apply threshold to"),ruleForm.applicationMode,v=>setRuleForm(o=>Object.assign({},o,{applicationMode:v})),[["per_occurrence",tr("كل حركة منفردة","Each occurrence")],["monthly_total",tr("إجمالي الشهر","Monthly total")]]),
+      searchSelect(tr("طريقة الحساب","Calculation method"),ruleForm.calculationMethod,v=>setRuleForm(o=>Object.assign({},o,{calculationMethod:v})),ruleMethods),
+      field(tr("المعامل / المضاعف","Multiplier"),ruleForm.multiplier,v=>setRuleForm(o=>Object.assign({},o,{multiplier:v})),{type:"number",min:0,step:.01}),
+      field(tr("القيمة الثابتة / النسبة","Fixed rate / percent"),ruleForm.fixedRate,v=>setRuleForm(o=>Object.assign({},o,{fixedRate:v})),{type:"number",min:0,step:.01}),
+      searchSelect(tr("عمود النتيجة في كشف المرتب","Payroll result column"),ruleForm.itemType,v=>setRuleForm(o=>Object.assign({},o,{itemType:v})),lineTypes),
+      field(tr("القسم (اختياري)","Department (optional)"),ruleForm.department,v=>setRuleForm(o=>Object.assign({},o,{department:v}))),
+      searchSelect(tr("موظف محدد (اختياري)","Specific employee (optional)"),ruleForm.employeeId||"",v=>setRuleForm(o=>Object.assign({},o,{employeeId:v})),employeeOptions),
+      field(tr("ملاحظات","Description"),ruleForm.description,v=>setRuleForm(o=>Object.assign({},o,{description:v})))
+     ),
+     h("label",{className:"hr-inline"},h("input",{type:"checkbox",checked:!!ruleForm.active,onChange:e=>setRuleForm(o=>Object.assign({},o,{active:e.target.checked}))}),tr("القاعدة مفعّلة","Rule active")),
+     h("div",{className:"hr-inline"},h("button",{type:"submit",className:"hr-btn primary",disabled:busy||(!can("hr_settings","add")&&!can("hr_settings","edit"))},ruleEditingId?tr("حفظ التعديل","Save changes"):tr("حفظ القاعدة","Save rule")),ruleEditingId?button(tr("إلغاء التعديل","Cancel edit"),()=>{setRuleEditingId("");setRuleForm({ruleName:"",trigger:"late_minutes",action:"deduction",applicationMode:"per_occurrence",thresholdValue:15,maximumValue:"",calculationMethod:"basic_minute",multiplier:1,fixedRate:0,itemType:"lateDeductionHours",active:true,description:""});}):null)
+    ),
+    table(["القاعدة","المؤثر","الشرط","الطريقة","المعامل","النتيجة","الحالة","إجراءات"].map(x=>tr(x,x)),payrollRules.map(rule=>h("tr",{key:rule.id},h("td",null,rule.ruleName),h("td",null,(ruleTriggers.find(x=>x[0]===rule.trigger)||[rule.trigger,rule.trigger])[1]),h("td",null,tr("بعد ","After ")+n(rule.thresholdValue)+(rule.maximumValue==null?"":tr(" حتى "," to ")+rule.maximumValue)),h("td",null,(ruleMethods.find(x=>x[0]===rule.calculationMethod)||[rule.calculationMethod,rule.calculationMethod])[1]),h("td",null,rule.multiplier||1),h("td",null,typeLabel(rule.itemType)),h("td",null,rule.active===false?tr("غير مفعلة","Inactive"):tr("مفعلة","Active")),h("td",null,h("div",{className:"hr-actions"},button(tr("تعديل","Edit"),()=>editPayrollRule(rule)),can("hr_settings","delete")?button(tr("حذف","Delete"),()=>{if(confirm(tr("حذف القاعدة؟","Delete rule?")))void perform({action:"delete",resource:"payrollRules",id:rule.id},tr("تم حذف القاعدة.","Rule deleted."));},"danger"):null)))))
+   ),
    h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("ربط المرتبات بالحسابات المالية","Payroll accounting account mapping")),
     h("div",{className:"hr-rule-note"},tr("اختيار الحسابات هنا يحدد قيد المرتبات. يتم إنشاء القيد بعد اعتماد HR فقط، ثم يدخل المراجعة المالية. لا يُفترض أي كود حساب تلقائيًا عدا حساب السلف التحليلي 1230.","These mappings determine the payroll journal. The journal is created only after HR approval and then enters financial review. No salary expense/liability account is assumed.")),
     h("div",{className:"hr-grid",style:{marginTop:"9px"}},
@@ -402,13 +569,57 @@ function HrSalariesModule(props){
  };
  const reportsView=()=>{
   const record=reports.find(x=>x.employee.id===reportEmployeeId)||reports[0]||null;
-  const opts=can("hr_reports","viewOthers")?reports.map(x=>[x.employee.id,x.employee.code+" — "+x.employee.name]):[];
+  const opts=can("hr_reports","viewOthers")?reports.map(x=>[x.employee.id,x.employee.code+" — "+String(props.rtl===false?x.employee.nameEn||x.employee.name:x.employee.nameAr||x.employee.name)]):[];
+  const monthlyRows=reports.map(person=>{
+    const run=(person.payrolls||[]).find(item=>item.period===reportPeriod);
+    if(!run||!run.rows||!run.rows.length)return null;
+    const row=run.rows[0],view=displayRow(row);
+    return {employee:person.employee,run,row,view};
+  }).filter(Boolean);
+  const monthlyTotals=monthlyRows.reduce((sum,item)=>{
+    sum.gross+=item.view.grossSalary;sum.deductions+=item.view.totalDeductions;sum.net+=item.view.netSalary;
+    sum.basic+=n(item.view.basicSalary);sum.benefits+=n(item.view.benefitsTotal);
+    sum.bonus+=n(item.view.bonusDays)+n(item.view.bonusHours)+n(item.view.projectBonus)+n(item.view.incentives)+n(item.view.kpiBonuses);
+    sum.overtime+=n(item.view.extraDays)+n(item.view.extraHours);
+    sum.advances+=n(item.view.advances);
+    return sum;
+  },{gross:0,deductions:0,net:0,basic:0,benefits:0,bonus:0,overtime:0,advances:0});
+  const changeReportPeriod=value=>{setReportPeriod(value);if(value&&value.length>=4)setReportYear(value.slice(0,4));};
   return h("div",{className:"hr-root hr-report",dir:props.rtl===false?"ltr":"rtl"},
    h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("تقارير المرتبات والإجازات","Salary and leave reports")),
-    h("div",{className:"hr-inline"},field(tr("السنة","Year"),reportYear,setReportYear,{type:"number",min:2000,max:2200}),can("hr_reports","viewOthers")?select(tr("الموظف","Employee"),reportEmployeeId,v=>{setReportEmployeeId(v);void loadReports(v);},[["",tr("كل الموظفين","All employees")],...opts]):null,button(tr("تحديث","Refresh"),()=>void loadReports(),"",busy))
+    h("div",{className:"hr-grid"},
+     field(tr("السنة","Year"),reportYear,v=>{setReportYear(v);setReportPeriod(String(v)+"-"+String(reportPeriod.slice(5,7)||"01"));},{type:"number",min:2000,max:2200}),
+     field(tr("شهر التقرير","Report month"),reportPeriod,changeReportPeriod,{type:"month"}),
+     can("hr_reports","viewOthers")?searchSelect(tr("الموظف","Employee"),reportEmployeeId,v=>setReportEmployeeId(v),[[ "",tr("كل الموظفين","All employees")],...opts]):null,
+     h("div",{className:"hr-inline"},button(tr("تحديث التقارير","Refresh reports"),()=>void loadReports(reportEmployeeId),"primary",busy))
+    )
+   ),
+   h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("ملخص المرتبات الشهري — جميع الموظفين المسموح بعرضهم","Monthly payroll summary — employees within your permissions")),
+    h("div",{className:"hr-metrics"},[
+     [tr("عدد الموظفين","Employees"),monthlyRows.length],
+     [tr("إجمالي الأساسي","Basic salaries"),fmt(monthlyTotals.basic)],
+     [tr("إجمالي المزايا","Benefits"),fmt(monthlyTotals.benefits)],
+     [tr("المكافآت والحوافز","Bonuses & incentives"),fmt(monthlyTotals.bonus)],
+     [tr("الإضافي","Overtime"),fmt(monthlyTotals.overtime)],
+     [tr("الخصومات","Deductions"),fmt(monthlyTotals.deductions)],
+     [tr("السلف","Advances"),fmt(monthlyTotals.advances)],
+     [tr("صافي المستحق","Net payable"),fmt(monthlyTotals.net)]
+    ].map((x,i)=>h("div",{className:"hr-card",key:i},h("div",{className:"hr-metric-label"},x[0]),h("div",{className:"hr-metric-value"},x[1])))),
+    table(["الكود","الموظف","أيام الخدمة","الأساسي","المزايا","المكافآت/KPI","الإضافي","خصومات إدارية وتأخير","السلف","خصومات أخرى","الإجمالي","الصافي","حالة الاعتماد"].map(x=>tr(x,x)),monthlyRows.map(item=>{
+     const view=item.view,row=item.row;
+     return h("tr",{key:item.employee.id},
+      h("td",null,item.employee.code),h("td",null,displayEmployeeName(item.employee)),
+      h("td",null,row.serviceDays||"—"),h("td",null,fmt(view.basicSalary)),h("td",null,fmt(view.benefitsTotal)),
+      h("td",null,fmt(view.bonusDays+view.bonusHours+view.projectBonus+view.incentives+view.kpiBonuses)),
+      h("td",null,fmt(view.extraDays+view.extraHours)),h("td",null,fmt(view.adminDeductionDays+view.adminDeductionHours+view.lateDeductionDays+view.lateDeductionHours+view.automaticAdmin+view.automaticLate)),
+      h("td",null,fmt(view.advances)),h("td",null,fmt(view.otherDeductions)),h("td",null,fmt(view.grossSalary)),
+      h("td",{style:{fontWeight:900}},fmt(view.netSalary)),h("td",null,statusText(item.run.status))
+     );
+    })),
+    !monthlyRows.length&&h("div",{className:"hr-muted"},tr("لا يوجد كشف معتمد لهذا الشهر حتى الآن.","There is no HR-approved payroll for this month yet."))
    ),
    record&&h(React.Fragment,null,
-    h("div",{className:"hr-report-head"},h("div",null,h("div",{className:"hr-section-title"},record.employee.name),h("div",{className:"hr-muted"},tr("كود الموظف: ","Employee code: ")+record.employee.code+" · "+tr("الوظيفة: ","Job: ")+(record.employee.jobTitle||"—")),h("div",{className:"hr-muted"},tr("تاريخ التعيين: ","Hire date: ")+(record.employee.hireDate||"—")),h("div",{className:"hr-muted"},tr("أول راتب (للعرض فقط): ","First salary (display only): ")+fmt(record.employee.firstSalary))),h("div",null,h("span",{className:"hr-pill approved"},tr("تقرير شخصي","Personal report")))),
+    h("div",{className:"hr-report-head"},h("div",null,h("div",{className:"hr-section-title"},displayEmployeeName(record.employee)),h("div",{className:"hr-muted"},tr("كود الموظف: ","Employee code: ")+record.employee.code+" · "+tr("الوظيفة: ","Job: ")+(record.employee.jobTitle||"—")),h("div",{className:"hr-muted"},tr("تاريخ التعيين: ","Hire date: ")+(record.employee.hireDate||"—")+" · "+tr("انتهاء التعاقد: ","Contract end: ")+(record.employee.contractEndDate||"—")),h("div",{className:"hr-muted"},tr("أول راتب (للعرض فقط): ","First salary (display only): ")+fmt(record.employee.firstSalary))),h("div",null,h("span",{className:"hr-pill approved"},tr("تقرير شخصي / موظف محدد","Employee report")))),
     h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("رصيد الإجازات السنوية","Annual leave balance "+reportYear)),
      h("div",{className:"hr-metrics"},[
       [tr("رصيد مرحّل","Carry forward"),record.leaveBalance.openingBalance],
@@ -423,38 +634,57 @@ function HrSalariesModule(props){
      return h("section",{className:"hr-card",key:run.id},
       h("div",{className:"hr-section-title"},tr("بيان مرتب شهر ","Salary statement ")+run.period,h("span",{className:"hr-pill approved"},statusText(run.status))),
       h("div",{className:"hr-report-breakdown"},[
-       [tr("المرتب الأساسي","Basic salary"),view.basicSalary],[tr("KPI","KPI"),view.kpiAmount],[tr("مزايا","Perks"),view.perks],[tr("إجمالي الراتب","Total salary"),view.totalSalary],
-       [tr("مكافآت أيام","Bonus days"),view.bonusDays],[tr("مكافآت ساعات","Bonus hours"),view.bonusHours],[tr("مكافآت مشروعات","Project bonuses"),view.projectBonus],
+       [tr("المرتب الأساسي","Basic salary"),view.basicSalary],[tr("KPI","KPI"),view.kpiAmount],[tr("مزايا مستقلة","Separate benefits"),view.benefitsTotal],[tr("إضافات أخرى","Other additions"),view.perks+view.otherAdditions],[tr("إجمالي الراتب","Gross salary"),view.grossSalary],
+       [tr("مكافآت أيام","Bonus days"),view.bonusDays],[tr("مكافآت ساعات","Bonus hours"),view.bonusHours],[tr("مكافآت مشروعات","Project bonuses"),view.projectBonus],[tr("حوافز وKPI إضافي","Incentives & KPI bonuses"),view.incentives+view.kpiBonuses],
        [tr("إضافي أيام","Overtime days"),view.extraDays],[tr("إضافي ساعات","Overtime hours"),view.extraHours],
        [tr("خصم إداري أيام","Admin deduction days"),view.adminDeductionDays],[tr("خصم إداري ساعات","Admin deduction hours"),view.adminDeductionHours],
-       [tr("خصم تأخير أيام","Late deduction days"),view.lateDeductionDays],[tr("خصم تأخير ساعات","Late deduction hours"),view.lateDeductionHours],
-       [tr("خصم غياب وتأخير تلقائي","Attendance deductions"),view.automaticAdmin+view.automaticLate],[tr("سلف","Advances"),view.advances],[tr("خصومات أخرى","Other deductions"),view.otherDeductions]
+       [tr("خصم تأخير أيام","Late deduction days"),view.lateDeductionDays],[tr("خصم تأخير / انصراف مبكر ساعات","Late / early exit hours"),view.lateDeductionHours],
+       [tr("خصم غياب وإجازة بدون أجر","Absence / unpaid leave deductions"),view.automaticAdmin],[tr("سلف","Advances"),view.advances],[tr("خصومات أخرى","Other deductions"),view.otherDeductions]
       ].map((x,i)=>h("div",{key:i},h("span",{className:"hr-muted"},x[0]),h("strong",null,fmt(x[1]))))),
-      h("div",{className:"hr-subpanel",style:{marginTop:"10px"}},h("div",{className:"hr-subtitle"},tr("تفاصيل المكافآت والإضافي والخصومات","Bonus, overtime and deduction lines")),
+      h("div",{className:"hr-subpanel",style:{marginTop:"10px"}},h("div",{className:"hr-subtitle"},tr("تفاصيل المزايا المستقلة","Separate benefit lines")),
+       table(["الميزة","طريقة الحساب","أيام الاستحقاق","القيمة"].map(x=>tr(x,x)),(row.benefitItems||[]).map(item=>h("tr",{key:item.id},h("td",null,props.rtl===false?item.nameEn:item.nameAr),h("td",null,(benefitMethods.find(x=>x[0]===item.method)||[item.method,item.method])[1]),h("td",null,item.eligibleDays),h("td",null,fmt(item.amount)))))
+      ),
+      h("div",{className:"hr-subpanel",style:{marginTop:"10px"}},h("div",{className:"hr-subtitle"},tr("كل تفاصيل الإضافات والخصومات","All earning and deduction details")),
        table(["النوع","البيان","الكمية","القيمة"].map(x=>tr(x,x)),(row.lineItems||[]).map(item=>h("tr",{key:item.id},h("td",null,typeLabel(item.type)),h("td",null,item.description||"—"),h("td",null,item.quantity),h("td",null,fmt(item.amount))))),
        h("div",{className:"hr-report-breakdown"},[
-        [tr("أيام الغياب","Absence days"),row.absentDays||0],[tr("خصم الغياب","Absence deduction"),row.absenceDeduction||0],
+        [tr("أيام الخدمة","Service days"),row.serviceDays||0],[tr("أيام الغياب","Absence days"),row.absentDays||0],[tr("خصم الغياب","Absence deduction"),row.absenceDeduction||0],
         [tr("إجازة بدون أجر (أيام)","Unpaid leave days"),row.unpaidLeaveDays||0],[tr("خصم الإجازة بدون أجر","Unpaid leave deduction"),row.unpaidLeaveDeduction||0],
         [tr("تأخير (ساعات)","Late hours"),row.lateHours||0],[tr("خصم التأخير","Late deduction"),row.lateDeduction||0],
         [tr("خصم الانصراف المبكر","Early-exit deduction"),row.earlyExitDeduction||0]
-       ].map((x,i)=>h("div",{key:i},h("span",{className:"hr-muted"},x[0]),h("strong",null,[1,3,5,6].includes(i)?fmt(x[1]):String(x[1]))))
+       ].map((x,i)=>h("div",{key:i},h("span",{className:"hr-muted"},x[0]),h("strong",null,[2,4,6,7].includes(i)?fmt(x[1]):String(x[1]))))
       )),
-      h("div",{className:"hr-total-net",style:{marginTop:"10px"}},h("span",null,tr("صافي المرتب","Net salary")),h("strong",null,fmt(view.netSalary))),
-      h("div",{className:"hr-muted",style:{marginTop:"7px"}},tr("هذا التقرير متاح للموظف المرتبط بحساب الدخول فقط. لا يعرض بيانات مرتبات موظفين آخرين.","This report is limited to the employee linked to the signed-in account. Other employees' salaries are not exposed."))
+      h("div",{className:"hr-total-net",style:{marginTop:"10px"}},h("span",null,tr("صافي المرتب","Net salary")),h("strong",null,fmt(view.netSalary)))
      );
     })
    ),
    !record&&h("div",{className:"hr-card hr-muted"},tr("لا توجد بيانات تقرير متاحة لهذا المستخدم أو السنة المحددة.","No report data is available for this user or selected year."))
-  ));
+  );
  };
  const tabs=[
   ["hr_attendance","الحضور والإجازات","Attendance & Leave"],
   ["hr_payroll","المرتبات الفعلية","Actual Payroll"],
   ["hr_payroll_approval","اعتماد المرتبات والمكافآت","Payroll Approval"],
+  ["hr_benefits","المزايا","Benefits"],
+  ["hr_adjustments","إضافات وخصومات المرتبات","Payroll Adjustments"],
   ["hr_settings","البيانات الأساسية والقواعد","Master Data & Rules"],
   ["hr_reports","تقارير المرتبات والإجازات","Salary & Leave Reports"]
  ].filter(item=>can(item[0],"view"));
- const body=screen==="hr_payroll"?payrollView():screen==="hr_payroll_approval"?approvalView():screen==="hr_settings"?settingsView():screen==="hr_reports"?reportsView():attendanceView();
+ function makeHrSectionsCollapsible(node){
+  if(!React.isValidElement(node))return node;
+  const children=React.Children.map(node.props.children,child=>makeHrSectionsCollapsible(child));
+  const cloned=React.cloneElement(node,undefined,children);
+  if(node.type==="section"&&String(node.props.className||"").split(/\s+/).includes("hr-card")){
+   const list=React.Children.toArray(children),heading=list[0];
+   if(heading&&React.isValidElement(heading)&&String(heading.props.className||"").includes("hr-section-title")){
+    return h("details",{className:"app-collapsible hr-collapsible",open:true},
+      h("summary",null,h("span",{className:"hr-collapsible-title"},heading.props.children)),
+      h("div",{className:"app-collapsible-body"},...list.slice(1)));
+   }
+  }
+  return cloned;
+ }
+ const rawBody=screen==="hr_payroll"?payrollView():screen==="hr_payroll_approval"?approvalView():screen==="hr_benefits"?benefitsView():screen==="hr_adjustments"?adjustmentsView():screen==="hr_settings"?settingsView():screen==="hr_reports"?reportsView():attendanceView();
+ const body=makeHrSectionsCollapsible(rawBody);
  return h("div",{className:"hr-module-shell",dir:props.rtl===false?"ltr":"rtl"},
   h("style",null,styles),
   h("div",{className:"hr-titlebar"},h("div",null,h("h2",null,"HR and Salaries"),h("p",null,tr("الحضور والإجازات والمرتبات والمكافآت واعتماد HR والتقارير الشخصية","Attendance, leave, payroll, HR approval and employee reports"))),h("div",{className:"hr-inline"},h("span",{className:"hr-pill"},tr("21 يوم إجازة سنوية + ترحيل الرصيد","21 annual leave days + carry-forward")),button(tr("تحديث","Refresh"),refresh,"",busy))),
