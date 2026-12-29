@@ -266,7 +266,9 @@ function normalizePayrollItems(items) {
       amount:Math.round(hrNumber(item.amount == null ? 0 : item.amount,"payroll line amount",0,1000000000)*100)/100,
       source:String(item.source||"manual"),
       sourceRecordId:String(item.sourceRecordId||""),
-      ruleId:String(item.ruleId||"")
+      ruleId:String(item.ruleId||""),
+      typeId:String(item.typeId||""),
+      typeName:hrText(item.typeName||"",180)
     };
   });
 }
@@ -659,7 +661,8 @@ export async function handleHrSalariesRequest(context) {
       const employee=(await read("employees"))[record.employeeId];
       if(!employee||employee.status==="inactive")throw new Error("اختر موظفًا نشطًا لحركة المرتبات.");
       const movementDate=hrText(record.date||"",10);
-      if(!/^\d{4}-\d{2}-\d{2}$/.test(movementDate)||!Number.isFinite(Date.parse(movementDate+"T00:00:00Z")))throw new Error("أدخل تاريخًا صحيحًا لحركة المرتبات.");
+      const parsedMovementDate=new Date(movementDate+"T00:00:00Z");
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(movementDate)||!Number.isFinite(parsedMovementDate.getTime())||parsedMovementDate.toISOString().slice(0,10)!==movementDate)throw new Error("أدخل تاريخًا صحيحًا لحركة المرتبات.");
       record.date=movementDate;
       record.period=movementDate.slice(0,7);
       const periodBounds=hrPeriodBounds(record.period);
@@ -836,8 +839,9 @@ export async function handleHrSalariesRequest(context) {
     const rows=employees.map(employee=>{
       const previous=existingRows.get(employee.id)||{};
       const adjustmentLines=adjustments.filter(item=>item.employeeId===employee.id).map(item=>({
-        id:"adjitem_"+simpleHash(item.id),type:item.type,description:item.description||"Payroll adjustment",
-        quantity:Number(item.quantity||1),amount:Number(item.amount||0),source:"adjustment",sourceRecordId:item.id
+        id:"adjitem_"+simpleHash(item.id),type:item.type,description:item.description||item.typeName||"Payroll adjustment",
+        quantity:Number(item.quantity||1),amount:Number(item.amount||0),source:"adjustment",sourceRecordId:item.id,
+        typeId:item.typeId||"",typeName:item.typeName||""
       }));
       return calculateEmployeePayroll({
         employee,period,salaryHistory:history.filter(item=>item.employeeId===employee.id),
