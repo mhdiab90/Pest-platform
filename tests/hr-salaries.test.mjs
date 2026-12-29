@@ -57,6 +57,8 @@ test("effective salary resolution uses date-effective salary and KPI profiles ac
   ];
   const resolved = resolveMonthlySalary(employee, "2026-12", profiles);
   assert.equal(resolved.basicSalary, 13548.39);
+  assert.equal(resolved.basicSalaryRate, 13548.39);
+  assert.equal(resolved.serviceDays, 31);
   assert.equal(resolved.kpiAmount, 1354.84);
   assert.deepEqual(resolved.profileIds, ["sal-1","sal-2"]);
   assert.notEqual(resolved.basicSalary, employee.firstSalary);

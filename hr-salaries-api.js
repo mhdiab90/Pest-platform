@@ -136,7 +136,7 @@ export function resolveMonthlySalary(employee, period, salaryHistory = []) {
   const serviceRatio = serviceDays / bounds.days;
   const profiles = salaryProfilesForEmployee(String(employee && employee.id || ""), salaryHistory);
   if (profiles.length) {
-    let basic = 0, kpi = 0, baseMonthlyEquivalent = 0, covered = 0;
+    let basic = 0, kpi = 0, baseMonthlyTotal = 0, covered = 0;
     for (let value=Date.parse(serviceStart+"T00:00:00Z"); value<=Date.parse(serviceEnd+"T00:00:00Z"); value+=86400000) {
       const date = new Date(value).toISOString().slice(0,10);
       const profile = profiles.filter(item => String(item.effectiveFrom||"") <= date && (!item.effectiveTo || String(item.effectiveTo) >= date)).slice(-1)[0];
@@ -145,13 +145,13 @@ export function resolveMonthlySalary(employee, period, salaryHistory = []) {
       const monthlyKpi = hrNumber(profile.kpiAmount||0,"KPI");
       basic += monthlyBasic / bounds.days;
       kpi += monthlyKpi / bounds.days;
-      baseMonthlyEquivalent += monthlyBasic / bounds.days;
+      baseMonthlyTotal += monthlyBasic;
       covered += 1;
     }
     if (covered !== serviceDays) throw new Error("The approved basic salary/KPI history does not cover the employee service dates in " + period + " for " + String(employee.code||employee.nameAr||employee.name||employee.id||"") + ".");
     return {
       basicSalary:Math.round(basic*100)/100,
-      basicSalaryRate:Math.round(baseMonthlyEquivalent*100)/100,
+      basicSalaryRate:Math.round((baseMonthlyTotal/Math.max(1,covered))*100)/100,
       kpiAmount:Math.round(kpi*100)/100,
       serviceStart,serviceEnd,serviceDays,serviceRatio,
       profileIds:[...new Set(profiles.filter(item=>String(item.effectiveFrom||"")<=serviceEnd&&(!item.effectiveTo||String(item.effectiveTo)>=serviceStart)).map(item=>item.id))]
