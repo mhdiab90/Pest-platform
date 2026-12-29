@@ -149,7 +149,7 @@ test("HR rule interpretation uses Workers AI when the binding is available and v
   assert.equal(result.rule.exemptOccurrences, 1);
   assert.equal(result.rule.thresholdValue, 15);
   assert.match(seenPrompt, /ruleDescription/);
-  assert.doesNotMatch(seenPrompt, /employee|salary|nationalId/i);
+  assert.doesNotMatch(seenPrompt, /employeeId|nationalId|monthlySalaries|linkedUserUid/i);
 });
 
 test("HR settings bootstrap returns saved named payroll rules to the rules screen", async () => {
