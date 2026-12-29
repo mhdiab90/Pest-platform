@@ -67,7 +67,7 @@ export function interpretPayrollRuleDescription(value) {
   const firstMatch=normalized.match(/(?:اول|first)\s*(\d+)?\s*(?:مره|مرات|حاله|حالات|تأخير|تاخير|غياب|انصراف|late|occurrence)?/);
   const explicitExemption=has(/(?:اعفاء|استثناء|لا\s*(?:يحسب|تحسب|يحتسب|تحتسب|يخصم|تخصم|يطبق|تطبق)|مش\s*محسوب|غير\s*محسوب|do not count|not counted|exempt|ignore)/);
   if(firstMatch&&explicitExemption)exemptOccurrences=Math.max(1,Number(firstMatch[1]||1));
-  const thresholdMatch=normalized.match(/(?:بعد|اكثر من|اكتر من|يتجاوز|after|over|above)\s*(\d+(?:\.\d+)?)\s*(?:دقيقه|دقائق|دقيق|minute|minutes|min)\b?/);
+  const thresholdMatch=normalized.match(/(?:بعد|اكثر من|اكتر من|يتجاوز|after|over|above)\s*(\d+(?:\.\d+)?)\s*(?:دقيقه|دقائق|دقيق|minute|minutes|min)(?=$|\s|[.,])/);
   const thresholdValue=thresholdMatch?Number(thresholdMatch[1]):0;
   const monthlyTotal=has(/(?:اجمالي الشهر|اجمالي التأخير|مجموع الشهر|مجموع التأخير|حساب شهري|monthly total|total for the month)/);
   const percentageMatch=normalized.match(/(\d+(?:\.\d+)?)\s*(?:%|بالمائه|في الميه|percent)/);
@@ -686,11 +686,11 @@ export async function handleHrSalariesRequest(context) {
       if(record.ruleText){
         const interpretation=interpretPayrollRuleDescription(record.ruleText);
         if(!interpretation.understood)throw new Error(interpretation.reason||"لم أستطع فهم وصف القاعدة بشكل آمن.");
-        Object.assign(record,interpretation.rule,{
-          interpretationSummary:hrText(interpretation.summary,500),
-          interpretationVersion:interpretation.interpreterVersion,
-          interpretationStatus:"understood"
-        });
+        if(record.interpretationStatus!=="understood"||
+          record.interpretationVersion!==interpretation.interpreterVersion||
+          record.interpretationSummary!==interpretation.summary){
+          throw new Error("راجع تفسير القاعدة واضغط «فهم القاعدة» مرة أخرى قبل الحفظ.");
+        }
       }
       if(!record.ruleName||!HR_RULE_TRIGGERS.has(String(record.trigger||"")))throw new Error("اكتب اسم القاعدة واختر المؤثر الذي ستطبّق عليه.");
       if(!HR_RULE_METHODS.has(String(record.calculationMethod||"")))throw new Error("اختر طريقة حساب صحيحة للقاعدة.");
