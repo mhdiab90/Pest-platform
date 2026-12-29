@@ -199,7 +199,7 @@ function HrSalariesModule(props){
      cell(totalView(source).adminDeductionDays),cell(totalView(source).adminDeductionHours),cell(totalView(source).lateDeductionDays),cell(totalView(source).lateDeductionHours),
      cell(totalView(source).advances),cell(totalView(source).otherDeductions),h("td",null,fmt(total.net)),h("td",null,"—"))
    )
-  );
+  ));
  };
  function totalView(source){return source.map(displayRow).reduce((t,x)=>{["bonusDays","bonusHours","projectBonus","extraDays","extraHours","adminDeductionDays","adminDeductionHours","lateDeductionDays","lateDeductionHours","advances","otherDeductions"].forEach(k=>t[k]=(t[k]||0)+n(x[k]));return t;},{});}
  const savePayrollDraft=async()=>{
