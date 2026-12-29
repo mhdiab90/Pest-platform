@@ -3671,6 +3671,116 @@ export async function handleFinancialRequest(ctx){
   await adminPatch(updates);
   return {success:true,id:noteId,number,status:"pending_review",totals:doc.totals};
  }
+ if(action==="submitHrPayrollJournal"){
+  requirePermission(profile,"hr_payroll","sendFinance");
+  if(!adminReadRoot||!adminPatchRoot)throw new Error("خدمة الربط بين الموارد البشرية والمالية غير متاحة حاليًا.");
+  const runId=id(body.payrollRunId||"");
+  const run=await adminReadRoot("hr/payrollRuns/"+runId);
+  if(!run)throw new Error("كشف المرتبات غير موجود.");
+  if(run.status==="financial_posted")return {success:true,alreadyPosted:true,id:run.financialJournalId||run.financialDocumentId||"",status:"financial_posted"};
+  if(!["hr_approved","finance_returned"].includes(String(run.status||"")))throw new Error("يجب اعتماد كشف المرتبات من HR أولًا قبل إرساله للمراجعة المالية.");
+  if(run.financialDocumentId){
+   const linked=await adminRead("documents/"+id(run.financialDocumentId));
+   if(linked&&["pending_review","needs_correction"].includes(String(linked.status||""))&&run.status==="finance_pending"){
+    return {success:true,alreadySubmitted:true,id:linked.id,number:linked.number,status:linked.status};
+   }
+   if(linked&&linked.status==="posted"){
+    const reconciled=Object.assign({},run,{status:"financial_posted",financialStatus:"posted",financialJournalId:linked.id,financialJournalNumber:linked.number||"",financialPostedAt:linked.postedAt||linked.approvedAt||now,financialPostedBy:linked.approvedBy||""});
+    await adminPatchRoot({["hr/payrollRuns/"+runId]:reconciled});
+    return {success:true,alreadyPosted:true,id:linked.id,status:"financial_posted"};
+   }
+  }
+  const [accountingRules,employees,chart,advanceRegistry]=await Promise.all([
+   adminReadRoot("hr/payrollAccountingRules/current"),
+   adminReadRoot("hr/employees"),
+   adminRead("chartOfAccounts"),
+   adminRead("employeeAdvances")
+  ]);
+  if(!accountingRules)throw new Error("اضبط حسابات المرتبات من شاشة البيانات الأساسية قبل الإرسال للمراجعة المالية.");
+  const expenseCode=id(accountingRules.salaryExpenseAccountCode||"");
+  const payableCode=id(accountingRules.salaryPayableAccountCode||"");
+  const advanceCode=id(accountingRules.employeeAdvanceAccountCode||"");
+  const offsetCode=id(accountingRules.deductionsOffsetAccountCode||"");
+  const expense=(chart||{})[expenseCode],payable=(chart||{})[payableCode],advanceAccount=(chart||{})[advanceCode],offset=(chart||{})[offsetCode];
+  if(!expense||expense.isGroup||expense.active===false||expense.type!=="expense"||expense.subledgerType)throw new Error("حساب مصروف المرتبات غير صالح أو يحتاج طرفًا تحليليًا.");
+  if(!payable||payable.isGroup||payable.active===false||payable.type!=="liability"||payable.subledgerType)throw new Error("حساب المرتبات المستحقة غير صالح أو يحتاج طرفًا تحليليًا.");
+  if(!advanceAccount||advanceAccount.isGroup||advanceAccount.active===false||advanceAccount.subledgerType!=="employeeAdvance")throw new Error("حساب سلف العاملين غير مرتبط بدليل السلف التحليلي.");
+  if(!offset||offset.isGroup||offset.active===false||offset.nature!=="credit"||offset.subledgerType)throw new Error("حساب مقابل الخصومات غير صالح أو يحتاج طرفًا تحليليًا.");
+  const period=String(run.period||"");
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(period))throw new Error("فترة كشف المرتبات غير صالحة.");
+  const periodEnd=String(run.periodEnd||new Date(Date.UTC(Number(period.slice(0,4)),Number(period.slice(5,7)),0)).toISOString().slice(0,10));
+  const journalDate=date(periodEnd);
+  await assertYearOpen(journalDate);
+  const employeesById=employees||{};
+  const advanceRows=Object.values(advanceRegistry||{}).filter(item=>item&&item.active!==false);
+  const employeeAdvanceCredits=new Map();
+  let grossTotal=0,netTotal=0,deductionsTotal=0,advanceTotal=0;
+  const rows=Array.isArray(run.rows)?run.rows:[];
+  if(!rows.length)throw new Error("كشف المرتبات لا يحتوي على موظفين.");
+  const seenEmployees=new Set();
+  for(const row of rows){
+   const employeeId=id(row.employeeId||"");
+   if(seenEmployees.has(employeeId))throw new Error("يوجد موظف مكرر في كشف المرتبات.");
+   seenEmployees.add(employeeId);
+   const employee=employeesById[employeeId];
+   if(!employee)throw new Error("تعذر مطابقة الموظف "+String(row.employeeCode||employeeId)+" مع البيانات الأساسية.");
+   const gross=rnd(num(row.grossSalary)),net=rnd(num(row.netSalary)),deductions=rnd(num(row.totalDeductions));
+   if(gross<0||net<0||deductions<0||Math.abs(gross-net-deductions)>0.02)throw new Error("صافي وإجمالي وخصومات الموظف "+String(employee.name||row.employeeName||employeeId)+" غير متطابقة.");
+   const advanceAmount=rnd((Array.isArray(row.lineItems)?row.lineItems:[]).filter(item=>item&&item.type==="advance").reduce((sum,item)=>sum+num(item.amount||0),0));
+   if(advanceAmount>deductions+0.01)throw new Error("خصم السلفة يتجاوز إجمالي خصومات الموظف "+String(employee.name||employeeId)+".");
+   if(advanceAmount>0.009){
+    const linkedUid=String(employee.linkedUserUid||"").trim();
+    if(!linkedUid)throw new Error("اربط الموظف "+String(employee.name||employeeId)+" بمستخدم البرنامج قبل خصم سلفة من حسابه التحليلي.");
+    const advanceParty=advanceRows.find(item=>String(item.employeeUid||"")===linkedUid);
+    if(!advanceParty)throw new Error("لا يوجد سجل تحليلي نشط لهذا الموظف في دليل سلف العاملين. أنشئ سجل السلفة المرتبط بالمستخدم أولًا.");
+    const current=employeeAdvanceCredits.get(linkedUid)||{amount:0,name:String(employee.name||row.employeeName||linkedUid),code:String(advanceParty.code||"")};
+    current.amount=rnd(current.amount+advanceAmount);
+    employeeAdvanceCredits.set(linkedUid,current);
+   }
+   grossTotal=rnd(grossTotal+gross);
+   netTotal=rnd(netTotal+net);
+   deductionsTotal=rnd(deductionsTotal+deductions);
+   advanceTotal=rnd(advanceTotal+advanceAmount);
+  }
+  const otherDeductionTotal=rnd(deductionsTotal-advanceTotal);
+  if(otherDeductionTotal< -0.01)throw new Error("إجمالي خصومات السلف أكبر من إجمالي خصومات المرتبات.");
+  if(Math.abs(grossTotal-netTotal-deductionsTotal)>0.02)throw new Error("كشف المرتبات غير متوازن؛ راجع بنود الخصومات والإضافات قبل الإرسال.");
+  if(grossTotal<=0.009)throw new Error("إجمالي المرتبات صفر؛ لا يمكن إنشاء قيد يومية.");
+  const lines=[{accountCode:expenseCode,debit:grossTotal,credit:0,description:"مصروف مرتبات شهر "+period}];
+  if(netTotal>0.009)lines.push({accountCode:payableCode,debit:0,credit:netTotal,description:"صافي مرتبات مستحقة الدفع — "+period});
+  for(const [partyId,entry] of employeeAdvanceCredits){
+   lines.push({accountCode:advanceCode,debit:0,credit:entry.amount,partyType:"employeeAdvance",partyId,partyName:entry.name,description:"استقطاع سلفة من الموظف "+entry.name+" — "+period});
+  }
+  if(otherDeductionTotal>0.009)lines.push({accountCode:offsetCode,debit:0,credit:otherDeductionTotal,description:"خصومات إدارية وتأخير وخصومات أخرى من مرتبات "+period});
+  const totals=balance(lines);
+  if(Math.abs(totals.difference)>0.01)throw new Error("قيد المرتبات المقترح غير متوازن. لم يتم إرساله للمراجعة.");
+  const attempt=Math.max(1,Number(run.financeSubmissionAttempts||0)+1);
+  const safeRunId=runId.replace(/[^A-Za-z0-9_-]/g,"_").slice(0,70);
+  const journalId=id("HRPAY_"+safeRunId+"_R"+attempt);
+  const journal={
+   id:journalId,number:journalNumberFor(journalDate,journalId),type:"journal",sourceType:"hrPayroll",sourceId:runId,
+   payrollRunId:runId,payrollPeriod:period,date:journalDate,description:"قيد مرتبات شهر "+period,
+   reference:"HR-PAY-"+period,currency:"EGP",lines,status:"pending_review",balance:totals,
+   totalValue:grossTotal,errors:[],warnings:[],createdAt:now,createdBy:claims.sub,
+   createdByName:txt(profile.fullName||profile.username||profile.email,120)
+  };
+  const notificationBatch=await buildFinancialReviewNotifications(journalId,"قيد مرتبات شهر "+period,"كشف مرتبات HR معتمد بانتظار المراجعة المالية — "+grossTotal.toFixed(2)+" EGP",now);
+  const updatedRun=Object.assign({},run,{
+   status:"finance_pending",financialStatus:"pending_review",financialDocumentId:journalId,
+   financialJournalNumber:journal.number,financialSubmittedAt:now,financialSubmittedBy:claims.sub,
+   financialReviewReason:"",financeSubmissionAttempts:attempt,
+   approvalHistory:[...(run.approvalHistory||[]),{action:"financial_submitted",at:now,by:claims.sub,documentId:journalId}]
+  });
+  const rootUpdates={
+   ["financial/documents/"+journalId]:journal,
+   ["financial/reviewQueue/"+journalId]:reviewRecord(journal),
+   ["hr/payrollRuns/"+runId]:updatedRun,
+   ["financial/audit/"+uid("AUD")]:{action:"submit_hr_payroll_journal",payrollRunId:runId,documentId:journalId,journalNumber:journal.number,grossTotal,netTotal,deductionsTotal,uid:claims.sub,createdAt:now}
+  };
+  Object.assign(rootUpdates,notificationBatch.updates);
+  await adminPatchRoot(rootUpdates);
+  return {success:true,id:journalId,number:journal.number,status:"pending_review",payrollStatus:"finance_pending",balance:totals,pushNotifications:notificationBatch.pushNotifications};
+ }
  if(action==="submitJournal"){
    const journalId=id(body.id||uid("DOC"));let previous=null,postedRecord=null;
    if(body.id){
@@ -5872,6 +5982,17 @@ if(action==="submitStockIssue"){
      u["journals/"+originalId+"/reversalRequestStatus"]="rejected";
     }
    }
+   if(doc.type==="journal"&&doc.sourceType==="hrPayroll"&&doc.sourceId&&adminPatchRootAt){
+    const payrollId=id(doc.sourceId),payrollPath="hr/payrollRuns/"+payrollId,payrollRun=await adminReadRoot(payrollPath);
+    if(!payrollRun||payrollRun.status!=="finance_pending"||String(payrollRun.financialDocumentId||"")!==String(docId))throw new Error("كشف المرتبات المصدر غير مرتبط بمستند المراجعة الحالي؛ لم يتم تحديث حالة المرتبات.");
+    sourceRootUpdate={path:payrollPath,value:Object.assign({},payrollRun,{
+      status:decision==="reject"?"finance_rejected":"finance_returned",
+      financialStatus:status,financialReviewReason:txt(body.reason,1000),
+      financialReviewedAt:now,financialReviewedBy:claims.sub,
+      lastFinancialDocumentId:docId,financialDocumentId:"",
+      approvalHistory:[...(payrollRun.approvalHistory||[]),{action:decision==="reject"?"financial_rejected":"financial_returned",at:now,by:claims.sub,documentId:docId,note:txt(body.reason,1000)}]
+    })};
+   }
    if(doc.type==="journal"&&doc.sourceType==="projectEvent"&&doc.sourceId&&adminPatchRootAt){
     const separator=String(doc.sourceId).lastIndexOf("--");
     if(separator>0)sourceRootUpdate={path:"projects/"+id(doc.sourceId.slice(0,separator))+"/events/"+id(doc.sourceId.slice(separator+2)),value:{accountingStatus:status,accountingReviewReason:txt(body.reason,1000),accountingReviewedAt:now,accountingReviewedBy:claims.sub}};
@@ -6891,6 +7012,18 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
      const event={...(existingEntry&&existingEntry[1]||{}),id:eventId,projectCode,type:invoiceType==="purchase"?"supplier_invoice":"customer_invoice",actionCode:invoiceType==="purchase"?"supplier_invoice":"customer_invoice",actionName:invoiceType==="purchase"?"استلام فاتورة مورد":"إصدار فاتورة للعميل",financialEffect:invoiceType==="purchase"?"payable":"receivable",partyType,partyCode:id(invoice.partyId||""),partyName:txt(invoice.partyName||"",180),date:invoice.date,referenceNo:txt(invoice.number||"",120),invoiceNumber:txt(invoice.number||"",120),amount:Number(invoice.total||invoice.totals&&invoice.totals.total||0),settledAmount:0,currency:invoice.currency||"EGP",status:"posted",accountingStatus:"posted",accountingImpact:true,accountingDocumentId:doc.id,accountingJournalId:j.id,sourceDocumentId:doc.id,linkedInvoiceId:doc.id,createdBy:invoice.createdBy||claims.sub,createdByName:invoice.createdByName||txt(profile.fullName||profile.username||profile.email,120),createdAt:existingEntry&&existingEntry[1].createdAt||invoice.createdAt||now,updatedAt:now};
      sourceRootUpdate={path:"projects/"+projectCode+"/events/"+eventId,value:event};
     }
+   }
+   if(doc.type==="journal"&&doc.sourceType==="hrPayroll"&&doc.sourceId&&adminPatchRootAt){
+    const payrollId=id(doc.sourceId),payrollPath="hr/payrollRuns/"+payrollId,payrollRun=await adminReadRoot(payrollPath);
+    if(!payrollRun||payrollRun.status!=="finance_pending"||String(payrollRun.financialDocumentId||"")!==String(docId))throw new Error("كشف المرتبات المصدر غير مرتبط بمستند المراجعة الحالي؛ لم يتم ترحيل حالة المرتبات.");
+    const payrollUpdate={path:payrollPath,value:Object.assign({},payrollRun,{
+      status:"financial_posted",financialStatus:"posted",
+      financialJournalId:j.id,financialJournalNumber:j.number||"",
+      financialPostedAt:now,financialPostedBy:claims.sub,financialReviewReason:"",
+      approvalHistory:[...(payrollRun.approvalHistory||[]),{action:"financial_posted",at:now,by:claims.sub,documentId:docId,journalId:j.id}]
+    })};
+    const prior=Array.isArray(sourceRootUpdate)?sourceRootUpdate:(sourceRootUpdate?[sourceRootUpdate]:[]);
+    sourceRootUpdate=prior.concat([payrollUpdate]);
    }
    await persistFinancialReviewUpdates(updates,sourceRootUpdate,secondaryRootUpdate,adminPatch,adminPatchRoot,adminPatchRootAt);
   return {success:true,status:"posted",journalId:j.id};

@@ -3573,7 +3573,10 @@ export default {
             readResource: name => adminDatabaseRequest("hr/" + name, accessToken, "GET"),
             writeResource: (name, id, value) => adminDatabaseRequest("hr/" + name + "/" + encodeURIComponent(id), accessToken, "PUT", value),
             deleteResource: (name, id) => adminDatabaseRequest("hr/" + name + "/" + encodeURIComponent(id), accessToken, "DELETE"),
-            patchResource: (name, updates) => adminDatabaseRequest("hr/" + name, accessToken, "PATCH", updates)
+            patchResource: (name, updates) => adminDatabaseRequest("hr/" + name, accessToken, "PATCH", updates),
+            readRoot: path => adminDatabaseRequest(String(path || "").split("/").filter(Boolean).map(encodeURIComponent).join("/"), accessToken, "GET"),
+            writeRoot: (path, value) => adminDatabaseRequest(String(path || "").split("/").filter(Boolean).map(encodeURIComponent).join("/"), accessToken, "PUT", value),
+            patchRoot: updates => adminDatabaseRequest("", accessToken, "PATCH", updates)
           });
           return jsonResponse(output, 200, origin);
         } catch (hrError) {
