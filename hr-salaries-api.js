@@ -8,6 +8,7 @@ const HR_RESOURCES = {
   payrollRules: "hr_settings",
   benefitTypes: "hr_benefits",
   employeeBenefits: "hr_benefits",
+  payrollAdjustmentTypes: "hr_adjustments",
   payrollAdjustments: "hr_adjustments",
   attendance: "hr_attendance",
   leaves: "hr_attendance",
@@ -20,7 +21,7 @@ const HR_SCOPE_RESOURCES = {
   hr_payroll: ["payrollRuns"],
   hr_payroll_approval: ["payrollRuns"],
   hr_benefits: ["benefitTypes","employeeBenefits"],
-  hr_adjustments: ["payrollAdjustments"]
+  hr_adjustments: ["payrollAdjustmentTypes","payrollAdjustments"]
 };
 const PAYROLL_ITEM_TYPES = new Set([
   "perk","bonusDays","bonusHours","projectBonus","extraDays","extraHours",
@@ -35,7 +36,8 @@ const HR_FIELDS = {
   payrollRules: ["ruleName","trigger","action","applicationMode","exemptOccurrences","thresholdValue","maximumValue","calculationMethod","multiplier","fixedRate","active","employeeId","department","description","itemType"],
   benefitTypes: ["code","nameAr","nameEn","description","defaultCalculationMethod","defaultAmount","unit","status"],
   employeeBenefits: ["employeeId","employeeCode","employeeName","benefitTypeId","amount","quantity","calculationMethod","effectiveFrom","effectiveTo","period","status","notes"],
-  payrollAdjustments: ["employeeId","employeeCode","employeeName","period","type","description","quantity","amount","status","reference","notes"],
+  payrollAdjustmentTypes: ["code","nameAr","nameEn","direction","itemType","description","status"],
+  payrollAdjustments: ["employeeId","employeeCode","employeeName","period","date","type","typeId","typeName","description","quantity","amount","status","reference","notes"],
   payrollAccountingRules: ["salaryExpenseAccountCode","salaryPayableAccountCode","employeeAdvanceAccountCode","deductionsOffsetAccountCode"],
   attendance: ["employeeId","employeeCode","employeeName","date","checkIn","checkOut","status","description","lateWithPermission","earlyExitWithPermission","permissionNote","notes","source","importBatchId","approvalStatus","approvedBy","approvedAt"],
   leaves: ["employeeId","employeeCode","employeeName","type","startDate","endDate","days","paid","status","description","reason","approvedBy","approvedAt"],
@@ -490,8 +492,35 @@ export async function handleHrSalariesRequest(context) {
     if(hasPermission(profile,"hr_settings","view")){
       output.linkedUsers=await makeLinkedUsers();
       output.chartOfAccounts=(await rootRead("financial/chartOfAccounts"))||{};
+    }else{
+      // Movement screens need a limited employee lookup, not unrestricted access to employee records.
+      const employeeLookupAreas=["hr_attendance","hr_payroll","hr_payroll_approval","hr_benefits","hr_adjustments"];
+      const canUseEmployeeLookup=employeeLookupAreas.some(area=>["view","add","edit"].some(action=>hasPermission(profile,area,action)));
+      if(canUseEmployeeLookup){
+        const employeeRows=hrRows(await read("employees"));
+        output.employees=Object.fromEntries(employeeRows.map(employee=>[employee.id,{id:employee.id,code:employee.code,name:employee.name,nameAr:employee.nameAr||employee.name||"",nameEn:employee.nameEn||"",department:employee.department||"",jobTitle:employee.jobTitle||"",status:employee.status||"active",hireDate:employee.hireDate||"",contractEndDate:employee.contractEndDate||""}]));
+      }
     }
     return {success:true,resources:output};
+  }
+  if(action==="employeeBenefitsReport"){
+    check("hr_benefits","view");
+    const period=hrText(body.period,7),bounds=hrPeriodBounds(period);
+    const [employeesData,historyData,benefitTypesData,employeeBenefitsData]=await Promise.all([read("employees"),read("salaryHistory"),read("benefitTypes"),read("employeeBenefits")]);
+    const employees=hrRows(employeesData).filter(employee=>String(employee.hireDate||"0000-01-01")<=bounds.end&&(!employee.contractEndDate||String(employee.contractEndDate)>=bounds.start));
+    const history=hrRows(historyData),types=benefitTypesData||{},assignments=hrRows(employeeBenefitsData);
+    const records=employees.map(employee=>{
+      let salary;
+      try{salary=resolveMonthlySalary(employee,period,history.filter(item=>item.employeeId===employee.id));}
+      catch(_){
+        const serviceStart=[bounds.start,String(employee.hireDate||bounds.start)].sort().slice(-1)[0];
+        const serviceEnd=[bounds.end,String(employee.contractEndDate||bounds.end)].sort()[0];
+        salary={serviceStart,serviceEnd,basicSalaryRate:0};
+      }
+      const benefitItems=calculateBenefitItems(employee,period,assignments.filter(item=>item.employeeId===employee.id),types,salary);
+      return {employee:{id:employee.id,code:employee.code,nameAr:employee.nameAr||employee.name||"",nameEn:employee.nameEn||"",department:employee.department||""},benefitItems,benefitsTotal:Math.round(benefitItems.reduce((sum,item)=>sum+Number(item.amount||0),0)*100)/100,benefitCount:benefitItems.length};
+    });
+    return {success:true,period,records};
   }
   if(action==="save"){
     if(!scope)throw new Error("Unknown HR resource.");
@@ -582,6 +611,22 @@ export async function handleHrSalariesRequest(context) {
       record.fixedRate=hrNumber(record.fixedRate||0,"rule rate",0,100000000);
       record.active=record.active!==false;
     }
+    if(resource==="payrollAdjustmentTypes"){
+      record.code=hrText(record.code,80);
+      record.nameAr=hrText(record.nameAr,180);record.nameEn=hrText(record.nameEn,180);
+      record.direction=String(record.direction||"").toLowerCase();
+      record.itemType=String(record.itemType||"");
+      if(!record.code||(!record.nameAr&&!record.nameEn))throw new Error("أدخل كود المؤثر واسمه بالعربية أو الإنجليزية.");
+      if(!["addition","deduction"].includes(record.direction))throw new Error("اختر ما إذا كان المؤثر إضافة أم خصمًا.");
+      if(!PAYROLL_ITEM_TYPES.has(record.itemType))throw new Error("اختر نوع حركة صحيحًا من تصنيفات المرتبات.");
+      const earningTypes=new Set(["perk","bonusDays","bonusHours","projectBonus","extraDays","extraHours","otherAddition","incentive","kpiBonus"]);
+      const deductionTypes=new Set(["adminDeductionDays","adminDeductionHours","lateDeductionDays","lateDeductionHours","advance","otherDeduction"]);
+      if((record.direction==="addition"&&!earningTypes.has(record.itemType))||(record.direction==="deduction"&&!deductionTypes.has(record.itemType)))throw new Error("نوع الحركة المختار لا يتوافق مع كون المؤثر إضافة أو خصمًا.");
+      record.description=hrText(record.description||"",500);
+      record.status=record.status==="inactive"?"inactive":"active";
+      const existingTypes=hrRows(await read("payrollAdjustmentTypes"));
+      if(existingTypes.some(item=>item.id!==id&&String(item.code||"").toLowerCase()===record.code.toLowerCase()))throw new Error("Payroll item code already exists.");
+    }
     if(resource==="benefitTypes"){
       record.code=hrText(record.code,80);
       record.nameAr=hrText(record.nameAr,180);record.nameEn=hrText(record.nameEn,180);
@@ -612,15 +657,27 @@ export async function handleHrSalariesRequest(context) {
     }
     if(resource==="payrollAdjustments"){
       const employee=(await read("employees"))[record.employeeId];
+      if(!employee||employee.status==="inactive")throw new Error("اختر موظفًا نشطًا لحركة المرتبات.");
+      const movementDate=hrText(record.date||"",10);
+      if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(movementDate)||!Number.isFinite(Date.parse(movementDate+"T00:00:00Z")))throw new Error("أدخل تاريخًا صحيحًا لحركة المرتبات.");
+      record.date=movementDate;
+      record.period=movementDate.slice(0,7);
       const periodBounds=hrPeriodBounds(record.period);
-      if(!employee)throw new Error("Choose an active employee for the payroll adjustment.");
-      if(!PAYROLL_ITEM_TYPES.has(String(record.type||"")))throw new Error("Choose a valid payroll earning/deduction item.");
-      const locked=hrRows(await read("payrollRuns")).find(run=>run.period===record.period&&HR_LOCKED_PAYROLL_STATES.has(run.status));
-      if(locked)throw new Error("لا يمكن تعديل مؤثرات مرتب شهر دخل المراجعة أو الاعتماد. أعد الكشف للمراجعة أولًا.");
+      if(record.typeId){
+        const choice=(await read("payrollAdjustmentTypes"))[record.typeId];
+        if(!choice||choice.status==="inactive")throw new Error("اختر مؤثرًا نشطًا من دليل مؤثرات المرتبات.");
+        if(String(choice.itemType)!==String(record.type||""))throw new Error("تصنيف حركة المرتب لا يطابق المؤثر المختار.");
+        record.typeName=hrText(choice.nameAr||choice.nameEn||choice.code,180);
+        record.direction=choice.direction;
+      }else if(!PAYROLL_ITEM_TYPES.has(String(record.type||"")))throw new Error("Choose a valid payroll earning/deduction item.");
+      const runsForPeriod=hrRows(await read("payrollRuns"));
+      const locked=runsForPeriod.find(run=>(run.period===record.period||(existing&&run.period===existing.period))&&HR_LOCKED_PAYROLL_STATES.has(run.status));
+      if(locked)throw new Error("لا يمكن إضافة أو تعديل مؤثرات شهر دخل المراجعة أو الاعتماد. أعد الكشف للمراجعة أولًا.");
       record.employeeCode=employee.code;record.employeeName=employee.nameAr||employee.name||employee.nameEn||"";
       record.quantity=hrNumber(record.quantity==null?1:record.quantity,"adjustment quantity",0,1000000);
       record.amount=Math.round(hrNumber(record.amount,"adjustment amount",0,1000000000)*100)/100;
       record.description=hrText(record.description||"",180);
+      record.reference=hrText(record.reference||"",120);record.notes=hrText(record.notes||"",500);
       record.status="approved";record.periodStart=periodBounds.start;record.periodEnd=periodBounds.end;
     }
     await save(resource,id,record);
@@ -678,6 +735,10 @@ export async function handleHrSalariesRequest(context) {
     if(resource==="payrollAdjustments"){
       const locked=hrRows(await read("payrollRuns")).find(run=>run.period===current.period&&HR_LOCKED_PAYROLL_STATES.has(run.status));
       if(locked)throw new Error("Cannot delete an adjustment after payroll review has started.");
+    }
+    if(resource==="payrollAdjustmentTypes"){
+      const used=hrRows(await read("payrollAdjustments")).some(item=>String(item.typeId||"")===id);
+      if(used)throw new Error("هذا المؤثر مستخدم في حركات سابقة. غيّر حالته إلى غير نشط بدل حذفه.");
     }
     if(resource==="employeeBenefits"){
       const locked=hrRows(await read("payrollRuns")).find(run=>
