@@ -10,6 +10,7 @@ on:
       - "code-intelligence.js"
       - "pest-crm-module.js"
       - "financial-module.js"
+      - "hr-salaries-module.js"
       - "capacitor-bridge.js"
       - "firebase-messaging-sw.js"
       - "assets/**"
