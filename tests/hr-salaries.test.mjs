@@ -102,6 +102,7 @@ test("payroll rule save requires a current, reviewed interpretation and retains 
       interpretationSummary: interpretation.summary,
       interpretationVersion: interpretation.interpreterVersion,
       interpretationStatus: "understood",
+      interpretationMethod: interpretation.interpretationMethod,
       ...interpretation.rule,
       description: "استثناء أول مرة"
     }
@@ -118,6 +119,37 @@ test("payroll rule save requires a current, reviewed interpretation and retains 
     record: { ruleName: "قاعدة غير مراجعة", ruleText: text, ...interpretation.rule }
   }, { payrollRules: {} }, { hr_settings: { add: true } });
   await assert.rejects(() => handleHrSalariesRequest(unreviewed.context), /راجع تفسير القاعدة/);
+});
+
+test("HR rule interpretation uses Workers AI when the binding is available and validates its schema", async () => {
+  let seenModel = "";
+  let seenPrompt = "";
+  const mock = mockContext({ action: "interpretPayrollRule", text: "أول تأخير لا يحسب بعد 15 دقيقة" }, {}, { hr_settings: { add: true } });
+  mock.context.ai = {
+    run: async (model, payload) => {
+      seenModel = model;
+      seenPrompt = JSON.stringify(payload.messages);
+      return {
+        response: JSON.stringify({
+          understood: true,
+          summary: "خصم التأخير بعد 15 دقيقة مع إعفاء أول مرة خلال الشهر.",
+          rule: {
+            trigger: "late_minutes", action: "deduction", applicationMode: "per_occurrence",
+            exemptOccurrences: 1, thresholdValue: 15, maximumValue: null,
+            calculationMethod: "basic_minute", multiplier: 1, fixedRate: 0,
+            itemType: "lateDeductionHours"
+          }
+        })
+      };
+    }
+  };
+  const result = await handleHrSalariesRequest(mock.context);
+  assert.equal(seenModel, "@cf/zai-org/glm-4.7-flash");
+  assert.equal(result.interpretationMethod, "workers_ai");
+  assert.equal(result.rule.exemptOccurrences, 1);
+  assert.equal(result.rule.thresholdValue, 15);
+  assert.match(seenPrompt, /ruleDescription/);
+  assert.doesNotMatch(seenPrompt, /employee|salary|nationalId/i);
 });
 
 test("HR settings bootstrap returns saved named payroll rules to the rules screen", async () => {
@@ -541,6 +573,7 @@ test("HR screens, isolated permissions, finance hand-off and web/mobile assets a
   assert.match(ui,/hr-data-status/);
   assert.match(ui,/understandPayrollRule/);
   assert.match(ui,/interpretPayrollRule/);
+  assert.match(ui,/workers_ai/);
   assert.match(ui,/ruleInterpretation/);
   assert.match(ui,/hr-employee-table/);
   assert.match(ui,/app-collapsible/);
