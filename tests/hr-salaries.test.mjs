@@ -9,13 +9,14 @@ import {
   handleHrSalariesRequest
 } from "../hr-salaries-api.js";
 
-const [ui, worker, webBuild, mobileBuild, wrangler, index] = await Promise.all([
+const [ui, worker, webBuild, mobileBuild, wrangler, index, hrApi] = await Promise.all([
   readFile(new URL("../hr-salaries-module.js", import.meta.url), "utf8"),
   readFile(new URL("../cloudflare/worker.js", import.meta.url), "utf8"),
   readFile(new URL("../scripts/build-web.mjs", import.meta.url), "utf8"),
   readFile(new URL("../scripts/build-mobile.mjs", import.meta.url), "utf8"),
   readFile(new URL("../wrangler.jsonc", import.meta.url), "utf8"),
-  readFile(new URL("../index.html", import.meta.url), "utf8")
+  readFile(new URL("../index.html", import.meta.url), "utf8"),
+  readFile(new URL("../hr-salaries-api.js", import.meta.url), "utf8")
 ]);
 
 function mockContext(body, resources = {}, permissions = {}, rootData = {}) {
@@ -210,8 +211,8 @@ test("HR screens, isolated permissions, finance hand-off and web/mobile assets a
   assert.match(index,/sendFinance/);
   assert.match(worker,/handleHrSalariesRequest/);
   assert.match(worker,/readRoot: path => adminDatabaseRequest/);
-  assert.match(api,/calculateLeaveBalance/);
-  assert.match(api,/finance_returned/);
+  assert.match(hrApi,/calculateLeaveBalance/);
+  assert.match(hrApi,/finance_returned/);
   assert.match(webBuild,/"hr-salaries-module\.js"/);
   assert.match(mobileBuild,/hr-salaries-module\.js/);
   assert.match(wrangler,/"\/hr"/);
