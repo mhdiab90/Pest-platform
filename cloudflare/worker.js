@@ -3569,7 +3569,7 @@ export default {
         try {
           const accessToken = await getFirebaseDatabaseAccessToken(env);
           const output = await handleHrSalariesRequest({
-            body, claims, profile, hasPermission, requirePermission,
+            body, claims, profile, hasPermission, requirePermission, ai: env.AI,
             readResource: name => adminDatabaseRequest("hr/" + name, accessToken, "GET"),
             writeResource: (name, id, value) => adminDatabaseRequest("hr/" + name + "/" + encodeURIComponent(id), accessToken, "PUT", value),
             deleteResource: (name, id) => adminDatabaseRequest("hr/" + name + "/" + encodeURIComponent(id), accessToken, "DELETE"),

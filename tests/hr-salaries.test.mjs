@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import {
   calculateEmployeePayroll,
   calculateLeaveBalance,
+  interpretPayrollRuleDescription,
   normalizeAttendanceImportRows,
   resolveMonthlySalary,
   handleHrSalariesRequest
@@ -63,6 +64,106 @@ test("effective salary resolution uses date-effective salary and KPI profiles ac
   assert.deepEqual(resolved.profileIds, ["sal-1","sal-2"]);
   assert.notEqual(resolved.basicSalary, employee.firstSalary);
   assert.throws(() => resolveMonthlySalary({ id:"emp-2",code:"E-2",firstSalary:90000 }, "2026-12", []), /No effective basic salary/);
+});
+
+test("plain-language payroll rules are interpreted with explicit, reviewable settings", () => {
+  const late = interpretPayrollRuleDescription("أول تأخير لا يحسب خلال الشهر، وبعد 15 دقيقة يخصم من المرتب الأساسي");
+  assert.equal(late.understood, true);
+  assert.equal(late.rule.trigger, "late_minutes");
+  assert.equal(late.rule.action, "deduction");
+  assert.equal(late.rule.exemptOccurrences, 1);
+  assert.equal(late.rule.thresholdValue, 15);
+  assert.equal(late.rule.calculationMethod, "basic_minute");
+  assert.match(late.summary, /إعفاء أول 1 مرة/);
+  assert.match(late.summary, /بعد 15 دقيقة/);
+
+  const overtime = interpretPayrollRuleDescription("الوقت الإضافي يحسب بمعامل 1.25 من أجر الساعة الأساسي");
+  assert.equal(overtime.understood, true);
+  assert.equal(overtime.rule.trigger, "overtime_minutes");
+  assert.equal(overtime.rule.action, "earning");
+  assert.equal(overtime.rule.calculationMethod, "basic_hour");
+  assert.equal(overtime.rule.multiplier, 1.25);
+
+  const unclear = interpretPayrollRuleDescription("مكافأة خاصة حسب تقدير المدير");
+  assert.equal(unclear.understood, false);
+  assert.ok(unclear.reason);
+});
+
+test("payroll rule save requires a current, reviewed interpretation and retains the user's description", async () => {
+  const text = "أول تأخير لا يحسب خلال الشهر، وبعد 15 دقيقة يخصم من المرتب الأساسي";
+  const interpretation = interpretPayrollRuleDescription(text);
+  const mock = mockContext({
+    action: "save",
+    resource: "payrollRules",
+    record: {
+      id: "rule-plain-language",
+      ruleName: "استثناء أول تأخير",
+      ruleText: text,
+      interpretationSummary: interpretation.summary,
+      interpretationVersion: interpretation.interpreterVersion,
+      interpretationStatus: "understood",
+      interpretationMethod: interpretation.interpretationMethod,
+      ...interpretation.rule,
+      description: "استثناء أول مرة"
+    }
+  }, { payrollRules: {} }, { hr_settings: { add: true } });
+  const saved = await handleHrSalariesRequest(mock.context);
+  assert.equal(saved.record.exemptOccurrences, 1);
+  assert.equal(saved.record.thresholdValue, 15);
+  assert.equal(saved.record.ruleText, text);
+  assert.equal(saved.record.interpretationStatus, "understood");
+
+  const unreviewed = mockContext({
+    action: "save",
+    resource: "payrollRules",
+    record: { ruleName: "قاعدة غير مراجعة", ruleText: text, ...interpretation.rule }
+  }, { payrollRules: {} }, { hr_settings: { add: true } });
+  await assert.rejects(() => handleHrSalariesRequest(unreviewed.context), /راجع تفسير القاعدة/);
+});
+
+test("HR rule interpretation uses Workers AI when the binding is available and validates its schema", async () => {
+  let seenModel = "";
+  let seenPrompt = "";
+  const mock = mockContext({ action: "interpretPayrollRule", text: "أول تأخير لا يحسب بعد 15 دقيقة" }, {}, { hr_settings: { add: true } });
+  mock.context.ai = {
+    run: async (model, payload) => {
+      seenModel = model;
+      seenPrompt = JSON.stringify(payload.messages);
+      return {
+        response: JSON.stringify({
+          understood: true,
+          summary: "خصم التأخير بعد 15 دقيقة مع إعفاء أول مرة خلال الشهر.",
+          rule: {
+            trigger: "late_minutes", action: "deduction", applicationMode: "per_occurrence",
+            exemptOccurrences: 1, thresholdValue: 15, maximumValue: null,
+            calculationMethod: "basic_minute", multiplier: 1, fixedRate: 0,
+            itemType: "lateDeductionHours"
+          }
+        })
+      };
+    }
+  };
+  const result = await handleHrSalariesRequest(mock.context);
+  assert.equal(seenModel, "@cf/zai-org/glm-4.7-flash");
+  assert.equal(result.interpretationMethod, "workers_ai");
+  assert.equal(result.rule.exemptOccurrences, 1);
+  assert.equal(result.rule.thresholdValue, 15);
+  assert.match(seenPrompt, /ruleDescription/);
+  assert.doesNotMatch(seenPrompt, /employeeId|nationalId|monthlySalaries|linkedUserUid/i);
+});
+
+test("HR settings bootstrap returns saved named payroll rules to the rules screen", async () => {
+  const mock = mockContext({ action: "bootstrap" }, {
+    employees: { "emp-1": { id: "emp-1", code: "E-1", nameAr: "موظف واحد" } },
+    payrollRules: {
+      "rule-1": { id: "rule-1", ruleName: "إعفاء أول تأخير", trigger: "late_minutes", exemptOccurrences: 1, active: true }
+    },
+    salaryHistory: {}, attendanceRules: { current: {} }, salaryRules: { current: {} },
+    kpiRules: {}, payrollAccountingRules: { current: {} }
+  }, { hr_settings: { view: true } });
+  const result = await handleHrSalariesRequest(mock.context);
+  assert.equal(result.resources.payrollRules["rule-1"].ruleName, "إعفاء أول تأخير");
+  assert.equal(result.resources.payrollRules["rule-1"].exemptOccurrences, 1);
 });
 
 test("attendance machine import maps flexible Arabic headers and reports unmatched/invalid rows", () => {
@@ -464,8 +565,17 @@ test("HR screens, isolated permissions, finance hand-off and web/mobile assets a
   assert.match(ui,/const allRuns=runs.slice\(\)/);
   assert.match(ui,/Default overtime hourly multiplier/);
   assert.match(hrApi,/canUseEmployeeLookup/);
+  assert.ok(hrApi.includes('hr_settings: ["employees","salaryHistory","attendanceRules","salaryRules","kpiRules","payrollRules","payrollAccountingRules"]'));
+  assert.match(hrApi,/interpretPayrollRuleDescription/);
   assert.match(hrApi,/payrollAdjustmentTypes/);
   assert.match(ui,/PestSearchableSelect/);
+  assert.match(ui,/HR_ADD_CHOICE/);
+  assert.match(ui,/hr-data-status/);
+  assert.match(ui,/understandPayrollRule/);
+  assert.match(ui,/interpretPayrollRule/);
+  assert.match(ui,/workers_ai/);
+  assert.match(ui,/ruleInterpretation/);
+  assert.match(ui,/hr-employee-table/);
   assert.match(ui,/app-collapsible/);
   assert.match(ui,/reportPeriod/);
   assert.match(index,/hr_benefits/);
