@@ -511,6 +511,75 @@ function HrSalariesModule(props){
   );
  };
  const adjustmentsView=()=>{
+  const filtered=payrollAdjustments.filter(item=>String(item.period||"")===adjustmentReportPeriod||String(item.date||"").slice(0,7)===adjustmentReportPeriod).slice().sort((a,b)=>String(a.date||"").localeCompare(String(b.date||""))||String(a.employeeName||"").localeCompare(String(b.employeeName||"")));
+  const additionTypes=new Set(["perk","bonusDays","bonusHours","projectBonus","extraDays","extraHours","otherAddition","incentive","kpiBonus"]);
+  const isAddition=item=>item.direction==="addition"||(!item.direction&&additionTypes.has(item.type));
+  const totalAdd=filtered.filter(isAddition).reduce((sum,item)=>sum+n(item.amount),0);
+  const totalDed=filtered.filter(item=>!isAddition(item)).reduce((sum,item)=>sum+n(item.amount),0);
+  const grouped=Object.values(filtered.reduce((acc,item)=>{
+   const key=item.employeeId||item.employeeCode||"";
+   if(!acc[key])acc[key]={employeeId:key,employeeCode:item.employeeCode||"",employeeName:item.employeeName||"",count:0,additions:0,deductions:0};
+   acc[key].count+=1;
+   if(isAddition(item))acc[key].additions+=n(item.amount);else acc[key].deductions+=n(item.amount);
+   return acc;
+  },{}));
+  const selectedRun=runs.find(run=>run.period===adjustmentReportPeriod);
+  const locked=selectedRun&&["review","hr_approved","finance_pending","finance_returned","finance_rejected","financial_posted"].includes(selectedRun.status);
+  const directionOptions=[["deduction",tr("خصم","Deduction")],["addition",tr("إضافة","Addition")]];
+  const effectOptions=lineTypes.filter(item=>adjustmentTypeForm.direction==="addition"?["perk","bonusDays","bonusHours","projectBonus","extraDays","extraHours","otherAddition","incentive","kpiBonus"].includes(item[0]):["adminDeductionDays","adminDeductionHours","lateDeductionDays","lateDeductionHours","advance","otherDeduction"].includes(item[0]));
+  const displayEffect=item=>item.typeName||payrollAdjustmentTypes.find(type=>type.id===item.typeId)?.nameAr||typeLabel(item.type);
+  return h("div",{className:"hr-root",dir:props.rtl===false?"ltr":"rtl"},
+   h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("1. تكويد اختيارات إضافات وخصومات المرتبات","1. Code payroll additions and deductions")),
+    h("div",{className:"hr-rule-note"},tr("كوّد كل بند مرة واحدة، مثل خصم تأخير أو خصم جزاء أو حافز أو بدل. اختر هل هو إضافة أم خصم، ثم اربطه بتصنيف كشف المرتبات حتى يدخل في العمود الصحيح.","Create each payroll item once (late deduction, penalty, incentive, allowance, etc.). Choose addition or deduction and map it to the payroll statement category.")),
+    h("form",{className:"hr-grid",onSubmit:saveAdjustmentType},
+     field(tr("كود المؤثر","Effect code"),adjustmentTypeForm.code,v=>setAdjustmentTypeForm(o=>Object.assign({},o,{code:v})),{required:true}),
+     field(tr("اسم المؤثر بالعربية","Arabic effect name"),adjustmentTypeForm.nameAr,v=>setAdjustmentTypeForm(o=>Object.assign({},o,{nameAr:v})),{required:true}),
+     field(tr("اسم المؤثر بالإنجليزية","English effect name"),adjustmentTypeForm.nameEn,v=>setAdjustmentTypeForm(o=>Object.assign({},o,{nameEn:v}))),
+     select(tr("نوع المؤثر","Direction"),adjustmentTypeForm.direction,v=>setAdjustmentTypeForm(o=>Object.assign({},o,{direction:v,itemType:v==="addition"?"otherAddition":"otherDeduction"})),directionOptions),
+     searchSelect(tr("تصنيف كشف المرتبات","Payroll statement category"),adjustmentTypeForm.itemType,v=>setAdjustmentTypeForm(o=>Object.assign({},o,{itemType:v})),effectOptions),
+     field(tr("البيان والتفاصيل","Description and details"),adjustmentTypeForm.description,v=>setAdjustmentTypeForm(o=>Object.assign({},o,{description:v}))),
+     select(tr("الحالة","Status"),adjustmentTypeForm.status,v=>setAdjustmentTypeForm(o=>Object.assign({},o,{status:v})),[["active",tr("نشط","Active")],["inactive",tr("غير نشط","Inactive")]]),
+     h("div",{className:"hr-inline"},h("button",{type:"submit",className:"hr-btn primary",disabled:busy||(!can("hr_adjustments","add")&&!can("hr_adjustments","edit"))},adjustmentTypeEditingId?tr("حفظ تعديل المؤثر","Save effect changes"):tr("إضافة اختيار جديد","Add payroll effect")),adjustmentTypeEditingId?button(tr("إلغاء","Cancel"),()=>{setAdjustmentTypeEditingId("");setAdjustmentTypeForm({code:"",nameAr:"",nameEn:"",direction:"deduction",itemType:"otherDeduction",description:"",status:"active"});}):null)
+    ),
+    table(["الكود","المؤثر","النوع","تصنيف كشف المرتبات","البيان","الحالة","إجراء"].map(x=>tr(x,x)),payrollAdjustmentTypes.map(item=>h("tr",{key:item.id},
+     h("td",null,item.code),h("td",null,props.rtl===false?item.nameEn||item.nameAr:item.nameAr||item.nameEn),
+     h("td",null,item.direction==="addition"?tr("إضافة","Addition"):tr("خصم","Deduction")),h("td",null,typeLabel(item.itemType)),h("td",null,item.description||"—"),h("td",null,statusText(item.status)),
+     h("td",null,can("hr_adjustments","edit")?button(tr("تعديل","Edit"),()=>startAdjustmentTypeEdit(item)):"—")
+    )))
+   ),
+   h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("2. تسجيل حركة مؤرخة للموظف","2. Record a dated employee payroll movement")),
+    h("div",{className:"hr-rule-note"},tr("اختر المؤثر المكوّد والموظف، ثم أدخل تاريخ الحركة. الشهر الذي ستظهر فيه الحركة في كشف المرتبات يُستخرج تلقائيًا من التاريخ. لا يمكن تعديل حركة في شهر دخل المراجعة أو الاعتماد.","Select a coded item and employee, then enter the movement date. The payroll month is derived from this date automatically. Movements cannot be changed after the payroll month enters review or approval.")),
+    h("form",{className:"hr-grid",onSubmit:savePayrollAdjustment,style:{marginTop:"9px"}},
+     field(tr("تاريخ الحركة","Movement date"),adjustmentForm.date,v=>setAdjustmentForm(o=>Object.assign({},o,{date:v})),{type:"date",required:true}),
+     searchSelect(tr("المؤثر المكوّد","Coded payroll item"),adjustmentForm.typeId,v=>setAdjustmentForm(o=>Object.assign({},o,{typeId:v})),payrollAdjustmentTypeOptions),
+     searchSelect(tr("الموظف","Employee"),adjustmentForm.employeeId,v=>setAdjustmentForm(o=>Object.assign({},o,{employeeId:v})),employeeOptions),
+     field(tr("البيان / السبب","Statement / reason"),adjustmentForm.description,v=>setAdjustmentForm(o=>Object.assign({},o,{description:v}))),
+     field(tr("الكمية","Quantity"),adjustmentForm.quantity,v=>setAdjustmentForm(o=>Object.assign({},o,{quantity:v})),{type:"number",min:0,step:.01}),
+     field(tr("القيمة","Amount"),adjustmentForm.amount,v=>setAdjustmentForm(o=>Object.assign({},o,{amount:v})),{type:"number",min:0,step:.01,required:true}),
+     field(tr("رقم مرجعي","Reference"),adjustmentForm.reference,v=>setAdjustmentForm(o=>Object.assign({},o,{reference:v}))),
+     field(tr("ملاحظات","Notes"),adjustmentForm.notes,v=>setAdjustmentForm(o=>Object.assign({},o,{notes:v}))),
+     h("div",{className:"hr-inline"},h("button",{type:"submit",className:"hr-btn primary",disabled:busy||(!can("hr_adjustments","add")&&!can("hr_adjustments","edit"))},adjustmentEditingId?tr("حفظ تعديل الحركة","Save movement"):tr("تسجيل الحركة","Record movement")),adjustmentEditingId?button(tr("إلغاء","Cancel"),()=>{setAdjustmentEditingId("");setAdjustmentForm({employeeId:"",date:today(),typeId:"",description:"",quantity:1,amount:0,reference:"",notes:""});}):null)
+    )
+   ),
+   h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("3. تقرير مؤثرات المرتبات لكل موظف خلال الشهر","3. Monthly payroll effects by employee")),
+    h("div",{className:"hr-inline"},field(tr("شهر التقرير","Report month"),adjustmentReportPeriod,setAdjustmentReportPeriod,{type:"month"})),
+    h("div",{className:"hr-metrics"},[
+     [tr("عدد الحركات","Movements"),filtered.length],[tr("إجمالي الإضافات","Total additions"),fmt(totalAdd)],
+     [tr("إجمالي الخصومات","Total deductions"),fmt(totalDed)],[tr("صافي التأثير","Net impact"),fmt(totalAdd-totalDed)]
+    ].map((x,i)=>h("div",{className:"hr-card",key:i},h("div",{className:"hr-metric-label"},x[0]),h("div",{className:"hr-metric-value"},x[1])))),
+    table(["كود الموظف","الموظف","عدد الحركات","إجمالي الإضافات","إجمالي الخصومات","صافي التأثير"].map(x=>tr(x,x)),grouped.map(item=>h("tr",{key:item.employeeId},
+     h("td",null,item.employeeCode),h("td",null,item.employeeName),h("td",null,item.count),h("td",null,fmt(item.additions)),h("td",null,fmt(item.deductions)),h("td",{style:{fontWeight:900}},fmt(item.additions-item.deductions))
+    ))),
+    table(["التاريخ","كود الموظف","الموظف","المؤثر","النوع","البيان","الكمية","القيمة","إجراء"].map(x=>tr(x,x)),filtered.map(item=>h("tr",{key:item.id},
+     h("td",null,item.date||item.period),h("td",null,item.employeeCode),h("td",null,item.employeeName),h("td",null,displayEffect(item)),
+     h("td",null,isAddition(item)?tr("إضافة","Addition"):tr("خصم","Deduction")),h("td",null,item.description||"—"),h("td",null,item.quantity),h("td",null,fmt(item.amount)),
+     h("td",null,h("div",{className:"hr-actions"},can("hr_adjustments","edit")?button(tr("تعديل","Edit"),()=>startAdjustmentEdit(item),"",busy||!!locked):null,can("hr_adjustments","delete")?button(tr("حذف","Delete"),()=>{if(confirm(tr("حذف حركة المرتبات؟","Delete payroll movement?")))void perform({action:"delete",resource:"payrollAdjustments",id:item.id},tr("تم حذف الحركة.","Movement deleted."));},"danger",busy||!!locked):null))
+    ))),
+    !filtered.length&&h("div",{className:"hr-muted"},tr("لا توجد حركات مؤثرة مسجلة لهذا الشهر. أضف حركة بتاريخ داخل الشهر المحدد.","No payroll movements are recorded for this month. Add a movement dated within the selected month.")),
+    h("div",{className:"hr-rule-note"},tr("بعد تسجيل الحركات، أعد احتساب مسودة المرتبات للشهر نفسه لإدخالها في الكشف. لا تُعدل كشوفًا دخلت المراجعة أو الاعتماد.","After recording movements, recalculate the payroll draft for the same month to include them. Payroll periods already in review or approval remain locked."))
+   )
+  );
+ };
   const settingsView=()=>{
   const visibleEmployees=employees.filter(x=>!employeeSearch||[x.code,x.nameAr,x.nameEn,x.name,x.department,x.jobTitle,x.nationalId,x.contractEndDate].join(" ").toLowerCase().includes(employeeSearch.toLowerCase()));
   const employeeProfiles=history.slice().sort((a,b)=>String(b.effectiveFrom).localeCompare(String(a.effectiveFrom)));
