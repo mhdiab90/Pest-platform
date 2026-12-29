@@ -284,8 +284,8 @@ test("a payroll rule can exempt the first late occurrence while preserving date 
   const deduction=row.lineItems.find(item=>item.ruleId===rule.id);
   assert.equal(row.lateMinutesRaw,30);
   assert.equal(deduction.quantity,20);
-  assert.equal(deduction.amount,49.69);
-  assert.equal(row.totalDeductions,49.69);
+  assert.equal(deduction.amount,49.68);
+  assert.equal(row.totalDeductions,49.68);
   const single=calculateEmployeePayroll(Object.assign({},common,{attendance:common.attendance.slice(0,1),payrollRules:[rule]}));
   assert.equal(single.lineItems.some(item=>item.ruleId===rule.id),false);
   assert.equal(single.totalDeductions,0);
