@@ -620,7 +620,7 @@ export async function handleHrSalariesRequest(context) {
   const {body,profile,hasPermission,requirePermission,readResource,writeResource,deleteResource,patchResource,readRoot,writeRoot,patchRoot,claims,ai} = context;
   const action=hrText(body&&body.action,48),resource=hrText(body&&body.resource,48),scope=HR_RESOURCES[resource];
   const check=(area,permission)=>requirePermission(profile,area,permission);
-  const read=async name=>readResource(name)||{};
+  const read=async name=>(await readResource(name))||{};
   const save=async(name,id,value)=>writeResource(name,id,value);
   const rootRead=async path=>readRoot?readRoot(path):null;
   const now=Date.now(),uid=String(claims&&claims.sub||"");
