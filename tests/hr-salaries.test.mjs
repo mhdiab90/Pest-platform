@@ -347,6 +347,90 @@ test("payroll rule output types cannot contradict earning/deduction action", asy
   await assert.rejects(()=>handleHrSalariesRequest(mock.context),/لا يتوافق مع كون القاعدة/);
 });
 
+
+test("HR movement-screen bootstrap supplies a restricted employee lookup without HR master-data permission", async () => {
+  const mock=mockContext({action:"bootstrap"},{
+    employees:{
+      "emp-1":{id:"emp-1",code:"E-1",nameAr:"موظف واحد",nameEn:"Employee One",department:"Production",jobTitle:"Operator",status:"active",hireDate:"2026-01-01",contractEndDate:"",nationalId:"SECRET",linkedUserUid:"uid-1",firstSalary:99999,notes:"Private"}
+    },
+    benefitTypes:{},employeeBenefits:{},payrollAdjustmentTypes:{},payrollAdjustments:{}
+  },{hr_benefits:{view:true},hr_adjustments:{view:true}});
+  const result=await handleHrSalariesRequest(mock.context);
+  const employee=result.resources.employees["emp-1"];
+  assert.equal(employee.code,"E-1");
+  assert.equal(employee.nameAr,"موظف واحد");
+  assert.equal(employee.department,"Production");
+  assert.equal(employee.status,"active");
+  assert.equal("nationalId" in employee,false);
+  assert.equal("linkedUserUid" in employee,false);
+  assert.equal("firstSalary" in employee,false);
+  assert.equal("notes" in employee,false);
+  assert.ok("payrollAdjustmentTypes" in result.resources);
+  assert.ok("payrollAdjustments" in result.resources);
+});
+
+test("payroll adjustment catalog requires a valid addition or deduction mapping", async () => {
+  const mock=mockContext({
+    action:"save",resource:"payrollAdjustmentTypes",
+    record:{id:"effect-late",code:"LATE-01",nameAr:"خصم تأخير",nameEn:"Late deduction",direction:"deduction",itemType:"otherDeduction",description:"تأخير وغياب",status:"active"}
+  },{payrollAdjustmentTypes:{}},{hr_adjustments:{add:true}});
+  const saved=await handleHrSalariesRequest(mock.context);
+  assert.equal(saved.record.direction,"deduction");
+  assert.equal(saved.record.itemType,"otherDeduction");
+  assert.equal(mock.stored.payrollAdjustmentTypes["effect-late"].nameAr,"خصم تأخير");
+  const invalid=mockContext({
+    action:"save",resource:"payrollAdjustmentTypes",
+    record:{code:"BAD-01",nameAr:"نوع غير صحيح",direction:"deduction",itemType:"extraHours"}
+  },{payrollAdjustmentTypes:{}},{hr_adjustments:{add:true}});
+  await assert.rejects(()=>handleHrSalariesRequest(invalid.context),/لا يتوافق مع كون المؤثر إضافة أو خصمًا/);
+});
+
+test("payroll adjustment movement derives its payroll period from the actual movement date and catalog type", async () => {
+  const mock=mockContext({
+    action:"save",resource:"payrollAdjustments",
+    record:{id:"move-1",employeeId:"emp-1",date:"2026-12-18",typeId:"effect-late",type:"otherDeduction",description:"جزاء تأخير",quantity:1,amount:250,reference:"HR-18"}
+  },{
+    employees:{"emp-1":{id:"emp-1",code:"E-1",nameAr:"موظف واحد",status:"active"}},
+    payrollAdjustmentTypes:{"effect-late":{id:"effect-late",code:"LATE-01",nameAr:"خصم تأخير",direction:"deduction",itemType:"otherDeduction",status:"active"}},
+    payrollAdjustments:{},payrollRuns:{}
+  },{hr_adjustments:{add:true,edit:true}});
+  const saved=await handleHrSalariesRequest(mock.context);
+  assert.equal(saved.record.date,"2026-12-18");
+  assert.equal(saved.record.period,"2026-12");
+  assert.equal(saved.record.typeName,"خصم تأخير");
+  assert.equal(saved.record.direction,"deduction");
+  assert.equal(mock.stored.payrollAdjustments["move-1"].period,"2026-12");
+});
+
+test("employee benefit report computes the actual monthly amount using the payroll benefit engine", async () => {
+  const mock=mockContext({action:"employeeBenefitsReport",period:"2026-12"},{
+    employees:{"emp-1":{id:"emp-1",code:"E-1",nameAr:"موظف واحد",nameEn:"Employee One",department:"Production",hireDate:"2026-01-01",status:"active"}},
+    salaryHistory:{"sal-1":{id:"sal-1",employeeId:"emp-1",effectiveFrom:"2026-01-01",effectiveTo:"",basicSalary:31000,kpiAmount:0}},
+    benefitTypes:{"transport":{id:"transport",nameAr:"بدل انتقالات",nameEn:"Transport allowance",defaultCalculationMethod:"monthly_fixed"}},
+    employeeBenefits:{"benefit-1":{id:"benefit-1",employeeId:"emp-1",benefitTypeId:"transport",amount:3000,quantity:1,calculationMethod:"monthly_fixed",effectiveFrom:"2026-12-16",effectiveTo:"",status:"approved"}}
+  },{hr_benefits:{view:true}});
+  const result=await handleHrSalariesRequest(mock.context);
+  assert.equal(result.records.length,1);
+  assert.equal(result.records[0].benefitCount,1);
+  assert.equal(result.records[0].benefitItems[0].nameAr,"بدل انتقالات");
+  assert.equal(result.records[0].benefitsTotal,1548.39);
+});
+
+test("coded payroll adjustment labels are retained as distinct details in the payroll line", () => {
+  const row=calculateEmployeePayroll({
+    period:"2026-12",
+    employee:{id:"emp-coded",code:"E-CODED",hireDate:"2026-01-01"},
+    salaryHistory:[{id:"salary-coded",employeeId:"emp-coded",effectiveFrom:"2026-01-01",effectiveTo:"",basicSalary:30000,kpiAmount:0}],
+    attendanceRules:{workingDaysPerMonth:26,shiftStart:"08:00",shiftEnd:"16:00",graceMinutes:0,earlyGraceMinutes:0},
+    salaryRules:{perMinuteDeduction:0,perDayDeduction:0,overtimeMultiplier:0},
+    lineItems:[{id:"adjustment-coded",type:"otherDeduction",typeId:"effect-coded",typeName:"جزاء تأخير",description:"البيان التفصيلي",quantity:1,amount:175,source:"adjustment"}]
+  });
+  assert.equal(row.lineItems[0].typeName,"جزاء تأخير");
+  assert.equal(row.lineItems[0].description,"البيان التفصيلي");
+  assert.equal(row.otherDeductions,175);
+  assert.equal(row.netSalary,29825);
+});
+
 test("HR screens, isolated permissions, finance hand-off and web/mobile assets are wired", () => {
   assert.match(ui,/employeeFormOpen/);
   assert.match(ui,/linkedUserUid/);
@@ -369,6 +453,18 @@ test("HR screens, isolated permissions, finance hand-off and web/mobile assets a
   assert.match(ui,/exemptOccurrences/);
   assert.match(ui,/البيان/);
   assert.match(ui,/deductionsOffsetAccountCode:accountingRules.salaryExpenseAccountCode/);
+  assert.match(ui,/employeeBenefitsReport/);
+  assert.match(ui,/1. Benefit types and options/);
+  assert.match(ui,/2. Assign benefits to employees/);
+  assert.match(ui,/3. Monthly benefit report by employee/);
+  assert.match(ui,/1. تكويد اختيارات إضافات وخصومات المرتبات/);
+  assert.match(ui,/2. تسجيل حركة مؤرخة للموظف/);
+  assert.match(ui,/3. تقرير مؤثرات المرتبات لكل موظف خلال الشهر/);
+  assert.match(ui,/monthlyEmployeeRows/);
+  assert.match(ui,/const allRuns=runs.slice\(\)/);
+  assert.match(ui,/Default overtime hourly multiplier/);
+  assert.match(hrApi,/canUseEmployeeLookup/);
+  assert.match(hrApi,/payrollAdjustmentTypes/);
   assert.match(ui,/PestSearchableSelect/);
   assert.match(ui,/app-collapsible/);
   assert.match(ui,/reportPeriod/);
