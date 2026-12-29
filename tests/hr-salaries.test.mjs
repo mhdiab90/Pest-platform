@@ -593,3 +593,56 @@ test("HR screens, isolated permissions, finance hand-off and web/mobile assets a
   assert.match(mobileBuild,/hr-salaries-module\.js/);
   assert.match(wrangler,/"\/hr"/);
 });
+
+
+test("HR benefits and payroll adjustments bootstrap includes catalogues, records and a restricted employee lookup", async () => {
+  const mock=mockContext({action:"bootstrap"},{
+    employees:{"emp-1":{id:"emp-1",code:"E-1",nameAr:"موظف واحد",nameEn:"Employee One",nationalId:"12345678901234",firstSalary:90000,notes:"Private notes",status:"active"}},
+    benefitTypes:{"benefit-1":{id:"benefit-1",code:"PHONE",nameAr:"بدل هاتف",status:"active"}},
+    employeeBenefits:{"assignment-1":{id:"assignment-1",employeeId:"emp-1",benefitTypeId:"benefit-1",amount:500}},
+    payrollAdjustmentTypes:{"effect-1":{id:"effect-1",code:"PENALTY",nameAr:"جزاء",direction:"deduction"}},
+    payrollAdjustments:{"movement-1":{id:"movement-1",employeeId:"emp-1",date:"2026-12-12",amount:200}}
+  },{
+    hr_benefits:{view:true},hr_adjustments:{view:true}
+  });
+  const result=await handleHrSalariesRequest(mock.context);
+  assert.equal(result.resources.benefitTypes["benefit-1"].nameAr,"بدل هاتف");
+  assert.equal(result.resources.employeeBenefits["assignment-1"].amount,500);
+  assert.equal(result.resources.payrollAdjustmentTypes["effect-1"].nameAr,"جزاء");
+  assert.equal(result.resources.payrollAdjustments["movement-1"].amount,200);
+  assert.equal(result.resources.employees["emp-1"].nameAr,"موظف واحد");
+  assert.equal("nationalId" in result.resources.employees["emp-1"],false);
+  assert.equal("firstSalary" in result.resources.employees["emp-1"],false);
+  assert.equal("notes" in result.resources.employees["emp-1"],false);
+});
+
+test("payroll viewers with report access receive the complete permitted employee report without requiring viewOthers", async () => {
+  const mock=mockContext({action:"employeeReports",year:2026},{
+    employees:{
+      "emp-1":{id:"emp-1",code:"E-1",nameAr:"موظف أول",hireDate:"2020-01-01",linkedUserUid:"user-1"},
+      "emp-2":{id:"emp-2",code:"E-2",nameAr:"موظف ثان",hireDate:"2020-01-01",linkedUserUid:"user-2"}
+    },
+    leaves:{},
+    payrollRuns:{
+      "pay-1":{id:"pay-1",period:"2026-12",status:"hr_approved",grossTotal:1000,netTotal:900,rows:[{employeeId:"emp-1",grossSalary:500,netSalary:450},{employeeId:"emp-2",grossSalary:500,netSalary:450}]}
+    }
+  },{hr_reports:{view:true},hr_payroll:{view:true}});
+  const result=await handleHrSalariesRequest(mock.context);
+  assert.equal(result.selfOnly,false);
+  assert.equal(result.records.length,2);
+  assert.equal(result.records[0].payrolls[0].rows.length,1);
+  assert.equal(result.records[1].payrolls[0].rows.length,1);
+});
+
+test("HR screens show data-load indicators, reload actions, flexible employee table and add-choice controls", () => {
+  assert.match(ui,/بيانات شاشة المزايا/);
+  assert.match(ui,/بيانات شاشة إضافات وخصومات المرتبات/);
+  assert.match(ui,/حالة تحميل التقارير/);
+  assert.match(ui,/refreshCurrentScreen/);
+  assert.match(ui,/canSeeOthersReports/);
+  assert.match(ui,/HR_ADD_CHOICE/);
+  assert.match(ui,/اختر أو أضف وظيفة جديدة/);
+  assert.match(ui,/اختر أو أضف قسمًا جديدًا/);
+  assert.match(ui,/hr-statement-cell/);
+  assert.match(ui,/hr-employee-table/);
+});

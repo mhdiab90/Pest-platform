@@ -624,7 +624,7 @@ export async function handleHrSalariesRequest(context) {
   const save=async(name,id,value)=>writeResource(name,id,value);
   const rootRead=async path=>readRoot?readRoot(path):null;
   const now=Date.now(),uid=String(claims&&claims.sub||"");
-  const canSeePayrollOthers=hasPermission(profile,"hr_reports","viewOthers");
+  const canSeePayrollOthers=hasPermission(profile,"hr_reports","viewOthers")||hasPermission(profile,"hr_payroll","view")||hasPermission(profile,"hr_settings","view")||hasPermission(profile,"hr_payroll_approval","view");
   const makeLinkedUsers=async()=>{
     const source=(await rootRead("users"))||{};
     return Object.entries(source).map(([key,user])=>({uid:key,fullName:String(user&&user.fullName||""),username:String(user&&user.username||""),email:String(user&&user.email||""),status:String(user&&user.status||"")}))
