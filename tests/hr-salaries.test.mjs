@@ -584,6 +584,7 @@ test("HR screens, isolated permissions, finance hand-off and web/mobile assets a
   assert.match(index,/app-collapsible/);
   assert.match(index,/hr_payroll_approval/);
   assert.match(index,/hr_reports/);
+  assert.match(index,/\[\x27hr_attendance\x27,\x27hr_payroll\x27,\x27hr_payroll_approval\x27,\x27hr_benefits\x27,\x27hr_adjustments\x27,\x27hr_settings\x27,\x27hr_reports\x27\]\.includes\(tab\)/);
   assert.match(index,/sendFinance/);
   assert.match(worker,/handleHrSalariesRequest/);
   assert.match(worker,/readRoot: path => adminDatabaseRequest/);
