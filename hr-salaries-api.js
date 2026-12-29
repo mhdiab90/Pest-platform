@@ -659,7 +659,7 @@ export async function handleHrSalariesRequest(context) {
       const employee=(await read("employees"))[record.employeeId];
       if(!employee||employee.status==="inactive")throw new Error("اختر موظفًا نشطًا لحركة المرتبات.");
       const movementDate=hrText(record.date||"",10);
-      if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(movementDate)||!Number.isFinite(Date.parse(movementDate+"T00:00:00Z")))throw new Error("أدخل تاريخًا صحيحًا لحركة المرتبات.");
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(movementDate)||!Number.isFinite(Date.parse(movementDate+"T00:00:00Z")))throw new Error("أدخل تاريخًا صحيحًا لحركة المرتبات.");
       record.date=movementDate;
       record.period=movementDate.slice(0,7);
       const periodBounds=hrPeriodBounds(record.period);
