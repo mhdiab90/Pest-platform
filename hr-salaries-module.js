@@ -38,7 +38,7 @@ const choiceOptions=(options,value,allowCustom)=>{const list=(options||[]).slice
 const resolveChoice=(value,onChange)=>{if(value!==HR_ADD_CHOICE){onChange(value);return;}const label=window.prompt("اكتب اسم الاختيار الجديد / Enter the new option name");if(label&&label.trim())onChange(label.trim());};
 const select=(label,value,onChange,options,disabled=false,allowCustom=false)=>h("label",{className:"hr-field"},h("span",null,label),h("select",{value:value==null?"":value,disabled:!!disabled,onChange:e=>resolveChoice(e.target.value,onChange)},choiceOptions(options,value,allowCustom).map((x,i)=>h("option",{key:i,value:x[0]},x[1]))));
 const textArea=(label,value,onChange)=>h("label",{className:"hr-field"},h("span",null,label),h("textarea",{value:value||"",onChange:e=>onChange(e.target.value),dir:"auto"}));
-const table=(headers,body)=>h("div",{className:"hr-table-wrap"},h("table",null,h("thead",null,h("tr",null,headers.map((x,i)=>h("th",{key:i},x)))),h("tbody",null,body)));
+const table=(headers,body)=>{const employeeMaster=(headers||[]).some(x=>x==="الاسم العربي"||x==="Arabic name");return h("div",{className:"hr-table-wrap"+(employeeMaster?" hr-employee-table-wrap":"")},h("table",{className:employeeMaster?"hr-employee-table":""},h("thead",null,h("tr",null,headers.map((x,i)=>h("th",{key:i},x)))),h("tbody",null,body)));};
 function HrSalariesModule(props){
  const can=typeof props.can==="function"?props.can:()=>false;
  const allowed=["hr_attendance","hr_payroll","hr_payroll_approval","hr_settings","hr_benefits","hr_adjustments","hr_reports"].filter(x=>can(x,"view"));
