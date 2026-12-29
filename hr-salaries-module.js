@@ -64,7 +64,7 @@ function HrSalariesModule(props){
  const [mapping,setMapping]=React.useState({employeeCode:"",employeeName:"",date:"",checkIn:"",checkOut:""});
  const [search,setSearch]=React.useState(""),[employeeSearch,setEmployeeSearch]=React.useState(""),[leaveFilter,setLeaveFilter]=React.useState("all");
  const [attRules,setAttRules]=React.useState({workingDaysPerMonth:"",shiftStart:"",shiftEnd:"",graceMinutes:0,earlyGraceMinutes:0});
- const [payRules,setPayRules]=React.useState({perMinuteDeduction:"",perDayDeduction:"",overtimeMultiplier:""});
+ const [payRules,setPayRules]=React.useState({perMinuteDeduction:"",perDayDeduction:"",overtimeMultiplier:1});
  const [payrollRows,setPayrollRows]=React.useState([]),[detailEmployeeId,setDetailEmployeeId]=React.useState("");
  const [reviewNote,setReviewNote]=React.useState("");
  const [selectedApprovalRunId,setSelectedApprovalRunId]=React.useState("");
@@ -751,7 +751,7 @@ function HrSalariesModule(props){
        table(["الميزة","طريقة الحساب","أيام الاستحقاق","القيمة"].map(x=>tr(x,x)),(row.benefitItems||[]).map(item=>h("tr",{key:item.id},h("td",null,props.rtl===false?item.nameEn:item.nameAr),h("td",null,(benefitMethods.find(x=>x[0]===item.method)||[item.method,item.method])[1]),h("td",null,item.eligibleDays),h("td",null,fmt(item.amount)))))
       ),
       h("div",{className:"hr-subpanel",style:{marginTop:"10px"}},h("div",{className:"hr-subtitle"},tr("كل تفاصيل الإضافات والخصومات","All earning and deduction details")),
-       table(["النوع","البيان","الكمية","القيمة"].map(x=>tr(x,x)),(row.lineItems||[]).map(item=>h("tr",{key:item.id},h("td",null,typeLabel(item.type)),h("td",null,item.description||"—"),h("td",null,item.quantity),h("td",null,fmt(item.amount))))),
+       table(["النوع","البيان","الكمية","القيمة"].map(x=>tr(x,x)),(row.lineItems||[]).map(item=>h("tr",{key:item.id},h("td",null,item.typeName||typeLabel(item.type)),h("td",null,item.description||"—"),h("td",null,item.quantity),h("td",null,fmt(item.amount))))),
        h("div",{className:"hr-report-breakdown"},[
         [tr("أيام الخدمة","Service days"),row.serviceDays||0],[tr("أيام الغياب","Absence days"),row.absentDays||0],[tr("خصم الغياب","Absence deduction"),row.absenceDeduction||0],
         [tr("إجازة بدون أجر (أيام)","Unpaid leave days"),row.unpaidLeaveDays||0],[tr("خصم الإجازة بدون أجر","Unpaid leave deduction"),row.unpaidLeaveDeduction||0],
