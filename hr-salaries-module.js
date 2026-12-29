@@ -127,10 +127,11 @@ function HrSalariesModule(props){
  React.useEffect(()=>{if(props.section&&props.section!==screen)setScreen(props.section);},[props.section]);
  React.useEffect(()=>{const run=runs.find(x=>x.period===period);setPayrollRows(run&&Array.isArray(run.rows)?run.rows:[]);setDetailEmployeeId("");setReviewNote(run&&run.reviewNote||"");},[period,data.payrollRuns]);
  React.useEffect(()=>{if(screen==="hr_reports"&&can("hr_reports","view"))void loadReports();},[screen,reportYear,props.currentUser&&props.currentUser.uid]);
+ React.useEffect(()=>{if(["hr_payroll_approval","hr_benefits","hr_adjustments"].includes(screen))void refresh();},[screen,props.currentUser&&props.currentUser.uid]);
  React.useEffect(()=>{if(screen==="hr_benefits"&&can("hr_benefits","view"))void loadBenefitsReport();},[screen,benefitReportPeriod,props.currentUser&&props.currentUser.uid,data.employeeBenefits,data.benefitTypes]);
  async function loadReports(employeeId){
   try{
-   const result=await request("/hr",{action:"employeeReports",year:Number(reportYear)});
+   const result=await request("/hr",{action:"employeeReports",year:Number(reportYear),employeeId:employeeId||""});
    setReports(result.records||[]);setScreenDataError("");
    if(result.records&&result.records.length===1&&!can("hr_reports","viewOthers"))setReportEmployeeId(result.records[0].employee.id);
   }catch(error){setScreenDataError(error.message);notify(error.message,"error");setReports([]);}
@@ -729,7 +730,7 @@ function HrSalariesModule(props){
     h("div",{className:"hr-grid"},
      field(tr("السنة","Year"),reportYear,v=>{setReportYear(v);setReportPeriod(String(v)+"-"+String(reportPeriod.slice(5,7)||"01"));},{type:"number",min:2000,max:2200}),
      field(tr("شهر التقرير","Report month"),reportPeriod,changeReportPeriod,{type:"month"}),
-     canSeeOthersReports?searchSelect(tr("الموظف","Employee"),reportEmployeeId,v=>setReportEmployeeId(v),[[ "",tr("كل الموظفين","All employees")],...opts]):null,
+     canSeeOthersReports?searchSelect(tr("الموظف","Employee"),reportEmployeeId,v=>{setReportEmployeeId(v);void loadReports(v);},[[ "",tr("كل الموظفين","All employees")],...opts]):null,
      h("div",{className:"hr-inline"},button(tr("تحديث التقارير","Refresh reports"),()=>void loadReports(reportEmployeeId),"primary",busy))
     )
    ),

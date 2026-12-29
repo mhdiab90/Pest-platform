@@ -639,10 +639,49 @@ test("HR screens show data-load indicators, reload actions, flexible employee ta
   assert.match(ui,/بيانات شاشة إضافات وخصومات المرتبات/);
   assert.match(ui,/حالة تحميل التقارير/);
   assert.match(ui,/refreshCurrentScreen/);
+  assert.match(ui,/\["hr_payroll_approval","hr_benefits","hr_adjustments"\]\.includes\(screen\)/);
+  assert.match(ui,/employeeId:employeeId\|\|""/);
   assert.match(ui,/canSeeOthersReports/);
   assert.match(ui,/HR_ADD_CHOICE/);
   assert.match(ui,/اختر أو أضف وظيفة جديدة/);
   assert.match(ui,/اختر أو أضف قسمًا جديدًا/);
   assert.match(ui,/hr-statement-cell/);
   assert.match(ui,/hr-employee-table/);
+});
+
+
+test("bootstrap normalizes asynchronous Firebase null nodes so HR screens receive stable empty resource maps", async () => {
+  const mock=mockContext({action:"bootstrap"},{},{
+    hr_payroll_approval:{view:true},
+    hr_benefits:{view:true},
+    hr_adjustments:{view:true}
+  });
+  mock.context.readResource=async()=>null;
+  const result=await handleHrSalariesRequest(mock.context);
+  assert.deepEqual(result.resources.payrollRuns,{});
+  assert.deepEqual(result.resources.benefitTypes,{});
+  assert.deepEqual(result.resources.employeeBenefits,{});
+  assert.deepEqual(result.resources.payrollAdjustmentTypes,{});
+  assert.deepEqual(result.resources.payrollAdjustments,{});
+  assert.deepEqual(result.resources.employees,{});
+});
+
+test("saving an employee benefit with missing Firebase nodes returns a business validation error, not a runtime error", async () => {
+  const mock=mockContext({action:"save",resource:"employeeBenefits",record:{
+    employeeId:"missing-employee",benefitTypeId:"missing-benefit",effectiveFrom:"2026-12-01",amount:500
+  }},{},{hr_benefits:{add:true}});
+  mock.context.readResource=async()=>null;
+  await assert.rejects(()=>handleHrSalariesRequest(mock.context),/اختر موظفًا وميزة نشطة أولًا/);
+});
+
+test("employee reports accept the selected employee filter and allow the all-employees view", async () => {
+  const mock=mockContext({action:"employeeReports",year:2026,employeeId:"emp-2"},{
+    employees:{
+      "emp-1":{id:"emp-1",code:"E-1",nameAr:"موظف أول",hireDate:"2020-01-01"},
+      "emp-2":{id:"emp-2",code:"E-2",nameAr:"موظف ثان",hireDate:"2020-01-01"}
+    },leaves:{},payrollRuns:{}
+  },{hr_reports:{view:true},hr_payroll:{view:true}});
+  const result=await handleHrSalariesRequest(mock.context);
+  assert.equal(result.records.length,1);
+  assert.equal(result.records[0].employee.id,"emp-2");
 });
