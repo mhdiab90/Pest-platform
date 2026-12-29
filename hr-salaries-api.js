@@ -158,6 +158,9 @@ async function interpretPayrollRuleText(value, ai) {
       const candidate=String(content||"").match(/\{[\s\S]*\}/);
       if(candidate){
         const parsed=JSON.parse(candidate[0]);
+        if(parsed&&parsed.understood===false){
+          return {understood:false,reason:hrText(parsed.reason||"لم يستطع محرك AI فهم القاعدة. وضّح المؤثر والشرط وطريقة الحساب.",500),sourceText:text,interpreterVersion:"hr-rule-ai-v1",interpretationMethod:"workers_ai"};
+        }
         if(parsed&&parsed.understood===true&&parsed.rule&&String(parsed.summary||"").trim()){
           const rule=parsed.rule;
           const trigger=String(rule.trigger||"");
