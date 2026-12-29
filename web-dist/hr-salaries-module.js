@@ -633,7 +633,7 @@ function HrSalariesModule(props){
      h("div",{className:"hr-inline"},h("button",{type:"submit",className:"hr-btn primary",disabled:busy||(!employeeEditingId&&!can("hr_settings","add"))||(!!employeeEditingId&&!can("hr_settings","edit"))},tr("حفظ بيانات الموظف","Save employee")),button(tr("إلغاء","Cancel"),()=>{setEmployeeFormOpen(false);setEmployeeEditingId("");}))
     ),
     field(tr("بحث","Search"),employeeSearch,setEmployeeSearch),
-    table(["الكود","الاسم العربي","الاسم الإنجليزي","الوظيفة","التعيين","نهاية التعاقد","أول راتب","المستخدم المرتبط","البيان","الحالة","إجراءات"].map(x=>tr(x,x)),visibleEmployees.map(employee=>h("tr",{key:employee.id},h("td",null,employee.code),h("td",null,employee.nameAr||employee.name||"—"),h("td",null,employee.nameEn||"—"),h("td",null,employee.jobTitle||"—"),h("td",null,employee.hireDate||"—"),h("td",null,employee.contractEndDate||"—"),h("td",null,fmt(employee.firstSalary)),h("td",null,employee.linkedUserUid||"—"),h("td",null,employee.notes||"—"),h("td",null,statusText(employee.status)),h("td",null,h("div",{className:"hr-actions"},can("hr_settings","edit")?button(tr("تعديل","Edit"),()=>startEmployee(employee)):null,can("hr_settings","delete")?button(tr("حذف","Delete"),()=>{if(confirm(tr("حذف الموظف؟ لن تُحذف السجلات التاريخية.","Delete employee? Historical records will remain protected.")))void perform({action:"delete",resource:"employees",id:employee.id},tr("تم حذف الموظف.","Employee deleted."));},"danger"):null)))))
+    table(["الكود","الاسم العربي","الاسم الإنجليزي","الوظيفة","التعيين","نهاية التعاقد","أول راتب","المستخدم المرتبط","البيان","الحالة","إجراءات"].map(x=>tr(x,x)),visibleEmployees.map(employee=>h("tr",{key:employee.id},h("td",null,employee.code),h("td",null,employee.nameAr||employee.name||"—"),h("td",null,employee.nameEn||"—"),h("td",null,employee.jobTitle||"—"),h("td",null,employee.hireDate||"—"),h("td",null,employee.contractEndDate||"—"),h("td",null,fmt(employee.firstSalary)),h("td",null,employee.linkedUserUid||"—"),h("td",{className:"hr-statement-cell"},employee.notes||"—"),h("td",null,statusText(employee.status)),h("td",null,h("div",{className:"hr-actions"},can("hr_settings","edit")?button(tr("تعديل","Edit"),()=>startEmployee(employee)):null,can("hr_settings","delete")?button(tr("حذف","Delete"),()=>{if(confirm(tr("حذف الموظف؟ لن تُحذف السجلات التاريخية.","Delete employee? Historical records will remain protected.")))void perform({action:"delete",resource:"employees",id:employee.id},tr("تم حذف الموظف.","Employee deleted."));},"danger"):null)))))
    ),
    (can("hr_settings","add")||can("hr_settings","edit"))&&h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("المرتبات الأساسية وKPI — بفترات سريان","Basic salary and KPI — effective-dated history")),
     h("div",{className:"hr-rule-note"},tr("كل تغيير ينشئ سجلًا جديدًا بتاريخ بداية، ويغلق السجل السابق تلقائيًا في اليوم السابق. المرتب الأول في بيانات الموظف لا يدخل في حساب المرتبات.","Each change creates a new effective-dated record and automatically closes the previous one the day before. The employee's first salary is not used in payroll calculations.")),
@@ -705,8 +705,9 @@ function HrSalariesModule(props){
   );
  };
  const reportsView=()=>{
+  const canSeeOthersReports=can("hr_reports","viewOthers")||can("hr_payroll","view")||can("hr_settings","view")||can("hr_payroll_approval","view");
   const record=reports.find(x=>x.employee.id===reportEmployeeId)||reports[0]||null;
-  const opts=can("hr_reports","viewOthers")?reports.map(x=>[x.employee.id,x.employee.code+" — "+String(props.rtl===false?x.employee.nameEn||x.employee.name:x.employee.nameAr||x.employee.name)]):[];
+  const opts=canSeeOthersReports?reports.map(x=>[x.employee.id,x.employee.code+" — "+String(props.rtl===false?x.employee.nameEn||x.employee.name:x.employee.nameAr||x.employee.name)]):[];
   const monthlyEmployeeRows=reports.map(person=>{
     const run=(person.payrolls||[]).find(item=>item.period===reportPeriod);
     const row=run&&run.rows&&run.rows[0]||null;
@@ -728,13 +729,13 @@ function HrSalariesModule(props){
     h("div",{className:"hr-grid"},
      field(tr("السنة","Year"),reportYear,v=>{setReportYear(v);setReportPeriod(String(v)+"-"+String(reportPeriod.slice(5,7)||"01"));},{type:"number",min:2000,max:2200}),
      field(tr("شهر التقرير","Report month"),reportPeriod,changeReportPeriod,{type:"month"}),
-     can("hr_reports","viewOthers")?searchSelect(tr("الموظف","Employee"),reportEmployeeId,v=>setReportEmployeeId(v),[[ "",tr("كل الموظفين","All employees")],...opts]):null,
+     canSeeOthersReports?searchSelect(tr("الموظف","Employee"),reportEmployeeId,v=>setReportEmployeeId(v),[[ "",tr("كل الموظفين","All employees")],...opts]):null,
      h("div",{className:"hr-inline"},button(tr("تحديث التقارير","Refresh reports"),()=>void loadReports(reportEmployeeId),"primary",busy))
     )
    ),
    h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("ملخص المرتبات الشهري — جميع الموظفين المسموح بعرضهم","Monthly payroll summary — employees within your permissions")),
     h("div",{className:"hr-metrics"},[
-     [tr("عدد الموظفين","Employees"),monthlyRows.length],
+     [tr("عدد الموظفين","Employees"),monthlyEmployeeRows.length],
      [tr("إجمالي الأساسي","Basic salaries"),fmt(monthlyTotals.basic)],
      [tr("إجمالي المزايا","Benefits"),fmt(monthlyTotals.benefits)],
      [tr("المكافآت والحوافز","Bonuses & incentives"),fmt(monthlyTotals.bonus)],
