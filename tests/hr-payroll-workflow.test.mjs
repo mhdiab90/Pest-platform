@@ -315,7 +315,7 @@ test("HR employee reports, effective salaries, grouped payroll columns and the f
   assert.match(hrApi, /No employee profile is linked to this login/);
 });
 
-test("HR approval creates no financial journal until the preparer explicitly sends a balanced journal to finance", async () => {
+test("HR payroll journal credits other deductions back to salary expense and keeps net payable accurate", async () => {
   const db = payrollDatabase();
   const before = await financialMock(db, { action: "submitHrPayrollJournal", payrollRunId: "pay_202612" });
   assert.equal(before.status, "pending_review");
@@ -327,8 +327,9 @@ test("HR approval creates no financial journal until the preparer explicitly sen
   assert.equal(db.financial.ledger["6100"], undefined);
   const lines = db.financial.documents[before.id].lines;
   assert.deepEqual(lines.map(x => [x.accountCode, x.debit, x.credit]), [
-    ["6100", 13000, 0], ["2191", 0, 11700], ["1230", 0, 500], ["2192", 0, 800]
+    ["6100", 13000, 0], ["2191", 0, 11700], ["1230", 0, 500], ["6100", 0, 800]
   ]);
+  assert.equal(lines.some(x => x.accountCode === "2192"), false, "legacy separate offset mapping is ignored");
   const approval = await financialMock(db, { action: "review", id: before.id, decision: "approve", reason: "Approved test payroll journal" });
   assert.equal(approval.status, "posted");
   assert.equal(db.financial.journals[before.id].status, "posted");

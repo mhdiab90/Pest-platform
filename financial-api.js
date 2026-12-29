@@ -3700,12 +3700,11 @@ export async function handleFinancialRequest(ctx){
   const expenseCode=id(accountingRules.salaryExpenseAccountCode||"");
   const payableCode=id(accountingRules.salaryPayableAccountCode||"");
   const advanceCode=id(accountingRules.employeeAdvanceAccountCode||"");
-  const offsetCode=id(accountingRules.deductionsOffsetAccountCode||"");
-  const expense=(chart||{})[expenseCode],payable=(chart||{})[payableCode],advanceAccount=(chart||{})[advanceCode],offset=(chart||{})[offsetCode];
+  const offsetCode=expenseCode;
+  const expense=(chart||{})[expenseCode],payable=(chart||{})[payableCode],advanceAccount=(chart||{})[advanceCode];
   if(!expense||expense.isGroup||expense.active===false||expense.type!=="expense"||expense.subledgerType)throw new Error("حساب مصروف المرتبات غير صالح أو يحتاج طرفًا تحليليًا.");
   if(!payable||payable.isGroup||payable.active===false||payable.type!=="liability"||payable.subledgerType)throw new Error("حساب المرتبات المستحقة غير صالح أو يحتاج طرفًا تحليليًا.");
   if(!advanceAccount||advanceAccount.isGroup||advanceAccount.active===false||advanceAccount.subledgerType!=="employeeAdvance")throw new Error("حساب سلف العاملين غير مرتبط بدليل السلف التحليلي.");
-  if(!offset||offset.isGroup||offset.active===false||offset.nature!=="credit"||offset.subledgerType)throw new Error("حساب مقابل الخصومات غير صالح أو يحتاج طرفًا تحليليًا.");
   const period=String(run.period||"");
   if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(period))throw new Error("فترة كشف المرتبات غير صالحة.");
   const periodEnd=String(run.periodEnd||new Date(Date.UTC(Number(period.slice(0,4)),Number(period.slice(5,7)),0)).toISOString().slice(0,10));
