@@ -49,6 +49,9 @@ function HrSalariesModule(props){
  const [reportPeriod,setReportPeriod]=React.useState(currentPeriod());
  const [reports,setReports]=React.useState([]);
  const [reportEmployeeId,setReportEmployeeId]=React.useState("");
+ const [benefitReportPeriod,setBenefitReportPeriod]=React.useState(currentPeriod());
+ const [benefitsReport,setBenefitsReport]=React.useState([]);
+ const [adjustmentReportPeriod,setAdjustmentReportPeriod]=React.useState(currentPeriod());
  const [employeeFormOpen,setEmployeeFormOpen]=React.useState(false);
  const [employeeEditingId,setEmployeeEditingId]=React.useState("");
  const [employeeForm,setEmployeeForm]=React.useState({code:"",nameAr:"",nameEn:"",department:"",jobTitle:"",hireDate:"",contractEndDate:"",contractEndReason:"",status:"active",nationalId:"",firstSalary:0,linkedUserUid:"",notes:""});
@@ -69,19 +72,24 @@ function HrSalariesModule(props){
  const [ruleEditingId,setRuleEditingId]=React.useState("");
  const [ruleForm,setRuleForm]=React.useState({ruleName:"",trigger:"late_minutes",action:"deduction",applicationMode:"per_occurrence",exemptOccurrences:0,thresholdValue:15,maximumValue:"",calculationMethod:"basic_minute",multiplier:1,fixedRate:0,itemType:"lateDeductionHours",active:true,description:""});
  const [benefitTypeEditingId,setBenefitTypeEditingId]=React.useState("");
+ const [benefitAssignmentEditingId,setBenefitAssignmentEditingId]=React.useState("");
+ const [adjustmentTypeEditingId,setAdjustmentTypeEditingId]=React.useState("");
+ const [adjustmentEditingId,setAdjustmentEditingId]=React.useState("");
  const [benefitTypeForm,setBenefitTypeForm]=React.useState({code:"",nameAr:"",nameEn:"",description:"",defaultCalculationMethod:"monthly_fixed",defaultAmount:0,unit:"EGP",status:"active"});
  const [benefitForm,setBenefitForm]=React.useState({employeeId:"",benefitTypeId:"",amount:0,quantity:1,calculationMethod:"monthly_fixed",effectiveFrom:today(),effectiveTo:"",notes:""});
- const [adjustmentForm,setAdjustmentForm]=React.useState({employeeId:"",period:currentPeriod(),type:"bonusDays",description:"",quantity:1,amount:0,reference:"",notes:""});
+ const [adjustmentTypeForm,setAdjustmentTypeForm]=React.useState({code:"",nameAr:"",nameEn:"",direction:"deduction",itemType:"otherDeduction",description:"",status:"active"});
+ const [adjustmentForm,setAdjustmentForm]=React.useState({employeeId:"",date:today(),typeId:"",description:"",quantity:1,amount:0,reference:"",notes:""});
  const base=String(props.workerBase||"https://pest-platform.ai-mhdiab90.workers.dev").replace(/\/+$/,"");
  const tr=(ar,en)=>props.rtl===false?en:ar;
  const displayEmployeeName=employee=>props.rtl===false?(employee&&employee.nameEn||employee&&employee.employeeNameEn||employee&&employee.name||employee&&employee.employeeName):(employee&&employee.nameAr||employee&&employee.employeeNameAr||employee&&employee.name||employee&&employee.employeeName);
  const searchSelect=(label,value,onChange,options,placeholder)=>h("label",{className:"hr-field"},h("span",null,label),typeof PestSearchableSelect==="function"?h(PestSearchableSelect,{value:value||"",onChange:e=>onChange(e.target.value),placeholder:placeholder||tr("ابحث بالاسم أو الكود...","Search by name or code...")},[h("option",{key:"",value:""},tr("اختر من القائمة","Choose from list")),...options.map((item,i)=>h("option",{key:i,value:item[0]},item[1]))]):select(label,value,onChange,[["",tr("اختر من القائمة","Choose from list")],...options]));
  const notify=(v,t)=>{setMessage(v||"");setTone(t||"");};
  const employees=rows(data.employees),attendance=rows(data.attendance),leaves=rows(data.leaves),runs=rows(data.payrollRuns),history=rows(data.salaryHistory),linkedUsers=Array.isArray(data.linkedUsers)?data.linkedUsers:[];
- const payrollRules=rows(data.payrollRules),benefitTypes=rows(data.benefitTypes),employeeBenefits=rows(data.employeeBenefits),payrollAdjustments=rows(data.payrollAdjustments),attendanceImports=rows(data.attendanceImports);
+ const payrollRules=rows(data.payrollRules),benefitTypes=rows(data.benefitTypes),employeeBenefits=rows(data.employeeBenefits),payrollAdjustmentTypes=rows(data.payrollAdjustmentTypes),payrollAdjustments=rows(data.payrollAdjustments),attendanceImports=rows(data.attendanceImports);
  const currentRun=runs.find(x=>x.period===period)||null;
- const employeeOptions=employees.map(x=>[x.id,String(x.code||"")+" — "+String(x.nameAr||x.name||x.nameEn||"")+" / "+String(x.nameEn||"")]);
+ const employeeOptions=employees.filter(x=>x.status!=="inactive").map(x=>[x.id,String(x.code||"")+" — "+String(x.nameAr||x.name||x.nameEn||"")+" / "+String(x.nameEn||"")]);
  const benefitTypeOptions=benefitTypes.filter(x=>x.status!=="inactive").map(x=>[x.id,String(x.code||"")+" — "+String(props.rtl===false?x.nameEn||x.nameAr:x.nameAr||x.nameEn||"")]);
+ const payrollAdjustmentTypeOptions=payrollAdjustmentTypes.filter(x=>x.status!=="inactive").map(x=>[x.id,String(x.code||"")+" — "+String(props.rtl===false?x.nameEn||x.nameAr:x.nameAr||x.nameEn||"")]);
  const chartOptions=rows(data.chartOfAccounts).filter(x=>x.active!==false&&!x.isGroup&&!x.isComputed);
  const chartMap=data.chartOfAccounts||{};
  const statusText=value=>({draft:tr("مسودة","Draft"),review:tr("بانتظار اعتماد المرتبات","Awaiting payroll approval"),returned:tr("معاد للتعديل","Returned for correction"),hr_approved:tr("معتمد من HR","HR approved"),finance_pending:tr("قيد المراجعة المالية","In financial review"),finance_returned:tr("معاد من المراجعة المالية","Returned from financial review"),finance_rejected:tr("مرفوض ماليًا","Rejected by finance"),financial_posted:tr("معتمد ومرحّل ماليًا","Financially approved and posted"),pending:tr("معلق","Pending"),approved:tr("معتمد","Approved"),annual:tr("سنوية","Annual"),sick_paid:tr("مرضية مدفوعة","Paid sick"),sick_unpaid:tr("مرضية بدون أجر","Unpaid sick"),unpaid:tr("بدون أجر","Unpaid"),official:tr("رسمية","Official"),present:tr("حضور","Present"),absent:tr("غياب","Absent")})[value]||value||"—";
@@ -109,12 +117,17 @@ function HrSalariesModule(props){
  React.useEffect(()=>{if(props.section&&props.section!==screen)setScreen(props.section);},[props.section]);
  React.useEffect(()=>{const run=runs.find(x=>x.period===period);setPayrollRows(run&&Array.isArray(run.rows)?run.rows:[]);setDetailEmployeeId("");setReviewNote(run&&run.reviewNote||"");},[period,data.payrollRuns]);
  React.useEffect(()=>{if(screen==="hr_reports"&&can("hr_reports","view"))void loadReports();},[screen,reportYear,props.currentUser&&props.currentUser.uid]);
+ React.useEffect(()=>{if(screen==="hr_benefits"&&can("hr_benefits","view"))void loadBenefitsReport();},[screen,benefitReportPeriod,props.currentUser&&props.currentUser.uid,data.employeeBenefits,data.benefitTypes]);
  async function loadReports(employeeId){
   try{
    const result=await request("/hr",{action:"employeeReports",year:Number(reportYear)});
    setReports(result.records||[]);
    if(result.records&&result.records.length===1&&!can("hr_reports","viewOthers"))setReportEmployeeId(result.records[0].employee.id);
   }catch(error){notify(error.message,"error");setReports([]);}
+ }
+ async function loadBenefitsReport(){
+  try{const result=await request("/hr",{action:"employeeBenefitsReport",period:benefitReportPeriod});setBenefitsReport(result.records||[]);}
+  catch(error){notify(error.message,"error");setBenefitsReport([]);}
  }
  async function perform(payload,success){
   setBusy(true);notify("");
@@ -149,14 +162,25 @@ function HrSalariesModule(props){
  }
  async function saveEmployeeBenefit(event){
   event.preventDefault();
-  const result=await perform({action:"save",resource:"employeeBenefits",record:Object.assign({},benefitForm,{amount:n(benefitForm.amount),quantity:n(benefitForm.quantity),status:"approved"})},tr("تم ربط الميزة بالموظف.","Benefit assigned to employee."));
-  if(result)setBenefitForm({employeeId:"",benefitTypeId:"",amount:0,quantity:1,calculationMethod:"monthly_fixed",effectiveFrom:today(),effectiveTo:"",notes:""});
+  const result=await perform({action:"save",resource:"employeeBenefits",record:Object.assign({},benefitForm,{id:benefitAssignmentEditingId||undefined,amount:n(benefitForm.amount),quantity:n(benefitForm.quantity),status:"approved"})},tr(benefitAssignmentEditingId?"تم تعديل الميزة للموظف.":"تم ربط الميزة بالموظف.",benefitAssignmentEditingId?"Employee benefit updated.":"Benefit assigned to employee."));
+  if(result){setBenefitAssignmentEditingId("");setBenefitForm({employeeId:"",benefitTypeId:"",amount:0,quantity:1,calculationMethod:"monthly_fixed",effectiveFrom:today(),effectiveTo:"",notes:""});}
  }
+ function startBenefitAssignmentEdit(item){setBenefitAssignmentEditingId(item.id);setBenefitForm({employeeId:item.employeeId||"",benefitTypeId:item.benefitTypeId||"",amount:item.amount||0,quantity:item.quantity==null?1:item.quantity,calculationMethod:item.calculationMethod||"monthly_fixed",effectiveFrom:item.effectiveFrom||today(),effectiveTo:item.effectiveTo||"",notes:item.notes||""});}
+ async function saveAdjustmentType(event){
+  event.preventDefault();
+  const result=await perform({action:"save",resource:"payrollAdjustmentTypes",record:Object.assign({},adjustmentTypeForm,{id:adjustmentTypeEditingId||undefined})},tr(adjustmentTypeEditingId?"تم تعديل مؤثر المرتبات.":"تم تكويد مؤثر المرتبات.",adjustmentTypeEditingId?"Payroll item updated.":"Payroll item coded."));
+  if(result){setAdjustmentTypeEditingId("");setAdjustmentTypeForm({code:"",nameAr:"",nameEn:"",direction:"deduction",itemType:"otherDeduction",description:"",status:"active"});}
+ }
+ function startAdjustmentTypeEdit(item){setAdjustmentTypeEditingId(item.id);setAdjustmentTypeForm(Object.assign({code:"",nameAr:"",nameEn:"",direction:"deduction",itemType:"otherDeduction",description:"",status:"active"},item));}
  async function savePayrollAdjustment(event){
   event.preventDefault();
-  const result=await perform({action:"save",resource:"payrollAdjustments",record:Object.assign({},adjustmentForm,{quantity:n(adjustmentForm.quantity),amount:n(adjustmentForm.amount),status:"approved"})},tr("تم حفظ المؤثر وسيظهر عند إعادة احتساب مسودة الشهر.","Payroll adjustment saved; it will be included when the month is recalculated."));
-  if(result)setAdjustmentForm(o=>Object.assign({},o,{employeeId:"",description:"",quantity:1,amount:0,reference:"",notes:""}));
+  const choice=payrollAdjustmentTypes.find(item=>item.id===adjustmentForm.typeId&&item.status!=="inactive");
+  if(!choice){notify(tr("كوّد نوع المؤثر أولًا ثم اختره من القائمة.","Create an active payroll effect type first, then select it."),"error");return;}
+  const record=Object.assign({},adjustmentForm,{id:adjustmentEditingId||undefined,period:String(adjustmentForm.date||"").slice(0,7),type:choice.itemType,typeId:choice.id,typeName:choice.nameAr||choice.nameEn||choice.code,quantity:n(adjustmentForm.quantity),amount:n(adjustmentForm.amount),status:"approved"});
+  const result=await perform({action:"save",resource:"payrollAdjustments",record},tr(adjustmentEditingId?"تم تعديل حركة المرتبات.":"تم تسجيل حركة المرتبات.",adjustmentEditingId?"Payroll movement updated.":"Payroll movement recorded."));
+  if(result){setAdjustmentEditingId("");setAdjustmentForm({employeeId:"",date:today(),typeId:"",description:"",quantity:1,amount:0,reference:"",notes:""});}
  }
+ function startAdjustmentEdit(item){setAdjustmentEditingId(item.id);setAdjustmentForm({employeeId:item.employeeId||"",date:item.date||String(item.period||currentPeriod())+"-01",typeId:item.typeId||"",description:item.description||"",quantity:item.quantity==null?1:item.quantity,amount:item.amount||0,reference:item.reference||"",notes:item.notes||""});}
  async function saveSalaryProfile(event){
   event.preventDefault();
   const result=await perform({action:"saveSalaryProfile",employeeId:salaryForm.employeeId,effectiveFrom:salaryForm.effectiveFrom,basicSalary:n(salaryForm.basicSalary),kpiAmount:n(salaryForm.kpiAmount),reason:salaryForm.reason},tr("تم حفظ المرتب وKPI، وإغلاق فترة المرتب السابق تلقائيًا.","Salary and KPI saved; the previous profile was closed automatically."));
