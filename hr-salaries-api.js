@@ -32,13 +32,13 @@ const HR_FIELDS = {
   attendanceRules: ["workingDaysPerMonth","shiftStart","shiftEnd","graceMinutes","earlyGraceMinutes"],
   salaryRules: ["perMinuteDeduction","perDayDeduction","overtimeMultiplier","deductPermittedLate","deductPermittedEarlyExit"],
   kpiRules: ["enabled","minimumScore","bonusPercentAt100"],
-  payrollRules: ["ruleName","trigger","action","applicationMode","thresholdValue","maximumValue","calculationMethod","multiplier","fixedRate","active","employeeId","department","description","itemType"],
+  payrollRules: ["ruleName","trigger","action","applicationMode","exemptOccurrences","thresholdValue","maximumValue","calculationMethod","multiplier","fixedRate","active","employeeId","department","description","itemType"],
   benefitTypes: ["code","nameAr","nameEn","description","defaultCalculationMethod","defaultAmount","unit","status"],
   employeeBenefits: ["employeeId","employeeCode","employeeName","benefitTypeId","amount","quantity","calculationMethod","effectiveFrom","effectiveTo","period","status","notes"],
   payrollAdjustments: ["employeeId","employeeCode","employeeName","period","type","description","quantity","amount","status","reference","notes"],
   payrollAccountingRules: ["salaryExpenseAccountCode","salaryPayableAccountCode","employeeAdvanceAccountCode","deductionsOffsetAccountCode"],
-  attendance: ["employeeId","employeeCode","employeeName","date","checkIn","checkOut","status","lateWithPermission","earlyExitWithPermission","permissionNote","notes","source","importBatchId","approvalStatus","approvedBy","approvedAt"],
-  leaves: ["employeeId","employeeCode","employeeName","type","startDate","endDate","days","paid","status","reason","approvedBy","approvedAt"],
+  attendance: ["employeeId","employeeCode","employeeName","date","checkIn","checkOut","status","description","lateWithPermission","earlyExitWithPermission","permissionNote","notes","source","importBatchId","approvalStatus","approvedBy","approvedAt"],
+  leaves: ["employeeId","employeeCode","employeeName","type","startDate","endDate","days","paid","status","description","reason","approvedBy","approvedAt"],
   attendanceImports: ["fileName","importedAt","importedBy","totalRows","insertedRows","duplicateRows","unmatchedRows","invalidRows","mapping","status","approvedBy","approvedAt"]
 };
 const HR_LOCKED_PAYROLL_STATES = new Set(["review","hr_approved","finance_pending","finance_returned","finance_rejected","financial_posted"]);
@@ -214,7 +214,13 @@ function evaluatePayrollRules(rules, metrics, baseMonthly, dailyRate, hourlyRate
     const maximum=rule.maximumValue==null||rule.maximumValue===""?1000000000:hrNumber(rule.maximumValue,"rule maximum",threshold,1000000);
     const applicationMode=String(rule.applicationMode||"per_occurrence");
     if(!["per_occurrence","monthly_total"].includes(applicationMode))throw new Error("Invalid application mode for payroll rule "+String(rule.ruleName||rule.id||"")+".");
-    const values=applicationMode==="monthly_total"?[actual]:(Array.isArray(metrics[trigger+"Occurrences"])?metrics[trigger+"Occurrences"]:[actual]);
+    const occurrences=Array.isArray(metrics[trigger+"Occurrences"])?metrics[trigger+"Occurrences"]:[actual];
+    const exemptOccurrences=hrNumber(rule.exemptOccurrences==null?0:rule.exemptOccurrences,"rule exempt occurrences",0,31);
+    if(!Number.isInteger(exemptOccurrences))throw new Error("Rule exempt occurrences must be a whole number.");
+    const applicableOccurrences=occurrences.slice(Math.min(exemptOccurrences,occurrences.length));
+    const values=applicationMode==="monthly_total"
+      ?[applicableOccurrences.reduce((sum,value)=>sum+Math.max(0,Number(value||0)),0)]
+      :applicableOccurrences;
     const eligibleValues=values.map(value=>Math.max(0,Math.min(Number(value||0),maximum)-threshold));
     const eligible=eligibleValues.reduce((sum,value)=>sum+value,0);
     if(eligible<=0)return;
@@ -331,7 +337,7 @@ export function calculateEmployeePayroll(input) {
   const periodAttendance=attendance.filter(row=>
     String(row.date||"")>=bounds.start&&String(row.date||"")<=bounds.end&&
     (row.approvalStatus===undefined||row.approvalStatus==="approved")
-  );
+  ).slice().sort((a,b)=>String(a.date||"").localeCompare(String(b.date||""))||String(a.checkIn||"").localeCompare(String(b.checkIn||"")));
   const approvedLeaves=leaves.filter(row=>row.status==="approved"&&String(row.startDate||"")<=bounds.end&&String(row.endDate||row.startDate||"")>=bounds.start);
   const coveredDates=new Set();
   approvedLeaves.forEach(leave=>{
@@ -448,7 +454,7 @@ export function normalizeAttendanceImportRows(rows, employees, mapping) {
     const date=String(get("date")||"").slice(0,10);
     if(!employee){unmatched.push({row:index+2,employeeCode:code,employeeName:name});return;}
     if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date+"T00:00:00Z"))){invalid.push({row:index+2,reason:"Invalid attendance date"});return;}
-    records.push({employeeId:String(employee.id||""),employeeCode:String(employee.code||code),employeeName:String(employee.nameAr||employee.name||employee.nameEn||name),date,checkIn:String(get("checkIn")||"").trim(),checkOut:String(get("checkOut")||"").trim(),status:"present",approvalStatus:"pending",source:"machine"});
+    records.push({employeeId:String(employee.id||""),employeeCode:String(employee.code||code),employeeName:String(employee.nameAr||employee.name||employee.nameEn||name),date,checkIn:String(get("checkIn")||"").trim(),checkOut:String(get("checkOut")||"").trim(),description:hrText(get("description")||"",500),status:"present",approvalStatus:"pending",source:"machine"});
   });
   return {records,unmatched,invalid};
 }
@@ -514,6 +520,7 @@ export async function handleHrSalariesRequest(context) {
         if(employees.some(item=>item.id!==id&&item.linkedUserUid===record.linkedUserUid))throw new Error("This application user is already linked to another employee.");
       }else record.linkedUserUid="";
       record.status=record.status==="inactive"?"inactive":"active";
+      record.notes=hrText(record.notes||"",1000);
       if(record.hireDate&&!/^\d{4}-\d{2}-\d{2}$/.test(record.hireDate))throw new Error("Invalid employee hire date.");
       record.firstSalary=hrNumber(record.firstSalary||0,"first salary",0,100000000);
     }
@@ -524,6 +531,9 @@ export async function handleHrSalariesRequest(context) {
       if(!["present","absent"].includes(record.status||"present"))throw new Error("Invalid attendance status.");
       if(record.checkIn&&hrTimeMinutes(record.checkIn)===null)throw new Error("Invalid check-in time.");
       if(record.checkOut&&hrTimeMinutes(record.checkOut)===null)throw new Error("Invalid check-out time.");
+      record.description=hrText(record.description||"",500);
+      record.permissionNote=hrText(record.permissionNote||"",500);
+      record.notes=hrText(record.notes||"",1000);
       record.approvalStatus=existing&&existing.approvalStatus==="approved"?"approved":"pending";
       record.approvedBy=record.approvalStatus==="approved"?(existing.approvedBy||""):"";
       record.approvedAt=record.approvalStatus==="approved"?(existing.approvedAt||0):0;
@@ -550,6 +560,8 @@ export async function handleHrSalariesRequest(context) {
       if(record.status!=="approved")record.status="pending";
       if(record.type!=="annual")record.paid=!!record.paid;
       record.days=hrNumber(record.days||hrDateDays(record.startDate,record.endDate),"leave days",0.5,366);
+      record.description=hrText(record.description||record.reason||"",500);
+      record.reason=record.description;
     }
     if(resource==="payrollRules"){
       record.ruleName=hrText(record.ruleName,180);
@@ -557,6 +569,9 @@ export async function handleHrSalariesRequest(context) {
       if(!HR_RULE_METHODS.has(String(record.calculationMethod||"")))throw new Error("اختر طريقة حساب صحيحة للقاعدة.");
       if(!["earning","deduction"].includes(String(record.action||"")))throw new Error("Choose whether this payroll rule is an earning or deduction.");
       record.applicationMode=record.applicationMode==="monthly_total"?"monthly_total":"per_occurrence";
+      record.exemptOccurrences=hrNumber(record.exemptOccurrences==null?0:record.exemptOccurrences,"rule exempt occurrences",0,31);
+      if(!Number.isInteger(record.exemptOccurrences))throw new Error("Rule exempt occurrences must be a whole number.");
+      if(record.description!==undefined)record.description=hrText(record.description,500);
       if(record.itemType&&!PAYROLL_ITEM_TYPES.has(String(record.itemType)))throw new Error("Invalid payroll rule payroll column.");
       const earningTypes=new Set(["perk","bonusDays","bonusHours","projectBonus","extraDays","extraHours","otherAddition","incentive","kpiBonus"]);
       const deductionTypes=new Set(["adminDeductionDays","adminDeductionHours","lateDeductionDays","lateDeductionHours","advance","otherDeduction"]);
@@ -637,19 +652,19 @@ export async function handleHrSalariesRequest(context) {
   }
   if(action==="savePayrollAccountingRules"){
     check("hr_settings","edit");
+    const salaryExpenseAccountCode=hrAccountRef(body.salaryExpenseAccountCode,"مصروف المرتبات");
     const accountCodes={
-      salaryExpenseAccountCode:hrAccountRef(body.salaryExpenseAccountCode,"مصروف المرتبات"),
+      salaryExpenseAccountCode,
       salaryPayableAccountCode:hrAccountRef(body.salaryPayableAccountCode,"حساب المرتبات المستحقة"),
       employeeAdvanceAccountCode:hrAccountRef(body.employeeAdvanceAccountCode||"1230","حساب سلف العاملين"),
-      deductionsOffsetAccountCode:hrAccountRef(body.deductionsOffsetAccountCode,"حساب مقابل الخصومات")
+      deductionsOffsetAccountCode:salaryExpenseAccountCode
     };
     const chart=(await rootRead("financial/chartOfAccounts"))||{};
     const expense=chart[accountCodes.salaryExpenseAccountCode],payable=chart[accountCodes.salaryPayableAccountCode],
-      advances=chart[accountCodes.employeeAdvanceAccountCode],offset=chart[accountCodes.deductionsOffsetAccountCode];
+      advances=chart[accountCodes.employeeAdvanceAccountCode];
     if(!expense||expense.isGroup||expense.active===false||expense.type!=="expense")throw new Error("Choose an active posting expense account for salaries.");
     if(!payable||payable.isGroup||payable.active===false||payable.type!=="liability")throw new Error("Choose an active liability account for net salaries payable.");
     if(!advances||advances.isGroup||advances.active===false||advances.subledgerType!=="employeeAdvance")throw new Error("Choose the employee-advance control account with employeeAdvance analytical type.");
-    if(!offset||offset.isGroup||offset.active===false||offset.nature!=="credit"||offset.subledgerType)throw new Error("Choose an active credit-nature account without an analytical subledger for other payroll deductions.");
     const record=Object.assign({id:"current",updatedAt:now,updatedBy:uid},accountCodes);
     await save("payrollAccountingRules","current",record);
     return {success:true,record};
@@ -853,7 +868,7 @@ export async function handleHrSalariesRequest(context) {
       selected=employees.filter(employee=>employee.id===employeeId);
     }
     const records=selected.map(employee=>({
-      employee:{id:employee.id,code:employee.code,name:employee.name,nameAr:employee.nameAr||employee.name,nameEn:employee.nameEn||"",jobTitle:employee.jobTitle,hireDate:employee.hireDate,contractEndDate:employee.contractEndDate||"",contractEndReason:employee.contractEndReason||"",firstSalary:employee.firstSalary},
+      employee:{id:employee.id,code:employee.code,name:employee.name,nameAr:employee.nameAr||employee.name,nameEn:employee.nameEn||"",jobTitle:employee.jobTitle,hireDate:employee.hireDate,contractEndDate:employee.contractEndDate||"",contractEndReason:employee.contractEndReason||"",firstSalary:employee.firstSalary,notes:employee.notes||""},
       payrolls:runs.map(run=>{
         const ownRows=(run.rows||[]).filter(row=>row.employeeId===employee.id);
         if(!ownRows.length)return null;
