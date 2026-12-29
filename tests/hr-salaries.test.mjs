@@ -57,6 +57,8 @@ test("effective salary resolution uses date-effective salary and KPI profiles ac
   ];
   const resolved = resolveMonthlySalary(employee, "2026-12", profiles);
   assert.equal(resolved.basicSalary, 13548.39);
+  assert.equal(resolved.basicSalaryRate, 13548.39);
+  assert.equal(resolved.serviceDays, 31);
   assert.equal(resolved.kpiAmount, 1354.84);
   assert.deepEqual(resolved.profileIds, ["sal-1","sal-2"]);
   assert.notEqual(resolved.basicSalary, employee.firstSalary);
@@ -193,6 +195,116 @@ test("only hr_payroll_approval permission can approve payroll, and HR approval n
   assert.equal(Object.keys(allowed.stored).some(key=>key==="financial"||key==="journals"),false);
 });
 
+test("contract end date prorates the basic salary and KPI to actual calendar service days", () => {
+  const resolved=resolveMonthlySalary(
+    {id:"emp-end",code:"E-END",hireDate:"2026-12-01",contractEndDate:"2026-12-15"},
+    "2026-12",
+    [{id:"salary-end",employeeId:"emp-end",effectiveFrom:"2026-01-01",effectiveTo:"",basicSalary:31000,kpiAmount:3100}]
+  );
+  assert.equal(resolved.serviceStart,"2026-12-01");
+  assert.equal(resolved.serviceEnd,"2026-12-15");
+  assert.equal(resolved.serviceDays,15);
+  assert.equal(resolved.basicSalary,15000);
+  assert.equal(resolved.basicSalaryRate,31000);
+  assert.equal(resolved.kpiAmount,1500);
+});
+
+test("benefits remain separate additions and overtime/late rules calculate from basic salary only", () => {
+  const row=calculateEmployeePayroll({
+    period:"2026-12",
+    employee:{id:"emp-benefit",code:"E-BEN",nameAr:"موظف المزايا",nameEn:"Benefit Employee",hireDate:"2026-12-01",monthlySalaries:{"2026-12":31000}},
+    attendanceRules:{workingDaysPerMonth:26,shiftStart:"08:00",shiftEnd:"16:00",graceMinutes:0,earlyGraceMinutes:0},
+    salaryRules:{perMinuteDeduction:0,perDayDeduction:0,overtimeMultiplier:0},
+    attendance:[
+      {date:"2026-12-01",checkIn:"08:30",checkOut:"17:00",approvalStatus:"approved"},
+      {date:"2026-12-02",checkIn:"08:05",checkOut:"16:30",approvalStatus:"pending"}
+    ],
+    leaves:[],
+    payrollRules:[
+      {id:"late-rule",ruleName:"Late after 15 minutes",trigger:"late_minutes",action:"deduction",applicationMode:"per_occurrence",thresholdValue:15,calculationMethod:"basic_minute",multiplier:1,fixedRate:0,itemType:"lateDeductionHours",active:true},
+      {id:"overtime-rule",ruleName:"Overtime 1.25",trigger:"overtime_minutes",action:"earning",applicationMode:"per_occurrence",thresholdValue:0,calculationMethod:"basic_hour",multiplier:1.25,fixedRate:0,itemType:"extraHours",active:true}
+    ],
+    employeeBenefits:[{id:"benefit-month",employeeId:"emp-benefit",benefitTypeId:"meal",effectiveFrom:"2026-12-01",effectiveTo:"",amount:3100,quantity:1,calculationMethod:"monthly_fixed",status:"approved"}],
+    benefitTypes:{meal:{id:"meal",nameAr:"بدل وجبة",nameEn:"Meal allowance",defaultCalculationMethod:"monthly_fixed"}},
+    lineItems:[]
+  });
+  assert.equal(row.basicSalary,31000);
+  assert.equal(row.basicSalaryRate,31000);
+  assert.equal(row.benefitsTotal,3100);
+  assert.equal(row.benefitItems.length,1);
+  assert.equal(row.benefitItems[0].amount,3100);
+  assert.equal(row.overtimeMinutes,60);
+  assert.equal(row.pendingAttendanceRecords,1);
+  assert.equal(row.attendanceRecords,1);
+  const late=row.lineItems.find(item=>item.ruleId==="late-rule");
+  const overtime=row.lineItems.find(item=>item.ruleId==="overtime-rule");
+  assert.equal(late.quantity,15);
+  assert.equal(late.amount,37.26);
+  assert.equal(overtime.amount,186.3);
+  assert.equal(row.grossSalary,34286.3);
+  assert.equal(row.totalDeductions,37.26);
+  assert.equal(row.netSalary,34249.04);
+});
+
+test("per-occurrence and monthly-total thresholds intentionally produce different payroll results", () => {
+  const common={
+    period:"2026-12",
+    employee:{id:"emp-rule",code:"E-RULE",hireDate:"2026-12-01",monthlySalaries:{"2026-12":31000}},
+    attendanceRules:{workingDaysPerMonth:26,shiftStart:"08:00",shiftEnd:"16:00",graceMinutes:0,earlyGraceMinutes:0},
+    salaryRules:{perMinuteDeduction:0,perDayDeduction:0,overtimeMultiplier:0},
+    attendance:[
+      {date:"2026-12-01",checkIn:"08:10",checkOut:"16:00"},
+      {date:"2026-12-02",checkIn:"08:10",checkOut:"16:00"}
+    ],
+    leaves:[],lineItems:[]
+  };
+  const rule={id:"late-15",ruleName:"Deduct after 15 minutes",trigger:"late_minutes",action:"deduction",thresholdValue:15,calculationMethod:"basic_minute",multiplier:1,itemType:"lateDeductionHours",active:true};
+  const perOccurrence=calculateEmployeePayroll(Object.assign({},common,{payrollRules:[Object.assign({},rule,{applicationMode:"per_occurrence"})]}));
+  const monthlyTotal=calculateEmployeePayroll(Object.assign({},common,{payrollRules:[Object.assign({},rule,{applicationMode:"monthly_total"})]}));
+  assert.equal(perOccurrence.lateMinutesRaw,20);
+  assert.equal(perOccurrence.totalDeductions,0);
+  assert.equal(monthlyTotal.totalDeductions,12.42);
+});
+
+test("attendance import stays pending until the complete batch is explicitly approved", async () => {
+  const imported=mockContext({
+    action:"importAttendance",fileName:"machine-december.xlsx",
+    mapping:{employeeCode:"Code",date:"Date",checkIn:"In",checkOut:"Out"},
+    rows:[{Code:"E-1",Date:"2026-12-01",In:"08:10",Out:"16:05"}]
+  },{
+    employees:{"emp-1":{id:"emp-1",code:"E-1",nameAr:"موظف واحد",nameEn:"Employee One"}},
+    attendance:{},attendanceImports:{}
+  },{hr_attendance:{add:true}});
+  const importResult=await handleHrSalariesRequest(imported.context);
+  assert.equal(importResult.batch.status,"pending");
+  const attendanceRow=Object.values(imported.stored.attendance)[0];
+  assert.equal(attendanceRow.approvalStatus,"pending");
+  const approval=mockContext({action:"approveAttendanceBatch",id:importResult.batch.id},imported.stored,{hr_attendance:{approve:true}});
+  const approved=await handleHrSalariesRequest(approval.context);
+  assert.equal(approved.batch.status,"approved");
+  assert.equal(approved.approvedRows,1);
+  assert.equal(Object.values(approval.stored.attendance)[0].approvalStatus,"approved");
+});
+
+test("empty payroll accounting mapping returns a field-specific message instead of an invalid generic identifier", async () => {
+  const mock=mockContext({
+    action:"savePayrollAccountingRules",
+    salaryExpenseAccountCode:"",
+    salaryPayableAccountCode:"2191",
+    employeeAdvanceAccountCode:"1230",
+    deductionsOffsetAccountCode:"2192"
+  },{},{hr_settings:{edit:true}},{financial:{chartOfAccounts:{}}});
+  await assert.rejects(()=>handleHrSalariesRequest(mock.context),/اختر مصروف المرتبات من دليل الحسابات أولًا/);
+});
+
+test("payroll rule output types cannot contradict earning/deduction action", async () => {
+  const mock=mockContext({
+    action:"save",resource:"payrollRules",
+    record:{id:"rule-invalid",ruleName:"Invalid deduction mapping",trigger:"late_minutes",action:"earning",applicationMode:"per_occurrence",thresholdValue:15,calculationMethod:"basic_minute",multiplier:1,fixedRate:0,itemType:"lateDeductionHours",active:true}
+  },{payrollRules:{}},{hr_settings:{add:true}});
+  await assert.rejects(()=>handleHrSalariesRequest(mock.context),/لا يتوافق مع كون القاعدة/);
+});
+
 test("HR screens, isolated permissions, finance hand-off and web/mobile assets are wired", () => {
   assert.match(ui,/employeeFormOpen/);
   assert.match(ui,/linkedUserUid/);
@@ -206,6 +318,19 @@ test("HR screens, isolated permissions, finance hand-off and web/mobile assets a
   assert.match(ui,/employeeReports/);
   assert.match(ui,/leaveBalance/);
   assert.match(ui,/Per-employee payroll line details/);
+  assert.match(ui,/nameAr/);
+  assert.match(ui,/contractEndDate/);
+  assert.match(ui,/hr_benefits/);
+  assert.match(ui,/hr_adjustments/);
+  assert.match(ui,/benefitItems/);
+  assert.match(ui,/applicationMode/);
+  assert.match(ui,/PestSearchableSelect/);
+  assert.match(ui,/app-collapsible/);
+  assert.match(ui,/reportPeriod/);
+  assert.match(index,/hr_benefits/);
+  assert.match(index,/hr_adjustments/);
+  assert.match(index,/PestSearchableSelect/);
+  assert.match(index,/app-collapsible/);
   assert.match(index,/hr_payroll_approval/);
   assert.match(index,/hr_reports/);
   assert.match(index,/sendFinance/);
