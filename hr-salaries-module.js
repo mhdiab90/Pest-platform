@@ -319,7 +319,7 @@ function HrSalariesModule(props){
     h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("سجل كشوف المرتبات","Payroll history")),table(["الشهر","عدد الموظفين","الإجمالي","الخصومات","الصافي","الحالة"].map(x=>tr(x,x)),runs.slice().sort((a,b)=>String(b.period).localeCompare(String(a.period))).map(item=>h("tr",{key:item.id},h("td",null,item.period),h("td",null,item.employeeCount),h("td",null,fmt(item.grossTotal)),h("td",null,fmt(item.deductionsTotal)),h("td",null,fmt(item.netTotal)),h("td",null,statusText(item.status)))))
    ),
    !run&&h("section",{className:"hr-card hr-muted"},tr("لا يوجد كشف لهذا الشهر. أكمل بيانات الموظفين والمرتبات الأساسية والقواعد ثم اضغط احتساب.","No payroll exists for this month. Complete employee salary profiles and rules, then calculate."))
-  );
+  ));
  };
  const approvalView=()=>{
   const pending=runs.filter(x=>x.status==="review").sort((a,b)=>String(b.period).localeCompare(String(a.period)));
@@ -429,7 +429,7 @@ function HrSalariesModule(props){
        [tr("خصم إداري أيام","Admin deduction days"),view.adminDeductionDays],[tr("خصم إداري ساعات","Admin deduction hours"),view.adminDeductionHours],
        [tr("خصم تأخير أيام","Late deduction days"),view.lateDeductionDays],[tr("خصم تأخير ساعات","Late deduction hours"),view.lateDeductionHours],
        [tr("خصم غياب وتأخير تلقائي","Attendance deductions"),view.automaticAdmin+view.automaticLate],[tr("سلف","Advances"),view.advances],[tr("خصومات أخرى","Other deductions"),view.otherDeductions]
-      ].map((x,i)=>h("div",{key:i},h("span",{className:"hr-muted"},x[0]),h("strong",null,fmt(x[1])))),
+      ].map((x,i)=>h("div",{key:i},h("span",{className:"hr-muted"},x[0]),h("strong",null,fmt(x[1]))))),
       h("div",{className:"hr-subpanel",style:{marginTop:"10px"}},h("div",{className:"hr-subtitle"},tr("تفاصيل المكافآت والإضافي والخصومات","Bonus, overtime and deduction lines")),
        table(["النوع","البيان","الكمية","القيمة"].map(x=>tr(x,x)),(row.lineItems||[]).map(item=>h("tr",{key:item.id},h("td",null,typeLabel(item.type)),h("td",null,item.description||"—"),h("td",null,item.quantity),h("td",null,fmt(item.amount))))),
        h("div",{className:"hr-report-breakdown"},[
