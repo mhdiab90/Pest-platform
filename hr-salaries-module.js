@@ -377,7 +377,7 @@ function HrSalariesModule(props){
     h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("سجل كشوف المرتبات","Payroll history")),table(["الشهر","عدد الموظفين","الإجمالي","الخصومات","الصافي","الحالة"].map(x=>tr(x,x)),runs.slice().sort((a,b)=>String(b.period).localeCompare(String(a.period))).map(item=>h("tr",{key:item.id},h("td",null,item.period),h("td",null,item.employeeCount),h("td",null,fmt(item.grossTotal)),h("td",null,fmt(item.deductionsTotal)),h("td",null,fmt(item.netTotal)),h("td",null,statusText(item.status)))))
    ),
    !run&&h("section",{className:"hr-card hr-muted"},tr("لا يوجد كشف لهذا الشهر. أكمل بيانات الموظفين والمرتبات الأساسية والقواعد ثم اضغط احتساب.","No payroll exists for this month. Complete employee salary profiles and rules, then calculate."))
-  ));
+  )));
  };
  const approvalView=()=>{
   const pending=runs.filter(x=>x.status==="review").sort((a,b)=>String(b.period).localeCompare(String(a.period)));
@@ -658,7 +658,7 @@ function HrSalariesModule(props){
     })
    ),
    !record&&h("div",{className:"hr-card hr-muted"},tr("لا توجد بيانات تقرير متاحة لهذا المستخدم أو السنة المحددة.","No report data is available for this user or selected year."))
-  );
+   ));
  };
  const tabs=[
   ["hr_attendance","الحضور والإجازات","Attendance & Leave"],
