@@ -67,15 +67,16 @@ test("effective salary resolution uses date-effective salary and KPI profiles ac
 
 test("attendance machine import maps flexible Arabic headers and reports unmatched/invalid rows", () => {
   const result = normalizeAttendanceImportRows([
-    { "رقم العامل":"E-1","اليوم":"2026-12-01","بصمة دخول":"08:10","بصمة انصراف":"16:05" },
+    { "رقم العامل":"E-1","اليوم":"2026-12-01","بصمة دخول":"08:10","بصمة انصراف":"16:05","البيان":"وردية إضافية" },
     { "رقم العامل":"UNKNOWN","اليوم":"2026-12-01","بصمة دخول":"08:00" },
     { "رقم العامل":"E-1","اليوم":"not-a-date","بصمة دخول":"08:00" }
   ], [{ id:"emp-1",code:"E-1",name:"Employee One" }], {
-    employeeCode:"رقم العامل",date:"اليوم",checkIn:"بصمة دخول",checkOut:"بصمة انصراف"
+    employeeCode:"رقم العامل",date:"اليوم",checkIn:"بصمة دخول",checkOut:"بصمة انصراف",description:"البيان"
   });
   assert.equal(result.records.length,1);
   assert.equal(result.records[0].employeeId,"emp-1");
   assert.equal(result.records[0].checkIn,"08:10");
+  assert.equal(result.records[0].description,"وردية إضافية");
   assert.equal(result.unmatched.length,1);
   assert.equal(result.invalid.length,1);
 });
@@ -266,6 +267,30 @@ test("per-occurrence and monthly-total thresholds intentionally produce differen
   assert.equal(monthlyTotal.totalDeductions,12.42);
 });
 
+test("a payroll rule can exempt the first late occurrence while preserving date order", () => {
+  const common={
+    period:"2026-12",
+    employee:{id:"emp-exempt",code:"E-EX",hireDate:"2026-12-01",monthlySalaries:{"2026-12":31000}},
+    attendanceRules:{workingDaysPerMonth:26,shiftStart:"08:00",shiftEnd:"16:00",graceMinutes:0,earlyGraceMinutes:0},
+    salaryRules:{perMinuteDeduction:0,perDayDeduction:0,overtimeMultiplier:0},
+    attendance:[
+      {date:"2026-12-02",checkIn:"08:20",checkOut:"16:00"},
+      {date:"2026-12-01",checkIn:"08:10",checkOut:"16:00"}
+    ],
+    leaves:[],lineItems:[]
+  };
+  const rule={id:"late-exempt-first",ruleName:"Exempt first late",trigger:"late_minutes",action:"deduction",applicationMode:"per_occurrence",exemptOccurrences:1,thresholdValue:0,calculationMethod:"basic_minute",multiplier:1,itemType:"lateDeductionHours",active:true};
+  const row=calculateEmployeePayroll(Object.assign({},common,{payrollRules:[rule]}));
+  const deduction=row.lineItems.find(item=>item.ruleId===rule.id);
+  assert.equal(row.lateMinutesRaw,30);
+  assert.equal(deduction.quantity,20);
+  assert.equal(deduction.amount,49.69);
+  assert.equal(row.totalDeductions,49.69);
+  const single=calculateEmployeePayroll(Object.assign({},common,{attendance:common.attendance.slice(0,1),payrollRules:[rule]}));
+  assert.equal(single.lineItems.some(item=>item.ruleId===rule.id),false);
+  assert.equal(single.totalDeductions,0);
+});
+
 test("attendance import stays pending until the complete batch is explicitly approved", async () => {
   const imported=mockContext({
     action:"importAttendance",fileName:"machine-december.xlsx",
@@ -297,6 +322,23 @@ test("empty payroll accounting mapping returns a field-specific message instead 
   await assert.rejects(()=>handleHrSalariesRequest(mock.context),/اختر مصروف المرتبات من دليل الحسابات أولًا/);
 });
 
+test("payroll deduction offset is automatically mapped to the salary expense account", async () => {
+  const mock=mockContext({
+    action:"savePayrollAccountingRules",
+    salaryExpenseAccountCode:"6100",
+    salaryPayableAccountCode:"2191",
+    employeeAdvanceAccountCode:"1230",
+    deductionsOffsetAccountCode:"2192"
+  },{},{hr_settings:{edit:true}},{financial:{chartOfAccounts:{
+    "6100":{code:"6100",type:"expense",nature:"debit",active:true},
+    "2191":{code:"2191",type:"liability",nature:"credit",active:true},
+    "1230":{code:"1230",type:"asset",nature:"debit",subledgerType:"employeeAdvance",active:true}
+  }}});
+  const saved=await handleHrSalariesRequest(mock.context);
+  assert.equal(saved.record.deductionsOffsetAccountCode,"6100");
+  assert.equal(mock.stored.payrollAccountingRules.current.deductionsOffsetAccountCode,"6100");
+});
+
 test("payroll rule output types cannot contradict earning/deduction action", async () => {
   const mock=mockContext({
     action:"save",resource:"payrollRules",
@@ -324,6 +366,9 @@ test("HR screens, isolated permissions, finance hand-off and web/mobile assets a
   assert.match(ui,/hr_adjustments/);
   assert.match(ui,/benefitItems/);
   assert.match(ui,/applicationMode/);
+  assert.match(ui,/exemptOccurrences/);
+  assert.match(ui,/البيان/);
+  assert.match(ui,/deductionsOffsetAccountCode:accountingRules.salaryExpenseAccountCode/);
   assert.match(ui,/PestSearchableSelect/);
   assert.match(ui,/app-collapsible/);
   assert.match(ui,/reportPeriod/);
