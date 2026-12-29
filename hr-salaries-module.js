@@ -426,86 +426,78 @@ function HrSalariesModule(props){
  const benefitsView=()=>{
   const typeMap=Object.fromEntries(benefitTypes.map(item=>[item.id,item]));
   const assigned=employeeBenefits.slice().sort((a,b)=>String(b.effectiveFrom||"").localeCompare(String(a.effectiveFrom||"")));
-  const totalsByEmployee=assigned.reduce((acc,item)=>{
-   const key=item.employeeId||"";
-   if(!acc[key])acc[key]={employeeCode:item.employeeCode||"",employeeName:item.employeeName||"",amount:0,count:0};
-   acc[key].amount+=n(item.amount);acc[key].count+=1;return acc;
-  },{});
-  const totalAssigned=assigned.reduce((sum,item)=>sum+n(item.amount),0);
+  const reportTotal=benefitsReport.reduce((sum,item)=>sum+n(item.benefitsTotal),0);
+  const beneficiaries=benefitsReport.filter(item=>n(item.benefitsTotal)>0).length;
+  const benefitDetailRows=benefitsReport.flatMap(person=>(person.benefitItems||[]).map(item=>h("tr",{key:person.employee.id+"-"+item.id},
+   h("td",null,person.employee.code),h("td",null,props.rtl===false?person.employee.nameEn||person.employee.nameAr:person.employee.nameAr||person.employee.nameEn),
+   h("td",null,props.rtl===false?item.nameEn||item.nameAr:item.nameAr||item.nameEn),
+   h("td",null,(benefitMethods.find(x=>x[0]===item.method)||[item.method,item.method])[1]),
+   h("td",null,item.eligibleDays),h("td",null,fmt(item.amount))
+  )));
   return h("div",{className:"hr-root",dir:props.rtl===false?"ltr":"rtl"},
-   h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("أنواع المزايا وتعريفاتها","Benefit types and definitions")),
+   h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("1. تكويد خيارات وأنواع المزايا","1. Benefit types and options")),
+    h("div",{className:"hr-rule-note"},tr("عرّف كل ميزة مرة واحدة مثل بدل الهاتف أو الانتقالات أو الوجبة. هذه بيانات ثابتة للاختيار منها عند تخصيص الميزة للموظف، ولا تُصرف إلا بعد تخصيصها.","Create each benefit once (phone, transport, meals, etc.). These are reusable options; a benefit is paid only after it is assigned to an employee.")),
     h("form",{className:"hr-grid",onSubmit:saveBenefitType},
      field(tr("كود الميزة","Benefit code"),benefitTypeForm.code,v=>setBenefitTypeForm(o=>Object.assign({},o,{code:v})),{required:true}),
-     field(tr("اسم الميزة بالعربية","Benefit name in Arabic"),benefitTypeForm.nameAr,v=>setBenefitTypeForm(o=>Object.assign({},o,{nameAr:v})),{required:true}),
-     field(tr("اسم الميزة بالإنجليزية","Benefit name in English"),benefitTypeForm.nameEn,v=>setBenefitTypeForm(o=>Object.assign({},o,{nameEn:v}))),
+     field(tr("اسم الميزة بالعربية","Arabic benefit name"),benefitTypeForm.nameAr,v=>setBenefitTypeForm(o=>Object.assign({},o,{nameAr:v})),{required:true}),
+     field(tr("اسم الميزة بالإنجليزية","English benefit name"),benefitTypeForm.nameEn,v=>setBenefitTypeForm(o=>Object.assign({},o,{nameEn:v}))),
      searchSelect(tr("طريقة الحساب الافتراضية","Default calculation method"),benefitTypeForm.defaultCalculationMethod,v=>setBenefitTypeForm(o=>Object.assign({},o,{defaultCalculationMethod:v})),benefitMethods),
      field(tr("القيمة الافتراضية","Default value"),benefitTypeForm.defaultAmount,v=>setBenefitTypeForm(o=>Object.assign({},o,{defaultAmount:v})),{type:"number",min:0,step:.01}),
      field(tr("وحدة القياس","Unit"),benefitTypeForm.unit,v=>setBenefitTypeForm(o=>Object.assign({},o,{unit:v}))),
-     field(tr("البيان","Description"),benefitTypeForm.description,v=>setBenefitTypeForm(o=>Object.assign({},o,{description:v}))),
+     field(tr("البيان والتفاصيل","Description and details"),benefitTypeForm.description,v=>setBenefitTypeForm(o=>Object.assign({},o,{description:v}))),
      select(tr("الحالة","Status"),benefitTypeForm.status,v=>setBenefitTypeForm(o=>Object.assign({},o,{status:v})),[["active",tr("نشطة","Active")],["inactive",tr("غير نشطة","Inactive")]]),
-     h("div",{className:"hr-inline"},h("button",{type:"submit",className:"hr-btn primary",disabled:busy||(!can("hr_benefits","add")&&!can("hr_benefits","edit"))},benefitTypeEditingId?tr("حفظ تعديل الميزة","Save benefit changes"):tr("إضافة نوع ميزة","Add benefit type")),benefitTypeEditingId?button(tr("إلغاء","Cancel"),()=>{setBenefitTypeEditingId("");setBenefitTypeForm({code:"",nameAr:"",nameEn:"",description:"",defaultCalculationMethod:"monthly_fixed",defaultAmount:0,unit:"EGP",status:"active"});}):null)
+     h("div",{className:"hr-inline"},h("button",{type:"submit",className:"hr-btn primary",disabled:busy||(!can("hr_benefits","add")&&!can("hr_benefits","edit"))},benefitTypeEditingId?tr("حفظ تعديل نوع الميزة","Save benefit type"):tr("إضافة نوع ميزة","Add benefit type")),benefitTypeEditingId?button(tr("إلغاء","Cancel"),()=>{setBenefitTypeEditingId("");setBenefitTypeForm({code:"",nameAr:"",nameEn:"",description:"",defaultCalculationMethod:"monthly_fixed",defaultAmount:0,unit:"EGP",status:"active"});}):null)
     ),
-    table(["الكود","الميزة بالعربية","الميزة بالإنجليزية","طريقة الحساب","القيمة الافتراضية","البيان","الحالة","إجراء"].map(x=>tr(x,x)),benefitTypes.map(item=>h("tr",{key:item.id},h("td",null,item.code),h("td",null,item.nameAr||"—"),h("td",null,item.nameEn||"—"),h("td",null,(benefitMethods.find(x=>x[0]===item.defaultCalculationMethod)||[item.defaultCalculationMethod,item.defaultCalculationMethod])[1]),h("td",null,fmt(item.defaultAmount)),h("td",null,item.description||"—"),h("td",null,statusText(item.status)),h("td",null,button(tr("تعديل","Edit"),()=>{setBenefitTypeEditingId(item.id);setBenefitTypeForm(Object.assign({},benefitTypeForm,item));})))))
+    table(["الكود","الميزة بالعربية","الميزة بالإنجليزية","التفاصيل","طريقة الحساب","القيمة الافتراضية","الحالة","إجراء"].map(x=>tr(x,x)),benefitTypes.map(item=>h("tr",{key:item.id},
+     h("td",null,item.code),h("td",null,item.nameAr||"—"),h("td",null,item.nameEn||"—"),h("td",null,item.description||"—"),
+     h("td",null,(benefitMethods.find(x=>x[0]===item.defaultCalculationMethod)||[item.defaultCalculationMethod,item.defaultCalculationMethod])[1]),
+     h("td",null,fmt(item.defaultAmount)),h("td",null,statusText(item.status)),
+     h("td",null,can("hr_benefits","edit")?button(tr("تعديل","Edit"),()=>{setBenefitTypeEditingId(item.id);setBenefitTypeForm(Object.assign({code:"",nameAr:"",nameEn:"",description:"",defaultCalculationMethod:"monthly_fixed",defaultAmount:0,unit:"EGP",status:"active"},item));}):"—")
+    )))
    ),
-   h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("تخصيص ميزة لموظف","Assign a benefit to an employee")),
-    h("div",{className:"hr-rule-note"},tr("المزايا تضاف إلى صافي المرتب كعنصر مستقل. لا تدخل في أساس حساب التأخير أو الغياب أو الإضافي أو المكافآت أو أي نسبة إدارية. يمكن تحديد فترة السريان وطريقة الحساب لكل موظف.","Benefits are added as a separate payroll component. They are excluded from the basis for lateness, absence, overtime, bonuses and administrative percentages. Each employee assignment has its own method and effective dates.")),
+   h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("2. تخصيص المزايا للموظفين","2. Assign benefits to employees")),
+    h("div",{className:"hr-rule-note"},tr("اختر الميزة والموظف وحدد القيمة وطريقة الحساب وفترة السريان. تُضاف القيمة المحسوبة تلقائيًا إلى كشف المرتب خلال فترة الاستحقاق، ولا تدخل في أساس حساب الخصومات أو الإضافي أو النسب. التعديل لا يغيّر كشوفًا دخلت المراجعة أو الاعتماد.","Select an employee and benefit, then set its amount, calculation method and effective dates. The calculated benefit is added to payroll during its effective period and never enters the base for deductions, overtime or percentages. Locked payroll periods cannot be changed.")),
     h("form",{className:"hr-grid",onSubmit:saveEmployeeBenefit,style:{marginTop:"9px"}},
      searchSelect(tr("الموظف","Employee"),benefitForm.employeeId,v=>setBenefitForm(o=>Object.assign({},o,{employeeId:v})),employeeOptions),
-     searchSelect(tr("الميزة","Benefit"),benefitForm.benefitTypeId,v=>{const type=typeMap[v];setBenefitForm(o=>Object.assign({},o,{benefitTypeId:v,amount:type?type.defaultAmount||0:o.amount,calculationMethod:type?type.defaultCalculationMethod||"monthly_fixed":o.calculationMethod}));},benefitTypeOptions),
+     searchSelect(tr("نوع الميزة","Benefit type"),benefitForm.benefitTypeId,v=>{const type=typeMap[v];setBenefitForm(o=>Object.assign({},o,{benefitTypeId:v,amount:type?type.defaultAmount||0:o.amount,calculationMethod:type?type.defaultCalculationMethod||"monthly_fixed":o.calculationMethod}));},benefitTypeOptions),
      searchSelect(tr("طريقة الحساب","Calculation method"),benefitForm.calculationMethod,v=>setBenefitForm(o=>Object.assign({},o,{calculationMethod:v})),benefitMethods),
      field(tr("القيمة / النسبة / سعر الوحدة","Value / percent / unit rate"),benefitForm.amount,v=>setBenefitForm(o=>Object.assign({},o,{amount:v})),{type:"number",min:0,step:.01}),
      field(tr("الكمية","Quantity"),benefitForm.quantity,v=>setBenefitForm(o=>Object.assign({},o,{quantity:v})),{type:"number",min:0,step:.01}),
      field(tr("بداية السريان","Effective from"),benefitForm.effectiveFrom,v=>setBenefitForm(o=>Object.assign({},o,{effectiveFrom:v})),{type:"date"}),
      field(tr("نهاية السريان (اختياري)","Effective to (optional)"),benefitForm.effectiveTo,v=>setBenefitForm(o=>Object.assign({},o,{effectiveTo:v})),{type:"date"}),
-     field(tr("البيان","Description"),benefitForm.notes,v=>setBenefitForm(o=>Object.assign({},o,{notes:v}))),
-     h("div",{className:"hr-inline"},h("button",{type:"submit",className:"hr-btn primary",disabled:busy||!can("hr_benefits","add")},tr("إضافة الميزة للموظف","Assign benefit to employee")))
-    )
-   ),
-   h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("تقرير المزايا لكل الموظفين","Benefits report for all employees")),
-    h("div",{className:"hr-metrics"},[
-     [tr("عدد تخصيصات المزايا","Benefit assignments"),assigned.length],
-     [tr("عدد الموظفين المستفيدين","Employees with benefits"),Object.keys(totalsByEmployee).length],
-     [tr("مجموع القيم المسجلة","Total recorded values"),fmt(totalAssigned)]
-    ].map((x,i)=>h("div",{className:"hr-card",key:i},h("div",{className:"hr-metric-label"},x[0]),h("div",{className:"hr-metric-value"},x[1])))),
-    table(["كود الموظف","اسم الموظف","اسم الميزة","طريقة الحساب","القيمة المسجلة","الكمية","من","إلى","البيان","حالة السريان","الإجراء"].map(x=>tr(x,x)),assigned.map(item=>{
+     field(tr("البيان","Statement"),benefitForm.notes,v=>setBenefitForm(o=>Object.assign({},o,{notes:v}))),
+     h("div",{className:"hr-inline"},h("button",{type:"submit",className:"hr-btn primary",disabled:busy||(!can("hr_benefits","add")&&!can("hr_benefits","edit"))},benefitAssignmentEditingId?tr("حفظ تعديل الميزة","Save benefit assignment"):tr("إضافة الميزة للموظف","Assign benefit")),benefitAssignmentEditingId?button(tr("إلغاء","Cancel"),()=>{setBenefitAssignmentEditingId("");setBenefitForm({employeeId:"",benefitTypeId:"",amount:0,quantity:1,calculationMethod:"monthly_fixed",effectiveFrom:today(),effectiveTo:"",notes:""});}):null)
+    ),
+    table(["كود الموظف","الموظف","الميزة","القيمة / النسبة","الكمية","طريقة الحساب","من","إلى","البيان","الحالة","إجراءات"].map(x=>tr(x,x)),assigned.map(item=>{
      const type=typeMap[item.benefitTypeId]||{};
-     return h("tr",{key:item.id},h("td",null,item.employeeCode),h("td",null,item.employeeName||"—"),h("td",null,props.rtl===false?type.nameEn||type.nameAr:type.nameAr||type.nameEn),h("td",null,(benefitMethods.find(x=>x[0]===item.calculationMethod)||[item.calculationMethod,item.calculationMethod])[1]),h("td",null,fmt(item.amount)),h("td",null,item.quantity),h("td",null,item.effectiveFrom),h("td",null,item.effectiveTo||tr("مفتوحة","Open")),h("td",null,item.notes||"—"),h("td",null,statusText(item.status)),h("td",null,can("hr_benefits","delete")?button(tr("حذف","Delete"),()=>{if(confirm(tr("حذف تخصيص الميزة؟","Delete benefit assignment?")))void perform({action:"delete",resource:"employeeBenefits",id:item.id},tr("تم حذف تخصيص الميزة.","Benefit assignment deleted."));},"danger"):null));
-    })),
-    table(["الكود","اسم الموظف","عدد المزايا","إجمالي القيم المسجلة"].map(x=>tr(x,x)),Object.entries(totalsByEmployee).map(([id,item])=>h("tr",{key:id},h("td",null,item.employeeCode),h("td",null,item.employeeName),h("td",null,item.count),h("td",null,fmt(item.amount)))))
+     return h("tr",{key:item.id},h("td",null,item.employeeCode),h("td",null,item.employeeName||"—"),
+      h("td",null,props.rtl===false?type.nameEn||type.nameAr:type.nameAr||type.nameEn),h("td",null,fmt(item.amount)),h("td",null,item.quantity),
+      h("td",null,(benefitMethods.find(x=>x[0]===item.calculationMethod)||[item.calculationMethod,item.calculationMethod])[1]),
+      h("td",null,item.effectiveFrom),h("td",null,item.effectiveTo||tr("مفتوحة","Open")),h("td",null,item.notes||"—"),h("td",null,statusText(item.status)),
+      h("td",null,h("div",{className:"hr-actions"},can("hr_benefits","edit")?button(tr("تعديل","Edit"),()=>startBenefitAssignmentEdit(item)):null,can("hr_benefits","delete")?button(tr("حذف","Delete"),()=>{if(confirm(tr("حذف تخصيص الميزة؟","Delete benefit assignment?")))void perform({action:"delete",resource:"employeeBenefits",id:item.id},tr("تم حذف تخصيص الميزة.","Benefit assignment deleted."));},"danger"):null))
+     );
+    }))
+   ),
+   h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("3. تقرير مزايا كل موظف وإجماليها في كشف الشهر","3. Monthly benefit report by employee")),
+    h("div",{className:"hr-inline"},field(tr("شهر التقرير","Report month"),benefitReportPeriod,setBenefitReportPeriod,{type:"month"}),button(tr("تحديث التقرير","Refresh report"),loadBenefitsReport,"",busy)),
+    h("div",{className:"hr-rule-note"},tr("التقرير يستخدم نفس طريقة الحساب والفترة وأيام الخدمة المستخدمة في احتساب المرتب، لذلك يعرض القيمة التي ستدخل فعليًا في كشف الشهر، وليس فقط القيمة الاسمية المسجلة في التخصيص.","This report uses the same benefit calculation and service-period rules as payroll, so it shows the amount that will actually enter the selected month's payroll, not only the nominal assigned value.")),
+    h("div",{className:"hr-metrics"},[
+     [tr("عدد الموظفين","Employees"),benefitsReport.length],
+     [tr("الموظفون المستفيدون","Employees receiving benefits"),beneficiaries],
+     [tr("إجمالي المزايا للشهر","Total monthly benefits"),fmt(reportTotal)]
+    ].map((x,i)=>h("div",{className:"hr-card",key:i},h("div",{className:"hr-metric-label"},x[0]),h("div",{className:"hr-metric-value"},x[1])))),
+    table(["كود الموظف","اسم الموظف","القسم","المزايا المستحقة","عدد المزايا","إجمالي المزايا للشهر"].map(x=>tr(x,x)),benefitsReport.map(person=>h("tr",{key:person.employee.id},
+     h("td",null,person.employee.code),h("td",null,props.rtl===false?person.employee.nameEn||person.employee.nameAr:person.employee.nameAr||person.employee.nameEn),
+     h("td",null,person.employee.department||"—"),h("td",null,(person.benefitItems||[]).map(item=>props.rtl===false?item.nameEn||item.nameAr:item.nameAr||item.nameEn).join("، ")||tr("لا توجد مزايا","No benefits")),
+     h("td",null,person.benefitCount),h("td",null,fmt(person.benefitsTotal))
+    ))),
+    table(["كود الموظف","الموظف","الميزة","طريقة الحساب","أيام الاستحقاق","قيمة الشهر"].map(x=>tr(x,x)),benefitDetailRows),
+    !benefitDetailRows.length&&h("div",{className:"hr-muted"},tr("لا توجد مزايا مستحقة في الشهر المحدد. راجع تاريخ بداية ونهاية التخصيص وحالة الميزة.","No benefits are due in the selected month. Check assignment dates and benefit status."))
    )
   );
  };
  const adjustmentsView=()=>{
-  const filtered=payrollAdjustments.filter(item=>item.period===adjustmentForm.period).slice().sort((a,b)=>String(a.employeeName).localeCompare(String(b.employeeName)));
-  const totalAdd=filtered.filter(item=>["bonusDays","bonusHours","projectBonus","extraDays","extraHours","otherAddition","incentive","kpiBonus","perk"].includes(item.type)).reduce((sum,item)=>sum+n(item.amount),0);
-  const totalDed=filtered.filter(item=>["adminDeductionDays","adminDeductionHours","lateDeductionDays","lateDeductionHours","advance","otherDeduction"].includes(item.type)).reduce((sum,item)=>sum+n(item.amount),0);
-  return h("div",{className:"hr-root",dir:props.rtl===false?"ltr":"rtl"},
-   h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("إضافة بيان مؤثر في المرتبات","Add a payroll-impacting entry")),
-    h("div",{className:"hr-rule-note"},tr("اختر المؤثر من القائمة القابلة للبحث، ثم الموظف والشهر والقيمة. كل بيان يظهر كبند مستقل في كشف المرتبات، ولا يتم تغييره في الشهور التي دخلت المراجعة أو الاعتماد.","Choose a searchable payroll item, employee, month and amount. Each entry appears as a separate payroll line. Periods already in review or approved are locked.")),
-    h("form",{className:"hr-grid",onSubmit:savePayrollAdjustment,style:{marginTop:"9px"}},
-     field(tr("شهر المرتب","Payroll month"),adjustmentForm.period,v=>setAdjustmentForm(o=>Object.assign({},o,{period:v})),{type:"month"}),
-     searchSelect(tr("المؤثر في المرتب","Payroll item / effect"),adjustmentForm.type,v=>setAdjustmentForm(o=>Object.assign({},o,{type:v})),lineTypes),
-     searchSelect(tr("الموظف","Employee"),adjustmentForm.employeeId,v=>setAdjustmentForm(o=>Object.assign({},o,{employeeId:v})),employeeOptions),
-     field(tr("البيان / السبب","Description / reason"),adjustmentForm.description,v=>setAdjustmentForm(o=>Object.assign({},o,{description:v}))),
-     field(tr("الكمية","Quantity"),adjustmentForm.quantity,v=>setAdjustmentForm(o=>Object.assign({},o,{quantity:v})),{type:"number",min:0,step:.01}),
-     field(tr("القيمة","Amount"),adjustmentForm.amount,v=>setAdjustmentForm(o=>Object.assign({},o,{amount:v})),{type:"number",min:0,step:.01,required:true}),
-     field(tr("رقم مرجعي","Reference"),adjustmentForm.reference,v=>setAdjustmentForm(o=>Object.assign({},o,{reference:v}))),
-     field(tr("ملاحظات","Notes"),adjustmentForm.notes,v=>setAdjustmentForm(o=>Object.assign({},o,{notes:v}))),
-     h("div",{className:"hr-inline"},h("button",{type:"submit",className:"hr-btn primary",disabled:busy||!can("hr_adjustments","add")},tr("حفظ البيان المؤثر","Save payroll entry")))
-    )
-   ),
-   h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("سجل مؤثرات شهر ","Monthly payroll adjustments ")+adjustmentForm.period),
-    h("div",{className:"hr-metrics"},[
-     [tr("إجمالي الإضافات","Total additions"),fmt(totalAdd)],
-     [tr("إجمالي الخصومات","Total deductions"),fmt(totalDed)],
-     [tr("عدد البيانات","Entries"),filtered.length]
-    ].map((x,i)=>h("div",{className:"hr-card",key:i},h("div",{className:"hr-metric-label"},x[0]),h("div",{className:"hr-metric-value"},x[1])))),
-    table(["الشهر","كود الموظف","الموظف","المؤثر","البيان","الكمية","القيمة","الحالة","إجراء"].map(x=>tr(x,x)),filtered.map(item=>h("tr",{key:item.id},h("td",null,item.period),h("td",null,item.employeeCode),h("td",null,item.employeeName),h("td",null,typeLabel(item.type)),h("td",null,item.description||"—"),h("td",null,item.quantity),h("td",null,fmt(item.amount)),h("td",null,statusText(item.status)),h("td",null,can("hr_adjustments","delete")?button(tr("حذف","Delete"),()=>{if(confirm(tr("حذف البيان؟","Delete payroll entry?")))void perform({action:"delete",resource:"payrollAdjustments",id:item.id},tr("تم حذف البيان.","Entry deleted."));},"danger"):null)))),
-    h("div",{className:"hr-rule-note"},tr("بعد إضافة أو تعديل أي بيان، ارجع لشاشة المرتبات واضغط «احتساب / تحديث المسودة» ليتم إدخاله في الكشف قبل الإرسال للاعتماد.","After adding or changing an entry, recalculate the payroll draft so the new line is included before submission for approval."))
-   )
-  );
- };
- const settingsView=()=>{
+  const settingsView=()=>{
   const visibleEmployees=employees.filter(x=>!employeeSearch||[x.code,x.nameAr,x.nameEn,x.name,x.department,x.jobTitle,x.nationalId,x.contractEndDate].join(" ").toLowerCase().includes(employeeSearch.toLowerCase()));
   const employeeProfiles=history.slice().sort((a,b)=>String(b.effectiveFrom).localeCompare(String(a.effectiveFrom)));
   const postingOptions=chartOptions.map(x=>[x.id||x.code,String(x.code||x.id)+" — "+String(x.name||"")]);
