@@ -292,7 +292,7 @@ function HrSalariesModule(props){
   return h("div",{className:"hr-root",dir:props.rtl===false?"ltr":"rtl"},
    h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("كشف المرتبات الفعلية","Actual monthly payroll")),h("div",{className:"hr-inline"},field(tr("شهر المرتب","Payroll month"),period,setPeriod,{type:"month"}),button(tr("احتساب / تحديث المسودة","Calculate / refresh draft"),()=>void perform({action:"calculatePayroll",period},tr("تم احتساب المسودة باستخدام المرتب الساري خلال الشهر الميلادي المحدد.","Draft calculated using the salary profiles effective during the selected calendar month.")),"primary",busy||!can("hr_payroll","add")),button(tr("تحديث","Refresh"),refresh,"",busy))),
    run&&h(React.Fragment,null,
-    h("div",{className:"hr-metrics"},[[tr("إجمالي الأساسي وKPI","Basic + KPI"),totals.basic+totals.kpi],[tr("الإجمالي قبل الخصومات","Gross payroll"),totals.gross],[tr("إجمالي الخصومات","Deductions"),totals.deductions],[tr("صافي المرتبات","Net payroll"),totals.net],[tr("عدد الموظفين","Employees"),viewRows.length]].map((x,i)=>h("div",{className:"hr-card",key:i},h("div",{className:"hr-metric-label"},x[0]),h("div",{className:"hr-metric-value"},i===4?x[1]:fmt(x[1])))),
+    h("div",{className:"hr-metrics"},[[tr("إجمالي الأساسي وKPI","Basic + KPI"),totals.basic+totals.kpi],[tr("الإجمالي قبل الخصومات","Gross payroll"),totals.gross],[tr("إجمالي الخصومات","Deductions"),totals.deductions],[tr("صافي المرتبات","Net payroll"),totals.net],[tr("عدد الموظفين","Employees"),viewRows.length]].map((x,i)=>h("div",{className:"hr-card",key:i},h("div",{className:"hr-metric-label"},x[0]),h("div",{className:"hr-metric-value"},i===4?x[1]:fmt(x[1]))))),
     h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},h("span",null,tr("كشف المرتبات التفصيلي","Detailed salary statement")),h("span",{className:"hr-pill "+(run.status==="hr_approved"||run.status==="financial_posted"?"approved":run.status==="review"||run.status==="finance_pending"?"review":"")},statusText(run.status))),
      h("div",{className:"hr-rule-note"},tr("الفترة من ","Period from ")+run.periodStart+tr(" إلى "," to ")+run.periodEnd+tr(". المرتب الأول بيانات تعريفية ولا يدخل في الحساب. يتم احتساب الأساسي وKPI من سجل المرتبات الساري بالتاريخ.",". First salary is informational only. Basic salary and KPI come from the effective-dated salary history.")),
      payrollTable(viewRows),
@@ -445,7 +445,7 @@ function HrSalariesModule(props){
     })
    ),
    !record&&h("div",{className:"hr-card hr-muted"},tr("لا توجد بيانات تقرير متاحة لهذا المستخدم أو السنة المحددة.","No report data is available for this user or selected year."))
-  );
+  ));
  };
  const tabs=[
   ["hr_attendance","الحضور والإجازات","Attendance & Leave"],
