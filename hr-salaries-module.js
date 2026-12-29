@@ -405,25 +405,39 @@ function HrSalariesModule(props){
   )));
  };
  const approvalView=()=>{
-  const pending=runs.filter(x=>x.status==="review").sort((a,b)=>String(b.period).localeCompare(String(a.period)));
-  const selected=pending.find(x=>x.id===selectedApprovalRunId)||pending[0]||null;
+  const allRuns=runs.slice().sort((a,b)=>String(b.period||"").localeCompare(String(a.period||"")));
+  const pending=allRuns.filter(run=>run.status==="review");
+  const selected=allRuns.find(run=>run.id===selectedApprovalRunId)||pending[0]||allRuns[0]||null;
+  const canReview=selected&&selected.status==="review"&&can("hr_payroll_approval","approve");
   return h("div",{className:"hr-root",dir:props.rtl===false?"ltr":"rtl"},
-   h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("اعتماد المرتبات والمكافآت","Payroll and bonus approval")),h("div",{className:"hr-rule-note"},tr("هذه مرحلة اعتماد الموارد البشرية للمرتبات فقط. بعد الاعتماد تظهر المرتبات لمسؤولها لإرسال قيد اليومية للمراجعة المالية. لا يحدث ترحيل مالي من هذه الشاشة.","This is HR approval only. Once approved, payroll can be sent to financial review as a journal. This screen does not post financial entries.")),
-    table(["الشهر","عدد الموظفين","الإجمالي","الخصومات","الصافي","الحالة","فتح"].map(x=>tr(x,x)),pending.map(item=>h("tr",{key:item.id},h("td",null,item.period),h("td",null,item.employeeCount),h("td",null,fmt(item.grossTotal)),h("td",null,fmt(item.deductionsTotal)),h("td",null,fmt(item.netTotal)),h("td",null,statusText(item.status)),h("td",null,button(tr("مراجعة","Review"),()=>{setSelectedApprovalRunId(item.id);setReviewNote(item.reviewNote||"");})))))),
-   selected&&h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("مراجعة كشف شهر ","Review payroll month ")+selected.period),payrollTable(selected.rows||[]),
-    h("div",{className:"hr-subpanel"},h("div",{className:"hr-subtitle"},tr("تفاصيل بنود كل موظف","Per-employee payroll line details")),
-      (selected.rows||[]).map(row=>h("div",{key:row.employeeId},h("div",{className:"hr-subtitle"},(row.employeeCode||"")+" — "+row.employeeName),table(["النوع","البيان","الكمية","القيمة"].map(x=>tr(x,x)),(row.lineItems||[]).map(item=>h("tr",{key:item.id},h("td",null,typeLabel(item.type)),h("td",null,item.description||"—"),h("td",null,item.quantity),h("td",null,fmt(item.amount)))))))),
-    selected.reviewNote&&h("div",{className:"hr-notice"},tr("ملاحظات سابقة: ","Previous review notes: ")+selected.reviewNote),
-    textArea(tr("ملاحظات المعتمد / أسباب الإرجاع","Reviewer notes / return reasons"),reviewNote,setReviewNote),
-    h("div",{className:"hr-inline",style:{marginTop:"9px"}},
-      button(tr("حفظ وإرجاع لمسؤول المرتبات","Save & return to payroll preparer"),()=>void perform({action:"returnPayroll",id:selected.id,note:reviewNote},tr("تم حفظ الملاحظات وإرجاع الكشف لمسؤول المرتبات.","Notes saved and payroll returned to preparer.")),"",busy||selected.status!=="review"),
-      button(tr("اعتماد المرتبات والمكافآت","Approve payroll and bonuses"),()=>{if(confirm(tr("تأكيد اعتماد المرتبات إداريًا؟ لن يتم إنشاء قيد مالي في هذه المرحلة.","Confirm HR approval? No financial journal is created at this stage.")))void perform({action:"approvePayroll",id:selected.id,note:reviewNote},tr("تم اعتماد المرتبات من HR.","Payroll approved by HR."));},"success",busy||selected.status!=="review")
-    )
+   h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("اعتماد المرتبات والمكافآت","Payroll and bonus approval")),
+    h("div",{className:"hr-rule-note"},tr("تعرض هذه الشاشة جميع كشوف المرتبات وحالاتها، وليس الكشوف المنتظرة فقط. يظهر زر الاعتماد أو الإرجاع عندما تكون حالة الكشف بانتظار اعتماد HR. اعتماد HR لا ينشئ قيدًا ماليًا؛ الإرسال للمراجعة المالية مرحلة منفصلة.","This screen lists all payroll runs and statuses, not only pending ones. Approve/return actions appear only for payrolls awaiting HR approval. HR approval does not create a financial journal; finance submission is separate.")),
+    h("div",{className:"hr-metrics"},[
+     [tr("كشوف بانتظار الاعتماد","Awaiting HR approval"),pending.length],
+     [tr("إجمالي الكشوف","All payroll runs"),allRuns.length],
+     [tr("آخر شهر محسوب","Latest payroll month"),allRuns[0]&&allRuns[0].period||"—"]
+    ].map((x,i)=>h("div",{className:"hr-card",key:i},h("div",{className:"hr-metric-label"},x[0]),h("div",{className:"hr-metric-value"},x[1])))),
+    table(["الشهر","عدد الموظفين","الإجمالي","الخصومات","الصافي","الحالة","فتح الكشف"].map(x=>tr(x,x)),allRuns.map(item=>h("tr",{key:item.id},
+     h("td",null,item.period),h("td",null,item.employeeCount),h("td",null,fmt(item.grossTotal)),h("td",null,fmt(item.deductionsTotal)),h("td",null,fmt(item.netTotal)),h("td",null,statusText(item.status)),
+     h("td",null,button(item.status==="review"?tr("مراجعة واعتماد","Review & approve"):tr("عرض التفاصيل","View details"),()=>{setSelectedApprovalRunId(item.id);setReviewNote(item.reviewNote||"");}))
+    ))),
+    !allRuns.length&&h("div",{className:"hr-muted"},tr("لا توجد كشوف مرتبات حتى الآن. احسب مسودة من شاشة المرتبات الفعلية ثم أرسلها للاعتماد لتظهر هنا.","No payroll runs yet. Calculate a draft from Actual Payroll and submit it for approval to make it appear here."))
    ),
-   !selected&&h("div",{className:"hr-card hr-muted"},tr("لا توجد كشوف مرتبات بانتظار الاعتماد.","No payrolls are awaiting approval."))
+   selected&&h("section",{className:"hr-card"},h("div",{className:"hr-section-title"},tr("تفاصيل كشف شهر ","Payroll details for ")+selected.period,h("span",{className:"hr-pill "+(selected.status==="hr_approved"||selected.status==="financial_posted"?"approved":selected.status==="review"||selected.status==="finance_pending"?"review":"")},statusText(selected.status))),
+    payrollTable(selected.rows||[]),
+    h("div",{className:"hr-subpanel"},h("div",{className:"hr-subtitle"},tr("تفاصيل بنود كل موظف","Per-employee payroll line details")),
+     (selected.rows||[]).map(row=>h("div",{key:row.employeeId},h("div",{className:"hr-subtitle"},(row.employeeCode||"")+" — "+row.employeeName),table(["النوع","البيان","الكمية","القيمة"].map(x=>tr(x,x)),(row.lineItems||[]).map(item=>h("tr",{key:item.id},h("td",null,item.typeName||typeLabel(item.type)),h("td",null,item.description||"—"),h("td",null,item.quantity),h("td",null,fmt(item.amount)))))))),
+    selected.reviewNote&&h("div",{className:"hr-notice"},tr("ملاحظات سابقة: ","Previous review notes: ")+selected.reviewNote),
+    canReview&&textArea(tr("ملاحظات المراجع / أسباب الإرجاع","Reviewer notes / return reasons"),reviewNote,setReviewNote),
+    canReview&&h("div",{className:"hr-inline",style:{marginTop:"9px"}},
+     button(tr("حفظ وإرجاع لمسؤول المرتبات","Save & return to payroll preparer"),()=>void perform({action:"returnPayroll",id:selected.id,note:reviewNote},tr("تم حفظ الملاحظات وإرجاع الكشف لمسؤول المرتبات.","Notes saved and payroll returned to preparer.")),"",busy),
+     button(tr("اعتماد المرتبات والمكافآت","Approve payroll and bonuses"),()=>{if(confirm(tr("تأكيد اعتماد المرتبات إداريًا؟ لن يتم إنشاء قيد مالي في هذه المرحلة.","Confirm HR approval? No financial journal is created at this stage.")))void perform({action:"approvePayroll",id:selected.id,note:reviewNote},tr("تم اعتماد المرتبات من HR.","Payroll approved by HR."));},"success",busy)
+    ),
+    selected.status!=="review"&&h("div",{className:"hr-notice"},tr("هذا الكشف ليس بانتظار اعتماد HR حاليًا. الحالة: ","This payroll is not awaiting HR approval. Current status: ")+statusText(selected.status))
+   )
   );
  };
- const benefitsView=()=>{
+  const benefitsView=()=>{
   const typeMap=Object.fromEntries(benefitTypes.map(item=>[item.id,item]));
   const assigned=employeeBenefits.slice().sort((a,b)=>String(b.effectiveFrom||"").localeCompare(String(a.effectiveFrom||"")));
   const reportTotal=benefitsReport.reduce((sum,item)=>sum+n(item.benefitsTotal),0);
@@ -590,12 +604,12 @@ function HrSalariesModule(props){
  const reportsView=()=>{
   const record=reports.find(x=>x.employee.id===reportEmployeeId)||reports[0]||null;
   const opts=can("hr_reports","viewOthers")?reports.map(x=>[x.employee.id,x.employee.code+" — "+String(props.rtl===false?x.employee.nameEn||x.employee.name:x.employee.nameAr||x.employee.name)]):[];
-  const monthlyRows=reports.map(person=>{
+  const monthlyEmployeeRows=reports.map(person=>{
     const run=(person.payrolls||[]).find(item=>item.period===reportPeriod);
-    if(!run||!run.rows||!run.rows.length)return null;
-    const row=run.rows[0],view=displayRow(row);
-    return {employee:person.employee,run,row,view};
-  }).filter(Boolean);
+    const row=run&&run.rows&&run.rows[0]||null;
+    return {employee:person.employee,run:run||null,row,view:row?displayRow(row):null};
+  });
+  const monthlyRows=monthlyEmployeeRows.filter(item=>item.view);
   const monthlyTotals=monthlyRows.reduce((sum,item)=>{
     sum.gross+=item.view.grossSalary;sum.deductions+=item.view.totalDeductions;sum.net+=item.view.netSalary;
     sum.basic+=n(item.view.basicSalary);sum.benefits+=n(item.view.benefitsTotal);
@@ -625,18 +639,19 @@ function HrSalariesModule(props){
      [tr("السلف","Advances"),fmt(monthlyTotals.advances)],
      [tr("صافي المستحق","Net payable"),fmt(monthlyTotals.net)]
     ].map((x,i)=>h("div",{className:"hr-card",key:i},h("div",{className:"hr-metric-label"},x[0]),h("div",{className:"hr-metric-value"},x[1])))),
-    table(["الكود","الموظف","أيام الخدمة","الأساسي","المزايا","المكافآت/KPI","الإضافي","خصومات إدارية وتأخير","السلف","خصومات أخرى","الإجمالي","الصافي","حالة الاعتماد"].map(x=>tr(x,x)),monthlyRows.map(item=>{
+    table(["الكود","الموظف","أيام الخدمة","الأساسي","المزايا","المكافآت/KPI","الإضافي","خصومات إدارية وتأخير","السلف","خصومات أخرى","الإجمالي","الصافي","حالة الاعتماد"].map(x=>tr(x,x)),monthlyEmployeeRows.map(item=>{
      const view=item.view,row=item.row;
      return h("tr",{key:item.employee.id},
       h("td",null,item.employee.code),h("td",null,displayEmployeeName(item.employee)),
-      h("td",null,row.serviceDays||"—"),h("td",null,fmt(view.basicSalary)),h("td",null,fmt(view.benefitsTotal)),
-      h("td",null,fmt(view.bonusDays+view.bonusHours+view.projectBonus+view.incentives+view.kpiBonuses)),
-      h("td",null,fmt(view.extraDays+view.extraHours)),h("td",null,fmt(view.adminDeductionDays+view.adminDeductionHours+view.lateDeductionDays+view.lateDeductionHours+view.automaticAdmin+view.automaticLate)),
-      h("td",null,fmt(view.advances)),h("td",null,fmt(view.otherDeductions)),h("td",null,fmt(view.grossSalary)),
-      h("td",{style:{fontWeight:900}},fmt(view.netSalary)),h("td",null,statusText(item.run.status))
+      h("td",null,row?row.serviceDays||"—":"—"),h("td",null,view?fmt(view.basicSalary):"—"),h("td",null,view?fmt(view.benefitsTotal):"—"),
+      h("td",null,view?fmt(view.bonusDays+view.bonusHours+view.projectBonus+view.incentives+view.kpiBonuses):"—"),
+      h("td",null,view?fmt(view.extraDays+view.extraHours):"—"),h("td",null,view?fmt(view.adminDeductionDays+view.adminDeductionHours+view.lateDeductionDays+view.lateDeductionHours+view.automaticAdmin+view.automaticLate):"—"),
+      h("td",null,view?fmt(view.advances):"—"),h("td",null,view?fmt(view.otherDeductions):"—"),h("td",null,view?fmt(view.grossSalary):"—"),
+      h("td",{style:{fontWeight:900}},view?fmt(view.netSalary):"—"),h("td",null,item.run?statusText(item.run.status):tr("لم يعتمد بعد","Not yet approved"))
      );
     })),
-    !monthlyRows.length&&h("div",{className:"hr-muted"},tr("لا يوجد كشف معتمد لهذا الشهر حتى الآن.","There is no HR-approved payroll for this month yet."))
+    !reports.length&&h("div",{className:"hr-muted"},tr("لا توجد ملفات موظفين يمكن عرضها بهذه الصلاحية.","No employee profiles are available under this permission.")),
+    reports.length&&!monthlyRows.length&&h("div",{className:"hr-muted"},tr("الموظفون ظاهرون، لكن لا توجد كشوف مرتبات معتمدة في هذا الشهر حتى الآن.","Employees are listed, but there are no HR-approved payroll statements for this month yet."))
    ),
    record&&h(React.Fragment,null,
     h("div",{className:"hr-report-head"},h("div",null,h("div",{className:"hr-section-title"},displayEmployeeName(record.employee)),h("div",{className:"hr-muted"},tr("كود الموظف: ","Employee code: ")+record.employee.code+" · "+tr("الوظيفة: ","Job: ")+(record.employee.jobTitle||"—")),h("div",{className:"hr-muted"},tr("تاريخ التعيين: ","Hire date: ")+(record.employee.hireDate||"—")+" · "+tr("انتهاء التعاقد: ","Contract end: ")+(record.employee.contractEndDate||"—")),record.employee.notes?h("div",{className:"hr-muted"},tr("البيان: ","Statement: ")+record.employee.notes):null,h("div",{className:"hr-muted"},tr("أول راتب (للعرض فقط): ","First salary (display only): ")+fmt(record.employee.firstSalary))),h("div",null,h("span",{className:"hr-pill approved"},tr("تقرير شخصي / موظف محدد","Employee report")))),
