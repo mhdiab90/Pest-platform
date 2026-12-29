@@ -176,7 +176,7 @@ function HrSalariesModule(props){
   if(result){setRuleEditingId("");setRuleInterpretation(null);setRuleForm({ruleName:"",ruleText:"",interpretationSummary:"",interpretationVersion:"",interpretationStatus:"",interpretationMethod:"",trigger:"late_minutes",action:"deduction",applicationMode:"per_occurrence",exemptOccurrences:0,thresholdValue:15,maximumValue:"",calculationMethod:"basic_minute",multiplier:1,fixedRate:0,itemType:"lateDeductionHours",active:true,description:""});}
  }
  function editPayrollRule(item){
-  setRuleEditingId(item.id);setRuleInterpretation(item.interpretationSummary?{understood:true,summary:item.interpretationSummary}:null);
+  setRuleEditingId(item.id);setRuleInterpretation(item.interpretationSummary?{understood:true,summary:item.interpretationSummary,interpretationMethod:item.interpretationMethod||"pattern"}:null);
   setRuleForm(Object.assign({ruleName:"",ruleText:"",interpretationSummary:"",interpretationVersion:"",interpretationStatus:"",interpretationMethod:"",trigger:"late_minutes",action:"deduction",applicationMode:"per_occurrence",exemptOccurrences:0,thresholdValue:0,maximumValue:"",calculationMethod:"basic_minute",multiplier:1,fixedRate:0,itemType:"lateDeductionHours",active:true,description:""},item,{maximumValue:item.maximumValue==null?"":item.maximumValue}));
  }
  async function saveBenefitType(event){
