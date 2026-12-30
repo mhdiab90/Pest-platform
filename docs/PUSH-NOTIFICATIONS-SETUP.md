@@ -37,7 +37,7 @@ After the Preview Worker secrets are configured and the v13 rules are published:
 
 ## Important deployment note
 
-The GitHub changes do not automatically set Cloudflare secrets or publish Firebase database rules. Push delivery is not live until the two Worker settings above, the v13 Database Rules, and the Worker deployment are completed. The Android APK build is independent of the Cloudflare secret setup.
+The GitHub changes do not automatically set Cloudflare secrets or publish Firebase database rules. Push delivery is not live until the two Worker settings above, the v18 Database Rules, and the Worker deployment are completed. The Android APK build is independent of the Cloudflare secret setup.
 
 ## Stable Android update signing (recommended)
 
