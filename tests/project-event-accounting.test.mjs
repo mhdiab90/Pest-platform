@@ -123,3 +123,20 @@ test("invoice numbers are allocated per type and year and a typed number is kept
  const after=await h.invoke({action:"submitInvoice",type:"sales",date:"2026-12-09",partyId:"CUSTOMER-01",currency:"EGP",lines:[{description:"After typed",kind:"stock",itemCode:"ITEM-01",quantity:1,unitPrice:100,warehouseCode:"MAIN"}]});
  assert.equal(h.read("documents/"+after.id).number,"S-2026-0046","the counter follows a higher typed number");
 });
+
+
+test("project supplier-payment review notifications use fields accepted by the notification rule",async()=>{
+ const h=harness();
+ h.root.users={"reviewer-01":{uid:"reviewer-01",status:"active",role:"user",fullName:"Finance Reviewer"}};
+ const result=await h.invoke({action:"submitProjectEvent",projectCode:"PRJ-01",event:{actionCode:"supplier_payment",actionName:"سداد للمورد",partyType:"vendor",partyCode:"VENDOR-01",date:"2026-12-29",amount:481,settledAmount:481,currency:"EGP",paymentMethod:"cash",status:"open"}});
+ assert.equal(result.success,true);
+ const notifications=Object.values(h.readRoot("cashCustodyNotifications/reviewer-01")||{});
+ const notification=notifications.find(item=>item&&item.type==="financialReviewRequired");
+ assert.ok(notification,"the project event creates a review notification");
+ assert.equal(notification.title,"حدث مشروع بانتظار المراجعة");
+ assert.equal(notification.documentId,result.journalId);
+ assert.equal(notification.invoiceId,result.journalId);
+ assert.equal(Object.hasOwn(notification,"assignmentId"),false,"project-event notifications do not have assignmentId");
+ assert.equal(notification.read,false);
+ assert.match(notification.description,/481\.00 EGP/);
+});
