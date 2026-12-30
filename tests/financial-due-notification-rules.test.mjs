@@ -50,6 +50,17 @@ test("financial due notification validation accepts initial unread and later rea
   assert.ok(validate.includes("newData.hasChildren(['id','type','recipientUid','title','description','dueDate','route','dueItemCount','createdAt','read'])"));
 });
 
+test("recipient can mark a legacy due notification without recipientUid as read", () => {
+  const write = notificationRule[".write"];
+  const validate = notificationRule[".validate"];
+  assert.match(write, /auth\\.uid === \\$recipientUid/);
+  assert.ok(write.includes("newData.child('recipientUid').val() === data.child('recipientUid').val()"));
+  assert.ok(write.includes("data.child('read').val() !== true"));
+  assert.ok(!validate.includes("newData.hasChildren(['id','type','recipientUid','title','description','dueDate','route','dueItemCount','createdAt','read'])"));
+  assert.ok(validate.includes("(!newData.child('recipientUid').exists() || newData.child('recipientUid').val() === $recipientUid)"));
+  assert.ok(validate.includes("newData.child('read').val() === true && newData.child('readAt').isNumber()"));
+});
+
 test("the financial data node remains closed to direct client reads and writes", () => {
   assert.equal(rules.financial[".read"], false);
   assert.equal(rules.financial[".write"], false);
