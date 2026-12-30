@@ -40,6 +40,16 @@ test("financial due notification validation matches the scheduled Worker payload
   assert.ok(validate.includes("newData.child('readAt').isNumber()"));
 });
 
+test("financial due notification validation accepts initial unread and later read states", () => {
+  const validate = notificationRule[".validate"];
+  assert.ok(validate.includes("newData.child('read').isBoolean()"));
+  assert.ok(validate.includes("newData.child('read').val() === false"));
+  assert.ok(validate.includes("!newData.child('readAt').exists()"));
+  assert.ok(validate.includes("newData.child('read').val() === true"));
+  assert.ok(validate.includes("newData.child('readAt').isNumber()"));
+  assert.ok(validate.includes("newData.hasChildren(['id','type','recipientUid','title','description','dueDate','route','dueItemCount','createdAt','read'])"));
+});
+
 test("the financial data node remains closed to direct client reads and writes", () => {
   assert.equal(rules.financial[".read"], false);
   assert.equal(rules.financial[".write"], false);
