@@ -53,13 +53,18 @@ test("financial due notification validation accepts initial unread and later rea
 test("recipient can mark a legacy due notification without recipientUid as read", () => {
   const write = notificationRule[".write"];
   const validate = notificationRule[".validate"];
+  const dueBranch = validate.slice(validate.lastIndexOf("(newData.child('type').val() === 'financialDueCollection'"));
+  const otherNotificationBranches = validate.slice(0, validate.lastIndexOf("(newData.child('type').val() === 'financialDueCollection'"));
   assert.match(write, /auth\\.uid === \\$recipientUid/);
   assert.ok(write.includes("newData.child('recipientUid').val() === data.child('recipientUid').val()"));
   assert.ok(write.includes("data.child('read').val() !== true"));
-  assert.ok(!validate.includes("newData.hasChildren(['id','type','recipientUid','title','description','dueDate','route','dueItemCount','createdAt','read'])"));
-  assert.ok(validate.includes("(!newData.child('recipientUid').exists() || newData.child('recipientUid').val() === $recipientUid)"));
-  assert.ok(validate.includes("newData.child('read').val() === true && newData.child('readAt').isNumber()"));
+  assert.ok(dueBranch.includes("(!newData.child('recipientUid').exists() || newData.child('recipientUid').val() === $recipientUid)"));
+  assert.ok(!dueBranch.includes("newData.hasChildren(['id','type','recipientUid','title','description','dueDate','route','dueItemCount','createdAt','read'])"));
+  assert.ok(otherNotificationBranches.includes("newData.child('recipientUid').val() === $recipientUid"));
+  assert.ok(!otherNotificationBranches.includes("(!newData.child('recipientUid').exists() || newData.child('recipientUid').val() === $recipientUid)"));
+  assert.ok(dueBranch.includes("newData.child('read').val() === true && newData.child('readAt').isNumber()"));
 });
+
 
 test("the financial data node remains closed to direct client reads and writes", () => {
   assert.equal(rules.financial[".read"], false);
