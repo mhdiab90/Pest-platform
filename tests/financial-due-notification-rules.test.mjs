@@ -13,7 +13,7 @@ test("financial due notification can only be marked read by its own recipient", 
   assert.match(write, /auth\.uid === \$recipientUid/);
   assert.match(write, /data\.exists\(\) && newData\.exists\(\)/);
   assert.match(write, /data\.child\('type'\)\.val\(\) === 'financialDueCollection'/);
-  assert.match(write, /data\.child\('read'\)\.val\(\) === false/);
+  assert.match(write, /data\.child\('read'\)\.val\(\) !== true/);
   assert.match(write, /newData\.child\('read'\)\.val\(\) === true/);
   assert.match(write, /newData\.child\('readAt'\)\.isNumber\(\)/);
 });
@@ -32,7 +32,7 @@ test("financial due notification content and routing fields remain immutable", (
 
 test("financial due notification validation matches the scheduled Worker payload", () => {
   const validate = notificationRule[".validate"];
-  for (const field of ["id", "type", "recipientUid", "title", "description", "dueDate", "route", "dueItemCount", "createdAt", "read", "readAt"]) {
+  for (const field of ["id", "type", "title", "description", "dueDate", "route", "dueItemCount", "createdAt", "read", "readAt"]) {
     assert.ok(validate.includes("'" + field + "'"), "required notification field missing: " + field);
   }
   assert.ok(validate.includes("newData.child('route').val() === 'financialDueCollections'"));
@@ -47,7 +47,8 @@ test("financial due notification validation accepts initial unread and later rea
   assert.ok(validate.includes("!newData.child('readAt').exists()"));
   assert.ok(validate.includes("newData.child('read').val() === true"));
   assert.ok(validate.includes("newData.child('readAt').isNumber()"));
-  assert.ok(validate.includes("newData.hasChildren(['id','type','recipientUid','title','description','dueDate','route','dueItemCount','createdAt','read'])"));
+  assert.ok(validate.includes("newData.hasChildren(['id','type','title','description','dueDate','route','dueItemCount','createdAt','read'])"));
+  assert.ok(validate.includes("(!newData.child('recipientUid').exists() || newData.child('recipientUid').val() === $recipientUid)"));
 });
 
 test("recipient can mark a legacy due notification without recipientUid as read", () => {
@@ -55,7 +56,7 @@ test("recipient can mark a legacy due notification without recipientUid as read"
   const validate = notificationRule[".validate"];
   const dueBranch = validate.slice(validate.lastIndexOf("(newData.child('type').val() === 'financialDueCollection'"));
   const otherNotificationBranches = validate.slice(0, validate.lastIndexOf("(newData.child('type').val() === 'financialDueCollection'"));
-  assert.match(write, /auth\\.uid === \\$recipientUid/);
+  assert.match(write, /auth\.uid === \$recipientUid/);
   assert.ok(write.includes("newData.child('recipientUid').val() === data.child('recipientUid').val()"));
   assert.ok(write.includes("data.child('read').val() !== true"));
   assert.ok(dueBranch.includes("(!newData.child('recipientUid').exists() || newData.child('recipientUid').val() === $recipientUid)"));
