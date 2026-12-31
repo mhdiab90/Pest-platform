@@ -3919,6 +3919,7 @@ const renderJournal = function() {
    const account=posting.find(a=>String(a.code)===String(line.accountCode))||{};
    const analyticType=analyticTypeForAccount(account,line);
    const pickerKey="journal-entry-"+String(line.id||index);
+   const chequeMatchKey=String(index)+'|'+String(line.checkNumber||'').trim(),chequeMatch=journalChequeMatches[chequeMatchKey]||null;
    const invoiceControlAccount=(analyticType==="customer"&&String(line.accountCode)==="1210")||(analyticType==="vendor"&&String(line.accountCode)==="281"),chequeAccount=["1130","2140"].includes(String(line.accountCode))||Boolean(account.isChequeAccount||account.chequeAccount||/شيك|cheque|check/i.test(String(account.name||""))),dueTracked=isDueTrackedAccount(account,line)||chequeAccount;
     const linkedInvoiceChoices=invoiceControlAccount?partyInvoiceOptions(analyticType,line.partyId):[];
     return h('div',{key:index,className:'grid gap-2 rounded-xl bg-slate-50 p-2 border min-w-[1840px] items-end',style:{gridTemplateColumns:'minmax(440px,2.5fr) minmax(135px,1.1fr) 92px 92px minmax(160px,1.3fr) minmax(180px,1.4fr) minmax(165px,1.3fr) minmax(145px,1fr) minmax(145px,1fr) 58px'}},
@@ -3928,10 +3929,13 @@ const renderJournal = function() {
       h('div',{className:'min-w-0 flex-1'},searchablePickerWithAdd('الحساب',line.accountCode,function(v){updateJournalLineAccount(index,v);},posting.map(function(a){return {value:a.code,label:a.code+' — '+a.name};}),'chartOfAccounts',pickerKey+'-account')),
       String(line.accountCode||'')==='1120'?h('div',{className:'shrink-0 flex items-end gap-1'},
        h('div',{style:{width:'126px'}},field('رقم الشيك',line.checkNumber||'',function(v){updateJ(index,'checkNumber',v);})),
-       button(journalChequeMatchLoading[String(index)+'|'+String(line.checkNumber||'').trim()]?'...':'فحص',function(){void checkJournalLineCheque(index);},'muted',Boolean(journalChequeMatchLoading[String(index)+'|'+String(line.checkNumber||'').trim()])||!String(line.checkNumber||'').trim())
+       button(journalChequeMatchLoading[String(index)+'|'+String(line.checkNumber||'').trim()]?'...':'فحص',function(){void checkJournalLineCheque(index);},'muted',Boolean(journalChequeMatchLoading[String(index)+'|'+String(line.checkNumber||'').trim()])||!String(line.checkNumber||'').trim()),
+       chequeMatch?h('span',{className:'group relative inline-flex h-8 w-8 shrink-0 items-center justify-center self-end rounded-full border border-sky-300 bg-sky-50 text-sm font-extrabold text-sky-800 outline-none hover:bg-sky-100 focus:ring-2 focus:ring-sky-400',tabIndex:0,role:'note','aria-label':'عرض نتيجة فحص الشيك '+String(line.checkNumber||'').trim(),title:String(chequeMatch.message||'نتيجة فحص الشيك')},
+        '?',
+        h('span',{className:'pointer-events-none absolute bottom-full end-0 z-[90] mb-2 hidden w-80 max-w-[80vw] whitespace-normal rounded-xl border border-slate-200 bg-white p-3 text-right text-xs font-semibold leading-6 text-slate-800 shadow-2xl group-hover:block group-focus:block'},chequeMatch.message||'تم فحص الشيك',chequeMatch.sourceJournalNumber?h('span',{className:'mt-1 block border-t border-slate-100 pt-1 text-[11px] text-slate-500'},'القيد الأصلي: '+chequeMatch.sourceJournalNumber):null)
+       ):null
       ):null
-     ),
-     String(line.accountCode||'')==='1120'&&journalChequeMatches[String(index)+'|'+String(line.checkNumber||'').trim()]?h('div',{className:'mt-1 text-[11px] font-semibold text-emerald-700'},'تم فحص الشيك '+String(line.checkNumber||'').trim()+' — '+(journalChequeMatches[String(index)+'|'+String(line.checkNumber||'').trim()].message||'تمت مراجعة النتيجة')):null
+     )
     ),
     h('div',{className:'min-w-0'},field('البيان',line.description,function(v){updateJ(index,'description',v);})),
     h('div',{className:'pest-resizable-number'},field('مدين',line.debit,function(v){updateJ(index,'debit',v);},'number')),
@@ -9961,5 +9965,5 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
    if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',schedule); else schedule();
  })();
  window.PEST_FINANCE_MODULE=FinanceModule;
- window.PEST_FINANCE_MODULE_VERSION="20261231-bank-cheque-result-modal-v3";
+ window.PEST_FINANCE_MODULE_VERSION="20261231-cheque-result-hover-tip-v4";
 })();
