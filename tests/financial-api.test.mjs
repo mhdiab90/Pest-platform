@@ -4035,6 +4035,8 @@ test("additional bank analytic accounts can be added under bank control account 
 
 test("manual and bank-import cheque clearing links settlement journals to the original cheque issue", async () => {
   await invoke("GET","?resource=bootstrap");
+  write("chartOfAccounts/1130",{code:"1130",name:"شيكات واردة تحت التحصيل",type:"asset",nature:"debit",parentCode:"11",active:true});
+  write("chartOfAccounts/2140",{code:"2140",name:"شيكات صادرة لم تقدم للبنك",type:"liability",nature:"credit",parentCode:"21",active:true});
 
   const vendorId="VENDOR-CHEQUE-CLEAR-001";
   const customerId="CUSTOMER-CHEQUE-CLEAR-001";
@@ -4131,6 +4133,8 @@ test("manual and bank-import cheque clearing links settlement journals to the or
 
 test("bank Excel import automatically proposes cheque clearing and creates a linked posted journal", async () => {
   await invoke("GET","?resource=bootstrap");
+  write("chartOfAccounts/1130",{code:"1130",name:"شيكات واردة تحت التحصيل",type:"asset",nature:"debit",parentCode:"11",active:true});
+  write("chartOfAccounts/2140",{code:"2140",name:"شيكات صادرة لم تقدم للبنك",type:"liability",nature:"credit",parentCode:"21",active:true});
   const vendorId="VENDOR-CHEQUE-IMPORT-001";
   write("vendors/"+vendorId,{code:vendorId,name:"Bank Import Supplier",partyType:"vendor",active:true});
   write("parties/"+vendorId,{code:vendorId,name:"Bank Import Supplier",partyType:"vendor",active:true});
