@@ -20,7 +20,9 @@ test("finance screens use unique icons and retain all 17 IDs", () => {
 
 test("navigation order preserves route IDs, admin and selected-project conditions", () => {
   const start = shell.indexOf("const navGroups=[");
-  const nav = shell.slice(start, shell.indexOf("\n  ];", start) + 5);
+  const end = shell.indexOf("\n];", start);
+  assert.ok(end > start, "navigation block terminator is missing");
+  const nav = shell.slice(start, end + 3);
   for (const id of ["dashboard","financeGroup","financial","cashCustody","custodyStatement","statement","reports","pestCrmGroup","pestCrm","projectsGroup","projects","projectDetail","hrSalariesGroup","hr_payroll","hr_payroll_approval","hr_attendance","hr_adjustments","hr_benefits","hr_reports","hr_settings","communicationGroup","tasks","messages","announcements","master","settingsGroup","attachments","settings","profile","companySettings","aiSettings","adminGroup","userRequests","userManagement","userPermissions","auditLogs"]) assert.ok(nav.includes("id:'" + id + "'"));
   assert.match(nav, /isAdmin\?/);
   assert.match(nav, /selectedProjectCode\?/);
