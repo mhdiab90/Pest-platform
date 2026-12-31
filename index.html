@@ -1312,7 +1312,7 @@ function HrSalariesModuleSlot(props){
 }
 
 function FinanceModuleSlot(props){
-  const FINANCE_MODULE_BUILD='20261231-bank-cheque-line-check-v2';
+  const FINANCE_MODULE_BUILD='20261231-bank-cheque-result-modal-v3';
   const [FinanceModule,setFinanceModule]=useState(()=>window.PEST_FINANCE_MODULE_VERSION===FINANCE_MODULE_BUILD?window.PEST_FINANCE_MODULE:null);
   const [loadError,setLoadError]=useState('');
   useEffect(()=>{

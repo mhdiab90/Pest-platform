@@ -499,7 +499,7 @@ function FinanceModule(props){
  const [masterForm,setMasterForm]=React.useState({kind:'chartOfAccounts',code:'',name:'',type:'asset',nature:'debit',parentCode:'',isGroup:false,subledgerType:'',unit:'قطعة',groupCode:'',groupType:'other',itemType:'stock',version:'',projectCode:'',warehouseCode:'default',taxType:'vat',rate:'0',effectiveFrom:today()});
  const [journal,setJournal]=React.useState({id:'',date:today(),description:'',reference:'',checkNumber:'',invoiceNumber:'',documentNumber:'',currency:'EGP',lines:[{accountCode:'6100',description:'',debit:'',credit:'',costCenterId:'',partyType:'',partyId:''},{accountCode:'1110',description:'',debit:'',credit:'',costCenterId:'',partyType:'',partyId:''}]}),[journalAutoBalance,setJournalAutoBalance]=React.useState(null);
  const [journalFiles,setJournalFiles]=React.useState([]);
- const [journalChequeMatches,setJournalChequeMatches]=React.useState({}),[journalChequeMatchLoading,setJournalChequeMatchLoading]=React.useState({});
+ const [journalChequeMatches,setJournalChequeMatches]=React.useState({}),[journalChequeMatchLoading,setJournalChequeMatchLoading]=React.useState({}),[journalChequeNotice,setJournalChequeNotice]=React.useState(null);
  const [invoice,setInvoice]=React.useState({id:'',type:'purchase',date:today(),number:'',partyId:'',partyName:'',partyTaxNumber:'',currency:'EGP',taxCode:'VAT-IN-14',taxRate:'14',taxAmount:'',discount:'',projectCode:'',lines:[{description:'',kind:'stock',itemCode:'',quantity:'1',unit:'قطعة',unitPrice:'',discount:'',accountCode:'6100',incomeAccountCode:'4100',costCenterId:'',warehouseCode:'default'}]});
  const [invoiceTypeManuallySelected,setInvoiceTypeManuallySelected]=React.useState(false);
  const [invoiceFile,setInvoiceFile]=React.useState(null),[invoicePartySearch,setInvoicePartySearch]=React.useState(''),[cashPartySearch,setCashPartySearch]=React.useState(''),[statementPartySearch,setStatementPartySearch]=React.useState(''),[ocrSuggestions,setOcrSuggestions]=React.useState({party:null,items:[]}),[invoiceCodingModalOpen,setInvoiceCodingModalOpen]=React.useState(false),[cash,setCash]=React.useState({movementType:'customer_receipt',date:today(),amount:'',description:'',reference:'',documentNumber:'',linkedInvoiceId:'',partyType:'customer',partyId:'',partyName:'',employeeUid:'',employeeName:'',cashAccountCode:'1110',bankAccountCode:'1120',offsetAccountCode:'6100',taxAccountCode:'2110',projectCode:'',cashDirection:'out',currency:'EGP'});
@@ -3834,19 +3834,55 @@ const submitJournal=async()=>{
   )
  );
 const renderJournal = function() {
+  const applyJournalChequeNotice=editAfterClose=>{
+   const pending=journalChequeNotice;
+   if(!pending)return;
+   const currentLine=journal.lines[pending.index]||{};
+   if(String(currentLine.checkNumber||"").trim()!==pending.checkNumber){
+    setError("تغير رقم الشيك بعد الفحص؛ أغلق الرسالة وأعد الفحص على السطر الحالي.");
+    setJournalChequeNotice(null);
+    return;
+   }
+   if(Array.isArray(pending.proposedLines)){
+    setJournal(old=>{
+     const current=old.lines[pending.index]||{};
+     if(String(current.checkNumber||"").trim()!==pending.checkNumber)return old;
+     return Object.assign({},old,{lines:pending.proposedLines.map(line=>Object.assign({},line))});
+    });
+   }
+   if(pending.resetAutoBalance)setJournalAutoBalance(null);
+   const key=String(pending.index)+"|"+pending.checkNumber;
+   setJournalChequeMatches(old=>Object.assign({},old,{[key]:pending.match||{status:"unknown"}}));
+   setJournalChequeNotice(null);
+   if(editAfterClose){
+    setNotice("تم تطبيق نتيجة الفحص على مسودة القيد. يمكنك تعديل أي بيان أو حساب أو مبلغ أو مركز تكلفة أو طرف تحليلي، ثم اضغط «حفظ وإرسال للمراجعة».");
+    const editor=document.getElementById("pest-journal-form");
+    if(editor&&typeof editor.scrollIntoView==="function")editor.scrollIntoView({behavior:"smooth",block:"start"});
+   }else{
+    setNotice("تم تأكيد نتيجة فحص الشيك وإغلاق الرسالة. التعديلات على مسودة القيد فقط؛ لم يتم الحفظ أو الترحيل. استخدم «حفظ وإرسال للمراجعة» عند الانتهاء.");
+   }
+  };
   const checkJournalLineCheque=async index=>{
    const line=journal.lines[index]||{},checkNumber=String(line.checkNumber||"").trim();
    const debit=Number(line.debit||0),credit=Number(line.credit||0),direction=credit>0.005&&debit<=0.005?"out":debit>0.005&&credit<=0.005?"in":"";
    const amount=Number((direction==="out"?credit:direction==="in"?debit:0).toFixed(2)),key=String(index)+"|"+checkNumber;
-   if(!checkNumber){setJournalChequeMatches(old=>Object.assign({},old,{[key]:{status:"not_provided",message:"أدخل رقم الشيك أولًا."}}));return;}
-   if(!direction||amount<=0.005){setJournalChequeMatches(old=>Object.assign({},old,{[key]:{status:"direction_unknown",message:"حدد قيمة حركة البنك في المدين أو الدائن فقط."}}));return;}
+   const originalLines=(journal.lines||[]).map(row=>Object.assign({},row));
+   if(!checkNumber){
+    setJournalChequeNotice({index,checkNumber,direction,amount,match:{status:"not_provided",message:"أدخل رقم الشيك أولًا."},proposedLines:originalLines,resetAutoBalance:false});
+    return;
+   }
+   if(!direction||amount<=0.005){
+    setJournalChequeNotice({index,checkNumber,direction,amount,match:{status:"direction_unknown",message:"حدد قيمة حركة البنك في المدين أو الدائن فقط."},proposedLines:originalLines,resetAutoBalance:false});
+    return;
+   }
    setJournalChequeMatchLoading(old=>Object.assign({},old,{[key]:true}));
    try{
     const result=await api("","POST",{action:"lookupChequeMatch",checkNumber,direction,amount});
     const match=Object.assign({},result.match||{status:"unknown"},{message:result.message||""});
+    let proposedLines=originalLines,resetAutoBalance=false;
     if(match.status==="matched"){
      const clearSide=direction==="out"?"debit":"credit",linkedFields={linkedChequeJournalId:match.sourceJournalId,linkedChequeJournalNumber:match.sourceJournalNumber,linkedChequeAccountCode:match.accountCode,linkedChequeLineNo:match.sourceLineNo};
-     const oppositeRows=journal.lines.map((row,rowIndex)=>({line:row,index:rowIndex})).filter(item=>item.index!==index&&String(item.line.accountCode||"")!=="1120"&&Number(item.line[clearSide]||0)>0.005);
+     const oppositeRows=proposedLines.map((row,rowIndex)=>({line:row,index:rowIndex})).filter(item=>item.index!==index&&String(item.line.accountCode||"")!=="1120"&&Number(item.line[clearSide]||0)>0.005);
      const clearingMatches=oppositeRows.filter(item=>String(item.line.accountCode||"")===String(match.accountCode||"")&&Math.abs(Number(item.line[clearSide]||0)-amount)<=0.01);
      const candidateRows=oppositeRows.filter(item=>String(item.line.accountCode||"")!==String(match.accountCode||"")&&!item.line.linkedChequeJournalId);
      let preferredRows=candidateRows;
@@ -3854,35 +3890,27 @@ const renderJournal = function() {
      const exactRows=(clearingMatches.length?clearingMatches:preferredRows.filter(item=>Math.abs(Number(item.line[clearSide]||0)-amount)<=0.01));
      if(exactRows.length===1){
       const selectedIndex=exactRows[0].index;
-      setJournal(old=>{
-       if(!old.lines[index]||String(old.lines[index].checkNumber||"").trim()!==checkNumber)return old;
-       const lines=old.lines.map((row,rowIndex)=>{
-        if(rowIndex===index)return Object.assign({},row,linkedFields);
-        if(rowIndex===selectedIndex){const description=String(row.description||"").trim();return Object.assign({},row,{accountCode:match.accountCode,partyType:"",partyId:"",partyName:"",analyticPartyName:"",linkedInvoiceId:"",linkedInvoiceNumber:"",linkedInvoiceSourceType:"",checkNumber,...linkedFields,description:(description?description+" — ":"")+"تسوية الشيك "+checkNumber+" — القيد الأصلي "+match.sourceJournalNumber});}
-        return row;
-       });
-       return Object.assign({},old,{lines});
+      proposedLines=proposedLines.map((row,rowIndex)=>{
+       if(rowIndex===index)return Object.assign({},row,linkedFields);
+       if(rowIndex===selectedIndex){const description=String(row.description||"").trim();return Object.assign({},row,{accountCode:match.accountCode,partyType:"",partyId:"",partyName:"",analyticPartyName:"",linkedInvoiceId:"",linkedInvoiceNumber:"",linkedInvoiceSourceType:"",checkNumber,...linkedFields,description:(description?description+" — ":"")+"تسوية الشيك "+checkNumber+" — القيد الأصلي "+match.sourceJournalNumber});}
+       return row;
       });
       match.counterpartAction="updated";
-      match.message+=" تم تحويل الطرف المقابل إلى نفس حساب الشيك الأصلي "+String(match.accountCode||"")+" وربطه بالقيد الأصلي.";
+      match.message+=" تم اقتراح تحويل الطرف المقابل إلى نفس حساب الشيك الأصلي "+String(match.accountCode||"")+" وربطه بالقيد الأصلي.";
      }else if(!oppositeRows.length){
-      setJournal(old=>{
-       if(!old.lines[index]||String(old.lines[index].checkNumber||"").trim()!==checkNumber)return old;
-       const lines=old.lines.map((row,rowIndex)=>rowIndex===index?Object.assign({},row,linkedFields):row);
-       lines.push({accountCode:match.accountCode,debit:direction==="out"?amount:0,credit:direction==="in"?amount:0,description:"الطرف المقابل التلقائي لتسوية الشيك "+checkNumber,checkNumber,...linkedFields});
-       return Object.assign({},old,{lines});
-      });
-      setJournalAutoBalance(null);
+      proposedLines=proposedLines.map((row,rowIndex)=>rowIndex===index?Object.assign({},row,linkedFields):row);
+      proposedLines.push({accountCode:match.accountCode,debit:direction==="out"?amount:0,credit:direction==="in"?amount:0,description:"الطرف المقابل التلقائي لتسوية الشيك "+checkNumber,checkNumber,...linkedFields});
+      resetAutoBalance=true;
       match.counterpartAction="created";
-      match.message+=" تم إنشاء الطرف المقابل تلقائيًا بنفس القيمة على حساب الشيك الأصلي "+String(match.accountCode||"")+" وربطه بالقيد الأصلي.";
+      match.message+=" تم اقتراح إنشاء الطرف المقابل بنفس القيمة على حساب الشيك الأصلي "+String(match.accountCode||"")+" وربطه بالقيد الأصلي.";
      }else{
       match.status="matched_requires_review";
       match.message+=" تم العثور على الشيك، لكن لم يتم اختيار طرف مقابل تلقائيًا لتجنب تغيير سطر غير مطابق للمبلغ؛ راجع توزيع القيد.";
      }
     }
-    setJournalChequeMatches(old=>Object.assign({},old,{[key]:match}));
+    setJournalChequeNotice({index,checkNumber,direction,amount,match,proposedLines,resetAutoBalance});
    }catch(error){
-    setJournalChequeMatches(old=>Object.assign({},old,{[key]:{status:"lookup_error",message:"تعذر فحص رقم الشيك الآن: "+String(error&&error.message||error)}}));
+    setJournalChequeNotice({index,checkNumber,direction,amount,match:{status:"lookup_error",message:"تعذر فحص رقم الشيك الآن: "+String(error&&error.message||error)},proposedLines:originalLines,resetAutoBalance:false});
    }finally{
     setJournalChequeMatchLoading(old=>Object.assign({},old,{[key]:false}));
    }
@@ -3903,7 +3931,7 @@ const renderJournal = function() {
        button(journalChequeMatchLoading[String(index)+'|'+String(line.checkNumber||'').trim()]?'...':'فحص',function(){void checkJournalLineCheque(index);},'muted',Boolean(journalChequeMatchLoading[String(index)+'|'+String(line.checkNumber||'').trim()])||!String(line.checkNumber||'').trim())
       ):null
      ),
-     String(line.accountCode||'')==='1120'&&journalChequeMatches[String(index)+'|'+String(line.checkNumber||'').trim()]?h('div',{className:'mt-1 rounded-lg border px-2 py-1 text-[11px] '+(journalChequeMatches[String(index)+'|'+String(line.checkNumber||'').trim()].status==='matched'?'border-emerald-300 bg-emerald-50 text-emerald-900':journalChequeMatches[String(index)+'|'+String(line.checkNumber||'').trim()].status==='not_found'?'border-slate-200 bg-slate-50 text-slate-700':'border-amber-300 bg-amber-50 text-amber-900')},journalChequeMatches[String(index)+'|'+String(line.checkNumber||'').trim()].message||'نتيجة فحص الشيك',journalChequeMatches[String(index)+'|'+String(line.checkNumber||'').trim()].sourceJournalNumber?h('div',{className:'mt-1'},'القيد الأصلي: ',journalChequeMatches[String(index)+'|'+String(line.checkNumber||'').trim()].sourceJournalNumber):null):null
+     String(line.accountCode||'')==='1120'&&journalChequeMatches[String(index)+'|'+String(line.checkNumber||'').trim()]?h('div',{className:'mt-1 text-[11px] font-semibold text-emerald-700'},'تم فحص الشيك '+String(line.checkNumber||'').trim()+' — '+(journalChequeMatches[String(index)+'|'+String(line.checkNumber||'').trim()].message||'تمت مراجعة النتيجة')):null
     ),
     h('div',{className:'min-w-0'},field('البيان',line.description,function(v){updateJ(index,'description',v);})),
     h('div',{className:'pest-resizable-number'},field('مدين',line.debit,function(v){updateJ(index,'debit',v);},'number')),
@@ -3933,7 +3961,7 @@ const renderJournal = function() {
    journalFiles.length?h('div',{className:'space-y-2'},h('p',{className:'text-xs font-bold text-slate-600'},'عدد الملفات المختارة: '+journalFiles.length),...journalFiles.map((file,index)=>h('div',{key:String(file.name)+'-'+index,className:'flex items-center justify-between gap-2 rounded-lg border bg-white px-3 py-2 text-xs'},h('span',{className:'min-w-0 break-all'},file.name),button('إزالة',()=>setJournalFiles(previous=>previous.filter((_,i)=>i!==index)),'danger',busy)))):h('p',{className:'text-xs text-slate-500'},'لم يتم اختيار أي مرفقات بعد.'),
    h('p',{className:'text-xs text-slate-500'},'الحد الأقصى 20 MB لكل ملف. الأنواع المدعومة: PDF وJPG وPNG وWebP وDOC وDOCX وXLS وXLSX وCSV وTXT.')
   ));
-  const journalEditorPanel=panel('القيد اليومي','بيانات الرأس والسطور والمرفقات في نموذج واحد. راجع توازن القيد قبل إرساله للمراجعة.',h('div',{className:'pest-journal-form space-y-5'},headerSection,h('div',{className:'pest-journal-section-divider'}),linesSection,h('div',{className:'pest-journal-section-divider'}),attachmentsSection,totalsPanel));
+  const journalEditorPanel=panel('القيد اليومي','بيانات الرأس والسطور والمرفقات في نموذج واحد. راجع توازن القيد قبل إرساله للمراجعة.',h('div',{id:'pest-journal-form',className:'pest-journal-form space-y-5'},headerSection,h('div',{className:'pest-journal-section-divider'}),linesSection,h('div',{className:'pest-journal-section-divider'}),attachmentsSection,totalsPanel));
    const journalMap=new Map();
    documents.filter(function(x){return x.type==='journal';}).forEach(x=>journalMap.set(String(x.id),x));
    journalRecords.forEach(x=>journalMap.set(String(x.id),x));
@@ -4074,7 +4102,38 @@ const renderJournal = function() {
      )
     );
    })():null;
-  return h('div',{className:'space-y-4'},journalEditorPanel,accountFilterPanel,draftsPanel,modal,renderReviewJournalEditor());
+  const chequeNoticeModal=journalChequeNotice?(()=>{
+   const notice=journalChequeNotice,match=notice.match||{},account=posting.find(item=>String(item.code)===String(match.accountCode||""))||{};
+   const matched=match.status==="matched",needsReview=match.status==="matched_requires_review";
+   const statusClass=matched?"border-emerald-200 bg-emerald-50 text-emerald-900":needsReview?"border-amber-200 bg-amber-50 text-amber-900":match.status==="not_found"?"border-slate-200 bg-slate-50 text-slate-800":"border-rose-200 bg-rose-50 text-rose-900";
+   const directionLabel=notice.direction==="out"?"شيك صادر — خصم من البنك":notice.direction==="in"?"شيك وارد — إضافة إلى البنك":"اتجاه الحركة غير محدد";
+   const counterpartLabel=match.counterpartAction==="updated"?"سيتم تعديل الطرف المقابل الموجود ليستخدم حساب الشيك الأصلي.":match.counterpartAction==="created"?"سيتم إنشاء سطر للطرف المقابل على حساب الشيك الأصلي.":needsReview?"لم يتم تعديل الطرف المقابل؛ راجع توزيع القيد يدويًا.":"لا توجد تغييرات مقترحة على سطور القيد.";
+   return h('div',{className:'fixed inset-0 z-[240] flex items-center justify-center bg-slate-950/70 p-3 sm:p-5 no-print',role:'dialog','aria-modal':'true'},
+    h('section',{className:'w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl',onClick:event=>event.stopPropagation()},
+     h('header',{className:'sticky top-0 z-10 rounded-t-2xl border-b bg-slate-900 px-4 py-3 text-white'},
+      h('div',{className:'min-w-0'},h('h3',{className:'font-extrabold text-base'},'نتيجة فحص الشيك'),h('p',{className:'mt-1 text-xs text-slate-300'},'راجع بيانات المطابقة المقترحة قبل تطبيقها على مسودة القيد.'))
+     ),
+     h('div',{className:'space-y-3 p-4'},
+      h('div',{className:'rounded-xl border px-3 py-2 text-sm font-bold '+statusClass},match.status==="matched"?"تم العثور على الشيك المفتوح":needsReview?"تم العثور على الشيك — يلزم مراجعة الطرف المقابل":match.status==="not_found"?"لم يتم العثور على شيك مفتوح":match.status==="amount_mismatch"?"مبلغ الحركة لا يطابق الرصيد المفتوح":match.status==="already_settled"?"الشيك مغلق بالفعل":match.status==="pending_review"?"الشيك مرتبط بحركة أخرى بانتظار المراجعة":"نتيجة الفحص تحتاج إلى مراجعة"),
+      h('p',{className:'text-sm leading-6 text-slate-700 whitespace-pre-wrap'},match.message||'لا توجد تفاصيل إضافية من الفحص.'),
+      h('div',{className:'grid grid-cols-1 sm:grid-cols-2 gap-2'},
+       h('div',{className:'rounded-lg border bg-slate-50 p-3'},h('div',{className:'text-[11px] text-slate-500'},'رقم الشيك'),h('div',{className:'mt-1 font-extrabold text-slate-900 break-all'},notice.checkNumber||'—')),
+       h('div',{className:'rounded-lg border bg-slate-50 p-3'},h('div',{className:'text-[11px] text-slate-500'},'قيمة حركة البنك'),h('div',{className:'mt-1 font-extrabold text-slate-900'},fmt(notice.amount||0)+' جنيه')),
+       h('div',{className:'rounded-lg border bg-slate-50 p-3'},h('div',{className:'text-[11px] text-slate-500'},'نوع الحركة'),h('div',{className:'mt-1 font-bold text-slate-900'},directionLabel)),
+       h('div',{className:'rounded-lg border bg-slate-50 p-3'},h('div',{className:'text-[11px] text-slate-500'},'حساب الشيك الأصلي'),h('div',{className:'mt-1 font-bold text-slate-900'},match.accountCode?(String(match.accountCode)+' — '+String(account.name||'حساب الشيك')):'—')),
+       match.sourceJournalNumber?h('div',{className:'rounded-lg border bg-slate-50 p-3'},h('div',{className:'text-[11px] text-slate-500'},'رقم القيد الأصلي'),h('div',{className:'mt-1 font-bold text-slate-900'},String(match.sourceJournalNumber))):null,
+       match.partyName?h('div',{className:'rounded-lg border bg-slate-50 p-3'},h('div',{className:'text-[11px] text-slate-500'},'الطرف المرتبط'),h('div',{className:'mt-1 font-bold text-slate-900'},String(match.partyName))):null
+      ),
+      h('div',{className:'rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm leading-6 text-blue-900'},h('div',{className:'font-bold'},'الإجراء المقترح'),h('p',{className:'mt-1'},counterpartLabel),h('p',{className:'mt-2 text-xs'},'اختيار «إغلاق» أو «تعديل» يطبّق نتيجة الفحص على مسودة القيد فقط. لن يتم الحفظ أو الترحيل حتى تضغط زر «حفظ وإرسال للمراجعة».'))
+     ),
+     h('footer',{className:'sticky bottom-0 flex flex-wrap items-center justify-between gap-2 border-t bg-white p-3'},
+      button('تعديل',()=>applyJournalChequeNotice(true),'muted'),
+      button('إغلاق',()=>applyJournalChequeNotice(false),'primary')
+     )
+    )
+   );
+  })():null;
+  return h('div',{className:'space-y-4'},journalEditorPanel,accountFilterPanel,draftsPanel,modal,renderReviewJournalEditor(),chequeNoticeModal);
  };
  const renderInvoices = function() {
   const eligibleVatCodes=rows(master.taxCodes).filter(x=>x.taxType===vatTypeForInvoice(invoice.type)&&x.active!==false&&(!x.effectiveFrom||!invoice.date||String(x.effectiveFrom)<=String(invoice.date)));
@@ -9902,5 +9961,5 @@ const renderReports=()=>panel('القوائم والتقارير المالية'
    if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',schedule); else schedule();
  })();
  window.PEST_FINANCE_MODULE=FinanceModule;
- window.PEST_FINANCE_MODULE_VERSION="20261231-bank-cheque-line-check-v2";
+ window.PEST_FINANCE_MODULE_VERSION="20261231-bank-cheque-result-modal-v3";
 })();
