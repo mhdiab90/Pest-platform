@@ -2,38 +2,60 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const css = readFileSync(new URL("../assets/pest-ui-modern-theme.css", import.meta.url), "utf8");
+const shell = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+const theme = readFileSync(new URL("../assets/pest-ui-theme.css", import.meta.url), "utf8");
 const webBuild = readFileSync(new URL("../scripts/build-web.mjs", import.meta.url), "utf8");
 const mobileBuild = readFileSync(new URL("../scripts/build-mobile.mjs", import.meta.url), "utf8");
 const netlifyConfig = readFileSync(new URL("../netlify.toml", import.meta.url), "utf8");
 
-test("modern visual layer follows the live brand color and stays inside workspace content", () => {
-  assert.match(css, /--ui-brand:\s*var\(--brand/);
-  assert.match(css, /\.app-workspace\s*\{/);
-  assert.match(css, /\.app-workspace button:focus-visible/);
-  assert.match(css, /table:not\(\.pest-finance-table\):not\(\.pest-grid-enhanced\)/);
-  assert.doesNotMatch(css, /(^|\n)\s*(?:body|header|button|table)\s*\{/m);
-  assert.doesNotMatch(css, /(^|\n)\s*\.app-(?:shell-header|sidebar|top-navigation|nav-parent|nav-child)\b/m);
-  assert.doesNotMatch(css, /\.app-workspace details\.app-collapsible\s*\{/);
+test("finance screens use unique icons and retain all 17 IDs", () => {
+  const start = shell.indexOf("const FINANCE_SCREENS=");
+  const finance = shell.slice(start, shell.indexOf("];", start) + 2);
+  const ids = [...finance.matchAll(/id:'([^']+)'/g)].map(m => m[1]);
+  const icons = [...finance.matchAll(/icon:'([^']+)'/g)].map(m => m[1]);
+  assert.equal(ids.length, 17);
+  assert.equal(new Set(ids).size, 17);
+  assert.equal(new Set(icons).size, 17);
 });
 
-test("web and Android builds include the modern theme after the existing shared theme", () => {
-  assert.match(webBuild, /pest-ui-modern-theme\.css\?v=20261231-2/);
-  assert.match(webBuild, /assets\/pest-ui-modern-theme\.css/);
-  assert.ok(webBuild.indexOf("sharedThemeLink") < webBuild.indexOf("modernThemeLink"));
-  assert.match(mobileBuild, /pest-ui-modern-theme\.css\?v=20261231-2/);
-  assert.match(mobileBuild, /copyFile\('assets\/pest-ui-modern-theme\.css', 'www\/assets\/pest-ui-modern-theme\.css'\)/);
-  assert.ok(mobileBuild.indexOf("sharedThemeLink") < mobileBuild.indexOf("modernThemeLink"));
+test("navigation order preserves route IDs, admin and selected-project conditions", () => {
+  const start = shell.indexOf("const navGroups=[");
+  const nav = shell.slice(start, shell.indexOf("\n  ];", start) + 5);
+  for (const id of ["dashboard","financeGroup","financial","cashCustody","custodyStatement","statement","reports","pestCrmGroup","pestCrm","projectsGroup","projects","projectDetail","hrSalariesGroup","hr_payroll","hr_payroll_approval","hr_attendance","hr_adjustments","hr_benefits","hr_reports","hr_settings","communicationGroup","tasks","messages","announcements","master","settingsGroup","attachments","settings","profile","companySettings","aiSettings","adminGroup","userRequests","userManagement","userPermissions","auditLogs"]) assert.ok(nav.includes("id:'" + id + "'"));
+  assert.match(nav, /isAdmin\?/);
+  assert.match(nav, /selectedProjectCode\?/);
 });
 
+test("header centers search and keeps all original controls in three groups", () => {
+  const start = shell.indexOf("<header className={'app-shell-header");
+  const header = shell.slice(start, shell.indexOf("</header>", start));
+  assert.match(header, /app-shell-center-search/);
+  assert.equal((header.match(/app-action-cluster /g) || []).length, 3);
+  for (const marker of ['data-header-popover="notifications"','data-header-popover="presence"','data-header-popover="theme"','data-header-popover="user"','toggleNavigationMode','toggleDesktopNavigation','toggleMobileHeaderSize','toggleMobileNavigation','setLang','setTheme','onClick={logout}','globalSearch']) assert.ok(header.includes(marker), "missing header control " + marker);
+});
 
-test("modern theme styles actual Pest Platform workspace cards and primary buttons", () => {
-  const app = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-  assert.match(app, /rounded-2xl border border-slate-200 bg-white/);
-  assert.match(css, /\.app-workspace section\.bg-white/);
-  assert.match(css, /\.app-workspace \.bg-white\.rounded-xl\.border/);
-  assert.match(css, /button\[class\*="bg-blue-"\]/);
-  assert.match(css, /background:[\s\S]*linear-gradient/);
+test("shell-overhaul styles actual header, sidebar, launcher and dashboard components", () => {
+  assert.match(shell, /<style id="pest-modern-shell-overhaul">/);
+  for (const selector of [".app-shell-header",".app-shell-center-search",".app-action-cluster",".app-sidebar",".app-launcher-app-grid",".app-launcher-app",".app-dashboard-kpi"]) assert.ok(shell.includes(selector));
+  assert.match(shell, /white-space:\s*nowrap\s*!important/);
+});
+
+test("workspace theme retains original font scale and active brand color", () => {
+  assert.doesNotMatch(theme, /font-size\s*:/);
+  assert.match(theme, /var\(--brand/);
+  assert.match(theme, /\.app-workspace details\.app-collapsible/);
+  assert.match(theme, /\.app-workspace input:focus/);
+  assert.match(theme, /pest-statement-table/);
+  assert.match(theme, /overflow-x:hidden!important/);
+  assert.match(theme, /white-space:normal!important/);
+  assert.doesNotMatch(theme, /\.app-(?:shell-header|sidebar|top-navigation|nav-parent|nav-child)/);
+});
+
+test("web and Android builds load the shared theme; Netlify builds web-dist", () => {
+  assert.match(webBuild, /pest-ui-theme\.css\?v=20261231-5/);
+  assert.match(mobileBuild, /pest-ui-theme\.css\?v=20261231-5/);
+  assert.match(mobileBuild, /copyFile\('assets\/pest-ui-theme\.css', 'www/assets\/pest-ui-theme\.css'\)/);
+  assert.doesNotMatch(webBuild + mobileBuild, /pest-ui-modern-theme\.css/);
   assert.match(netlifyConfig, /command = "npm run build:web"/);
   assert.match(netlifyConfig, /publish = "web-dist"/);
 });

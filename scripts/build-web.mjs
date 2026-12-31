@@ -12,7 +12,7 @@ const requiredAssets = [
   "firebase-messaging-sw.js"
 ];
 
-for (const file of ["index.html", ...requiredAssets, "assets/icon.png", "assets/pest-logo-horizontal.webp", "assets/pest-ui-theme.css", "assets/pest-ui-modern-theme.css"]) {
+for (const file of ["index.html", ...requiredAssets, "assets/icon.png", "assets/pest-logo-horizontal.webp", "assets/pest-ui-theme.css"]) {
   try {
     await access(file);
   } catch {
@@ -209,16 +209,10 @@ html = html.replace(
   '<link rel="preload" as="style" href="$1" onload="this.onload=null;this.rel=\'stylesheet\'" />'
 );
 
-const sharedThemeLink = '<link rel="stylesheet" href="./assets/pest-ui-theme.css?v=20261201-4">';
+const sharedThemeLink = '<link rel="stylesheet" href="./assets/pest-ui-theme.css?v=20261231-5">';
 if (!html.includes("pest-ui-theme.css")) {
   if (!html.includes("</head>")) throw new Error("Could not find </head> while adding the shared UI theme.");
   html = html.replace("</head>", "  " + sharedThemeLink + "\n</head>");
-}
-
-const modernThemeLink = '<link rel="stylesheet" href="./assets/pest-ui-modern-theme.css?v=20261231-2">';
-if (!html.includes("pest-ui-modern-theme.css")) {
-  if (!html.includes("</head>")) throw new Error("Could not find </head> while adding the modern UI theme.");
-  html = html.replace("</head>", "  " + modernThemeLink + "\n</head>");
 }
 
 await rm(outputDirectory, { recursive: true, force: true });

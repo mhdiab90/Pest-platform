@@ -1153,6 +1153,274 @@
   .app-workspace .pest-finance-table.pest-statement-table tbody td{font-size:12px!important;padding:9px 8px!important}
 }
 </style>
+<link rel="stylesheet" href="./assets/pest-ui-theme.css?v=20261231-5">
+<style id="pest-modern-shell-overhaul">
+/* ==========================================================================
+   PEST PLATFORM — COMPLETE VISUAL OVERHAUL (SHELL, NAV, CARDS & 1-LINE ROWS)
+   - Zero font-size changes (preserves exact original font scale)
+   - Preserves dynamic user color picker (--brand, --brand-hover, --brand-soft)
+   - Prevents table rows from wrapping onto two lines
+   ========================================================================== */
+
+/* 1. الهيدر العلوي الحديث (Floating Glass Command Bar) */
+.app-shell-header {
+  position: sticky !important;
+  top: 0;
+  z-index: 90;
+  padding: 8px 18px !important;
+  gap: 14px !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid color-mix(in srgb, var(--brand) 22%, rgba(148,163,184,.25)) !important;
+  box-shadow: 0 4px 20px -4px rgba(15, 23, 42, 0.1) !important;
+}
+
+.app-shell-brand {
+  padding: 4px 10px 4px 6px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.app-shell-center-search {
+  position: relative;
+  flex: 1 1 320px;
+  max-width: 460px;
+  margin-inline: auto;
+}
+.app-shell-center-search input {
+  width: 100% !important;
+  height: 38px;
+  padding-inline: 36px 14px !important;
+  border-radius: 999px !important;
+  border: 1px solid rgba(148, 163, 184, 0.32) !important;
+  background: rgba(255, 255, 255, 0.95) !important;
+  color: #0f172a !important;
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.05), 0 2px 8px rgba(15, 23, 42, 0.06);
+  transition: all 0.18s ease;
+}
+.app-shell-center-search input:focus {
+  background: #ffffff !important;
+  border-color: var(--brand) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 22%, transparent) !important;
+}
+.app-shell-center-search > i {
+  position: absolute;
+  inset-inline-start: 13px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #64748b;
+  pointer-events: none;
+}
+
+.app-shell-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px !important;
+}
+.app-action-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+.app-action-cluster button,
+.app-shell-actions > button {
+  border-radius: 10px !important;
+  transition: transform 0.15s ease, background-color 0.15s ease !important;
+}
+.app-action-cluster button:hover {
+  transform: translateY(-1px);
+}
+
+/* 2. القائمة الجانبية العائمة ومربعات الأيقونات الحديثة (Floating Sidebar + Icon Tiles) */
+.app-sidebar {
+  margin: 10px 10px 10px 0 !important;
+  padding: 12px 10px !important;
+  border-radius: 18px !important;
+  border: 1px solid color-mix(in srgb, var(--brand) 18%, #dbe3ee) !important;
+  box-shadow: 0 10px 30px -8px rgba(15, 23, 42, 0.08) !important;
+}
+[dir="ltr"] .app-sidebar {
+  margin: 10px 0 10px 10px !important;
+}
+
+.app-sidebar .app-nav-parent,
+.app-sidebar .nav-btn {
+  border-radius: 12px !important;
+  padding: 8px 10px !important;
+  margin-bottom: 4px;
+  border: 1px solid transparent !important;
+  background: rgba(255, 255, 255, 0.62) !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+.app-sidebar .app-nav-parent > span > i,
+.app-sidebar .nav-btn > i,
+.app-nav-grid-top .app-nav-parent > span > i,
+.app-nav-grid-top .nav-btn > i {
+  display: inline-grid !important;
+  place-items: center;
+  width: 30px !important;
+  height: 30px !important;
+  flex: 0 0 30px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--brand) 13%, #ffffff);
+  color: var(--brand);
+  box-shadow: 0 2px 5px color-mix(in srgb, var(--brand) 12%, transparent);
+  transition: all 0.18s ease;
+}
+
+.app-sidebar .app-nav-parent[aria-expanded="true"],
+.app-sidebar .nav-btn.active {
+  background: linear-gradient(115deg, var(--brand), var(--brand-hover)) !important;
+  color: #ffffff !important;
+  border-color: var(--brand) !important;
+  box-shadow: 0 6px 16px -4px color-mix(in srgb, var(--brand) 48%, transparent) !important;
+}
+.app-sidebar .app-nav-parent[aria-expanded="true"] *,
+.app-sidebar .nav-btn.active * {
+  color: #ffffff !important;
+}
+.app-sidebar .app-nav-parent[aria-expanded="true"] > span > i,
+.app-sidebar .nav-btn.active > i {
+  background: rgba(255, 255, 255, 0.22) !important;
+  box-shadow: none !important;
+}
+
+.app-sidebar .app-nav-children {
+  margin: 4px 10px 8px 4px !important;
+  padding: 6px !important;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.55);
+  border-inline-start: 2px solid var(--brand) !important;
+}
+.app-sidebar .app-nav-child {
+  border-radius: 9px !important;
+  padding: 7px 9px !important;
+  margin-bottom: 2px;
+}
+.app-sidebar .app-nav-child > i {
+  color: var(--brand);
+  opacity: 0.85;
+}
+.app-sidebar .app-nav-child.active {
+  background: var(--brand-soft) !important;
+  color: var(--brand-hover) !important;
+  border: 1px solid color-mix(in srgb, var(--brand) 30%, #ffffff) !important;
+  box-shadow: inset 3px 0 0 var(--brand) !important;
+}
+
+/* التوافق الكامل مع الثيمات الصلبة الملونة (Solid Themes) */
+:root[data-theme-mode="solid"] .app-sidebar .app-nav-parent,
+:root[data-theme-mode="solid"] .app-sidebar .nav-btn {
+  background: rgba(255, 255, 255, 0.12) !important;
+  border-color: rgba(255, 255, 255, 0.18) !important;
+}
+:root[data-theme-mode="solid"] .app-sidebar .app-nav-parent > span > i,
+:root[data-theme-mode="solid"] .app-sidebar .nav-btn > i {
+  background: rgba(255, 255, 255, 0.2) !important;
+  color: #ffffff !important;
+}
+:root[data-theme-mode="solid"] .app-sidebar .app-nav-parent[aria-expanded="true"],
+:root[data-theme-mode="solid"] .app-sidebar .nav-btn.active {
+  background: #ffffff !important;
+  color: var(--brand-hover) !important;
+}
+:root[data-theme-mode="solid"] .app-sidebar .app-nav-parent[aria-expanded="true"] *,
+:root[data-theme-mode="solid"] .app-sidebar .nav-btn.active * {
+  color: var(--brand-hover) !important;
+}
+:root[data-theme-mode="solid"] .app-sidebar .app-nav-parent[aria-expanded="true"] > span > i,
+:root[data-theme-mode="solid"] .app-sidebar .nav-btn.active > i {
+  background: var(--brand-soft) !important;
+}
+:root[data-theme-mode="solid"] .app-sidebar .app-nav-children {
+  background: rgba(15, 23, 42, 0.16);
+  border-inline-start-color: rgba(255, 255, 255, 0.75) !important;
+}
+:root[data-theme-mode="solid"] .app-sidebar .app-nav-child > i {
+  color: rgba(255, 255, 255, 0.9);
+}
+:root[data-theme-mode="solid"] .app-sidebar .app-nav-child.active > i {
+  color: var(--brand-hover) !important;
+}
+
+/* 3. تحويل شاشة التطبيقات الرئيسية (App Launcher Bento Cards) */
+.app-launcher-app-grid {
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)) !important;
+  gap: 16px !important;
+}
+.app-launcher-app {
+  position: relative;
+  overflow: hidden;
+  min-height: 148px !important;
+  border-radius: 20px !important;
+  border: 1px solid color-mix(in srgb, var(--launcher-accent) 20%, #e2e8f0) !important;
+  background: linear-gradient(160deg, #ffffff 0%, color-mix(in srgb, var(--launcher-accent) 6%, #ffffff) 100%) !important;
+  box-shadow: 0 6px 20px -6px rgba(15, 23, 42, 0.08) !important;
+  transition: transform 0.2s cubic-bezier(.4,0,.2,1), box-shadow 0.2s ease, border-color 0.2s ease !important;
+}
+.app-launcher-app::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  inset-inline: 0;
+  height: 4px;
+  background: var(--launcher-accent);
+}
+.app-launcher-app:hover {
+  transform: translateY(-5px) !important;
+  border-color: var(--launcher-accent) !important;
+  box-shadow: 0 16px 32px -10px color-mix(in srgb, var(--launcher-accent) 32%, rgba(15,23,42,.12)) !important;
+}
+.app-launcher-app-icon {
+  width: 62px !important;
+  height: 62px !important;
+  border-radius: 18px !important;
+  background: linear-gradient(135deg, var(--launcher-accent), color-mix(in srgb, var(--launcher-accent) 78%, #000)) !important;
+  color: #ffffff !important;
+  box-shadow: 0 8px 18px -4px color-mix(in srgb, var(--launcher-accent) 45%, transparent);
+}
+
+/* 4. كروت لوحة المؤشرات (Dashboard KPIs) */
+.app-dashboard-kpi {
+  border-radius: 16px !important;
+  border: 1px solid #e2e8f0 !important;
+  background: #ffffff !important;
+  box-shadow: 0 4px 16px -4px rgba(15, 23, 42, 0.06) !important;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease !important;
+}
+.app-dashboard-kpi:hover {
+  transform: translateY(-3px);
+  border-color: var(--brand) !important;
+  box-shadow: 0 12px 26px -8px color-mix(in srgb, var(--brand) 24%, rgba(15,23,42,.1)) !important;
+}
+
+/* 5. تثبيت صفوف الجداول على سطر واحد ومنع الالتفاف مع الحفاظ على حجم الخط الأصلي */
+.app-workspace table tbody tr {
+  white-space: nowrap !important;
+}
+.app-workspace .app-table-scroll td,
+.app-workspace .pest-finance-table-wrap td,
+.app-workspace table.pest-grid-enhanced td,
+.app-workspace .app-table-scroll th,
+.app-workspace .pest-finance-table-wrap th,
+.app-workspace table.pest-grid-enhanced th {
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  word-break: normal !important;
+  overflow-wrap: normal !important;
+}
+.app-workspace table td .flex,
+.app-workspace table td [class*="space-x"] {
+  flex-wrap: nowrap !important;
+}
+</style>
 </head>
 <body class="bg-gray-100 min-h-screen">
   <div id="root"><div class="min-h-screen grid place-items-center text-slate-600">Loading…</div></div>
@@ -7476,18 +7744,72 @@ function App(){
     return {...t,runningBalance:custodyStatementRunning};
   }).filter(t=>!custodyStatementSearch.trim()||includesText([t.date,t.type,t.description,t.reference,t.projectCode,t.counterparty,t.counterpartyName,t.createdByName].join(' '),custodyStatementSearch.trim()));
   const custodyStatementStatusLabel=status=>status==='approved'?(rtl?'معتمدة':'Approved'):status==='rejected'?(rtl?'مرفوضة':'Rejected'):(rtl?'معلقة':'Pending');
-  const FINANCE_SCREENS=[{id:'fin:overview',label:'ملخص مالي',icon:'fa-circle-dot'},{id:'fin:journal',label:'القيود اليومية',icon:'fa-circle-dot'},{id:'fin:openingBalances',label:'الأرصدة الافتتاحية',icon:'fa-circle-dot'},{id:'fin:review',label:'المراجعة والاعتماد',icon:'fa-circle-dot'},{id:'fin:smartClosingReview',label:'الإقفال والمراجعة الذكية',icon:'fa-circle-dot'},{id:'fin:invoices',label:'فواتير العملاء والموردين',icon:'fa-circle-dot'},{id:'fin:assignments',label:'الإجراءات المحولة إليّ',icon:'fa-circle-dot'},{id:'fin:partyStatements',label:'كشوف الحسابات والأطراف',icon:'fa-circle-dot'},{id:'fin:partnerCurrent',label:'جاري الشركاء',icon:'fa-circle-dot'},{id:'fin:masters',label:'دليل الأكواد والبيانات الأساسية',icon:'fa-circle-dot'},{id:'fin:inventory',label:'حركة المخزن',icon:'fa-circle-dot'},{id:'fin:cash',label:'الخزينة والتحصيل والسداد',icon:'fa-circle-dot'},{id:'fin:bank',label:'كشوف البنوك',icon:'fa-circle-dot'},{id:'fin:tax',label:'الضرائب',icon:'fa-circle-dot'},{id:'fin:accountAnalysis',label:'تحليل الحسابات',icon:'fa-circle-dot'},{id:'fin:reports',label:'القوائم المالية',icon:'fa-circle-dot'},{id:'fin:legacyImport',label:'استيراد أرشيف القيود',icon:'fa-circle-dot'}];
+  const FINANCE_SCREENS=[
+  {id:'fin:overview',label:'ملخص مالي',icon:'fa-chart-line'},
+  {id:'fin:journal',label:'القيود اليومية',icon:'fa-book-journal-whills'},
+  {id:'fin:openingBalances',label:'الأرصدة الافتتاحية',icon:'fa-scale-unbalanced-flip'},
+  {id:'fin:review',label:'المراجعة والاعتماد',icon:'fa-clipboard-check'},
+  {id:'fin:smartClosingReview',label:'الإقفال والمراجعة الذكية',icon:'fa-shield-halved'},
+  {id:'fin:invoices',label:'فواتير العملاء والموردين',icon:'fa-file-invoice'},
+  {id:'fin:assignments',label:'الإجراءات المحولة إليّ',icon:'fa-share-from-square'},
+  {id:'fin:partyStatements',label:'كشوف الحسابات والأطراف',icon:'fa-address-book'},
+  {id:'fin:partnerCurrent',label:'جاري الشركاء',icon:'fa-user-tie'},
+  {id:'fin:masters',label:'دليل الأكواد والبيانات الأساسية',icon:'fa-sitemap'},
+  {id:'fin:inventory',label:'حركة المخزن',icon:'fa-boxes-stacked'},
+  {id:'fin:cash',label:'الخزينة والتحصيل والسداد',icon:'fa-cash-register'},
+  {id:'fin:bank',label:'كشوف البنوك',icon:'fa-building-columns'},
+  {id:'fin:tax',label:'الضرائب',icon:'fa-percent'},
+  {id:'fin:accountAnalysis',label:'تحليل الحسابات',icon:'fa-magnifying-glass-chart'},
+  {id:'fin:reports',label:'القوائم المالية',icon:'fa-table-columns'},
+  {id:'fin:legacyImport',label:'استيراد أرشيف القيود',icon:'fa-file-import'}
+];
  const navGroups=[
-    {id:'dashboard',label:tr('dashboard'),icon:'fa-gauge',tab:'dashboard'},
-    {id:'master',label:rtl?'دليل الأكواد والبيانات الأساسية':'Master Codes & Master Data',icon:'fa-database',tab:'master'},
-    {id:'pestCrmGroup',label:rtl?'إدارة المبيعات والعملاء':'Sales & Customer CRM',icon:'fa-handshake',children:[{id:'pestCrm',label:rtl?'PEST CRM — العملاء والعروض':'PEST CRM — Customers & Offers',icon:'fa-address-card'}]},
-    {id:'hrSalariesGroup',label:rtl?'الموارد البشرية والمرتبات':'HR and Salaries',icon:'fa-people-group',children:[{id:'hr_attendance',label:rtl?'الحضور والإجازات والانصراف':'Attendance, Leaves & Exit',icon:'fa-calendar-check'},{id:'hr_payroll',label:rtl?'المرتبات الفعلية':'Actual Payroll',icon:'fa-money-check-dollar'},{id:'hr_payroll_approval',label:rtl?'اعتماد المرتبات والمكافآت':'Payroll & Bonus Approval',icon:'fa-file-circle-check'},{id:'hr_benefits',label:rtl?'المزايا':'Benefits',icon:'fa-gift'},{id:'hr_adjustments',label:rtl?'إضافات وخصومات المرتبات':'Payroll Adjustments',icon:'fa-scale-balanced'},{id:'hr_settings',label:rtl?'البيانات الأساسية وقواعد المرتبات':'Employee Data & Payroll Rules',icon:'fa-sliders'},{id:'hr_reports',label:rtl?'تقارير المرتبات والإجازات':'Salary & Leave Reports',icon:'fa-id-card'}]},
-    {id:'projectsGroup',label:tr('projects'),icon:'fa-diagram-project',children:[{id:'projects',label:rtl?'قائمة المشروعات':'Project list',icon:'fa-list'},...(selectedProjectCode?[{id:'projectDetail',label:rtl?'ملف المشروع الحالي':'Current project file',icon:'fa-folder-open'}]:[])]},
-    {id:'financeGroup',label:rtl?'المالية':'Finance',icon:'fa-coins',children:[{id:'financial',label:rtl?'النظام المالي والمحاسبي':'Financial Accounting',icon:'fa-calculator'},{id:'statement',label:tr('statement'),icon:'fa-file-invoice-dollar'},{id:'cashCustody',label:rtl?'إدارة العهدة الشخصية':'Personal Cash Custody',icon:'fa-wallet'},{id:'custodyStatement',label:rtl?'كشف حساب العهد':'Custody Statement',icon:'fa-book-open'},{id:'reports',label:tr('reportCenter'),icon:'fa-chart-pie'}]},
-    {id:'communicationGroup',label:rtl?'التواصل والمهام':'Communication & Tasks',icon:'fa-comments',children:[{id:'messages',label:tr('messages'),icon:'fa-envelope'},{id:'tasks',label:rtl?'المهام':'Tasks',icon:'fa-list-check'},{id:'announcements',label:rtl?'الإعلانات العامة':'Global Announcements',icon:'fa-bullhorn'}]},
-    {id:'settingsGroup',label:tr('settings'),icon:'fa-sliders',children:[{id:'settings',label:rtl?'النسخ الاحتياطي والبيانات':'Backup & Data',icon:'fa-database'},{id:'attachments',label:rtl?'المرفقات':'Attachments',icon:'fa-paperclip'},{id:'profile',label:tr('profile'),icon:'fa-user-gear'},...(isAdmin?[{id:'companySettings',label:tr('companySettings'),icon:'fa-building'},{id:'aiSettings',label:rtl?'إعدادات AI Agent':'AI Agent Settings',icon:'fa-wand-magic-sparkles'}]:[])]},
-    ...(isAdmin?[{id:'adminGroup',label:rtl?'إدارة النظام':'Administration',icon:'fa-user-shield',children:[{id:'userRequests',label:tr('requestsReport'),icon:'fa-user-clock'},{id:'userManagement',label:rtl?'إدارة بيانات المستخدمين':'User Management',icon:'fa-users-gear'},{id:'userPermissions',label:rtl?'صلاحيات المستخدمين':'User Permissions',icon:'fa-user-lock'},{id:'auditLogs',label:rtl?'سجل نشاط المستخدمين':'User Activity Log',icon:'fa-clipboard-list'}]}]:[])
-  ];
+  {id:'dashboard',label:tr('dashboard'),icon:'fa-chart-pie',tab:'dashboard'},
+  {id:'financeGroup',label:rtl?'المالية':'Finance',icon:'fa-sack-dollar',children:[
+    {id:'financial',label:rtl?'النظام المالي والمحاسبي':'Financial Accounting',icon:'fa-calculator'},
+    {id:'cashCustody',label:rtl?'إدارة العهدة الشخصية':'Personal Cash Custody',icon:'fa-wallet'},
+    {id:'custodyStatement',label:rtl?'كشف حساب العهد':'Custody Statement',icon:'fa-book-open'},
+    {id:'statement',label:tr('statement'),icon:'fa-file-invoice-dollar'},
+    {id:'reports',label:tr('reportCenter'),icon:'fa-chart-column'}
+  ]},
+  {id:'pestCrmGroup',label:rtl?'إدارة المبيعات والعملاء':'Sales & Customer CRM',icon:'fa-briefcase',children:[
+    {id:'pestCrm',label:rtl?'PEST CRM — العملاء والعروض':'PEST CRM — Customers & Offers',icon:'fa-handshake-angle'}
+  ]},
+  {id:'projectsGroup',label:tr('projects'),icon:'fa-diagram-project',children:[
+    {id:'projects',label:rtl?'قائمة المشروعات':'Project list',icon:'fa-layer-group'},
+    ...(selectedProjectCode?[{id:'projectDetail',label:rtl?'ملف المشروع الحالي':'Current project file',icon:'fa-folder-tree'}]:[])
+  ]},
+  {id:'hrSalariesGroup',label:rtl?'الموارد البشرية والمرتبات':'HR and Salaries',icon:'fa-id-badge',children:[
+    {id:'hr_payroll',label:rtl?'المرتبات الفعلية':'Actual Payroll',icon:'fa-money-check-dollar'},
+    {id:'hr_payroll_approval',label:rtl?'اعتماد المرتبات والمكافآت':'Payroll & Bonus Approval',icon:'fa-file-circle-check'},
+    {id:'hr_attendance',label:rtl?'الحضور والإجازات والانصراف':'Attendance, Leaves & Exit',icon:'fa-calendar-check'},
+    {id:'hr_adjustments',label:rtl?'إضافات وخصومات المرتبات':'Payroll Adjustments',icon:'fa-scale-balanced'},
+    {id:'hr_benefits',label:rtl?'المزايا':'Benefits',icon:'fa-award'},
+    {id:'hr_reports',label:rtl?'تقارير المرتبات والإجازات':'Salary & Leave Reports',icon:'fa-file-contract'},
+    {id:'hr_settings',label:rtl?'البيانات الأساسية وقواعد المرتبات':'Employee Data & Payroll Rules',icon:'fa-sliders'}
+  ]},
+  {id:'communicationGroup',label:rtl?'التواصل والمهام':'Communication & Tasks',icon:'fa-bolt',children:[
+    {id:'tasks',label:rtl?'المهام':'Tasks',icon:'fa-list-check'},
+    {id:'messages',label:tr('messages'),icon:'fa-paper-plane'},
+    {id:'announcements',label:rtl?'الإعلانات العامة':'Global Announcements',icon:'fa-bullhorn'}
+  ]},
+  {id:'master',label:rtl?'دليل الأكواد والبيانات الأساسية':'Master Codes & Master Data',icon:'fa-cubes',tab:'master'},
+  {id:'settingsGroup',label:tr('settings'),icon:'fa-gears',children:[
+    {id:'attachments',label:rtl?'المرفقات':'Attachments',icon:'fa-folder-open'},
+    {id:'settings',label:rtl?'النسخ الاحتياطي والبيانات':'Backup & Data',icon:'fa-cloud-arrow-up'},
+    {id:'profile',label:tr('profile'),icon:'fa-id-card-clip'},
+    ...(isAdmin?[
+      {id:'companySettings',label:tr('companySettings'),icon:'fa-building-shield'},
+      {id:'aiSettings',label:rtl?'إعدادات AI Agent':'AI Agent Settings',icon:'fa-wand-magic-sparkles'}
+    ]:[])
+  ]},
+  ...(isAdmin?[{id:'adminGroup',label:rtl?'إدارة النظام':'Administration',icon:'fa-shield-cat',children:[
+    {id:'userRequests',label:tr('requestsReport'),icon:'fa-user-clock'},
+    {id:'userManagement',label:rtl?'إدارة بيانات المستخدمين':'User Management',icon:'fa-users-gear'},
+    {id:'userPermissions',label:rtl?'صلاحيات المستخدمين':'User Permissions',icon:'fa-key'},
+    {id:'auditLogs',label:rtl?'سجل نشاط المستخدمين':'User Activity Log',icon:'fa-fingerprint'}
+  ]}]:[])
+];
   useEffect(()=>{if(currentUser) void addLog('فتح الشاشة: '+String(tab||'dashboard'));},[tab,currentUser?.uid]);
   useEffect(()=>{if(tab==='auditLogs'&&!isAdmin)setTab('appLauncher');},[tab,isAdmin]);
   useEffect(()=>{if(tab==='announcements'&&!hasPermission('announcements','manage'))setTab('appLauncher');},[tab,currentUser?.role,currentUser?.permissions?.announcements?.manage]);
@@ -8308,9 +8630,35 @@ function App(){
         {companyInfo.logo&&<img src={companyInfo.logo} alt="Company logo" className="app-company-logo"/>}
         <div><h1 className="font-bold">{companyInfo.name || tr('app')}</h1><p className="text-xs text-white/75">{tr('app')}</p></div>
       </div>
-      <div className="app-shell-actions flex items-center gap-3">
-        <button onClick={()=>setLang(rtl?'en':'ar')} className="bg-black/20 px-3 py-2 rounded-lg text-sm">{tr('language')}</button><input value={globalSearch} onChange={e=>setGlobalSearch(e.target.value)} placeholder={tr('searchAll')} className="hidden lg:block rounded-lg px-3 py-2 text-slate-900 text-sm w-56" />
-        <div className="relative" data-header-popover="notifications">
+      <div className="app-shell-center-search hidden lg:block" role="search">
+        <i className="fas fa-magnifying-glass" aria-hidden="true"></i>
+        <input value={globalSearch} onChange={e=>setGlobalSearch(e.target.value)} placeholder={tr('searchAll')} aria-label={tr('searchAll')} />
+      </div>
+      <div className="app-shell-actions flex items-center gap-2">
+        <div className="app-action-cluster app-action-cluster-view">
+          <button type="button" onClick={toggleNavigationMode} title={navMode==='side'?(rtl?'تحويل القائمة إلى علوية':'Switch to top navigation'):(rtl?'تحويل القائمة إلى جانبية':'Switch to sidebar navigation')} aria-label={navMode==='side'?(rtl?'تحويل القائمة إلى علوية':'Switch to top navigation'):(rtl?'تحويل القائمة إلى جانبية':'Switch to sidebar navigation')} className="app-layout-toggle p-2 rounded-lg hover:bg-black/10"><i className={'fas '+(navMode==='side'?'fa-bars-staggered':'fa-table-columns')+' text-lg'}></i></button>
+          <button type="button" onClick={toggleDesktopNavigation} aria-expanded={!(desktopNavState.uid===(currentUser&&currentUser.uid)&&desktopNavState.hidden)} aria-label={desktopNavState.uid===(currentUser&&currentUser.uid)&&desktopNavState.hidden?(rtl?'توسيع القائمة':'Expand navigation'):(rtl?'تصغير القائمة إلى أيقونات':'Collapse navigation to icons')} title={desktopNavState.uid===(currentUser&&currentUser.uid)&&desktopNavState.hidden?(rtl?'توسيع القائمة كاملة':'Expand full navigation'):(rtl?'تصغير القائمة إلى شريط أيقونات':'Collapse navigation to an icon rail')} className="app-desktop-nav-toggle rounded-lg"><i className={'fas '+(desktopNavState.uid===(currentUser&&currentUser.uid)&&desktopNavState.hidden?'fa-angles-right':'fa-table-list')}></i><span>{desktopNavState.uid===(currentUser&&currentUser.uid)&&desktopNavState.hidden?(rtl?'توسيع القائمة':'Expand menu'):(rtl?'قائمة أيقونات':'Icon menu')}</span></button>
+          <div className="relative" data-header-popover="theme"><button onClick={()=>{setShowThemeMenu(!showThemeMenu);setShowUserMenu(false);}} className="p-2" title={tr('theme')}><i className="fas fa-palette text-xl"></i></button>
+          {showThemeMenu&&<div className="absolute top-10 right-0 z-50 w-56 max-h-[70vh] overflow-y-auto bg-white text-slate-800 rounded-xl shadow-xl border border-slate-100 p-3"><p className="font-bold text-sm mb-2">{tr('chooseTheme')}</p>{Object.keys(themeOptions).map(k=><button key={k} onClick={()=>{setTheme(k);setShowThemeMenu(false);}} className={`w-full flex items-center gap-3 px-2 py-2 rounded-xl text-sm text-slate-700 hover:bg-slate-50 transition-colors ${theme===k?'bg-slate-100':''}`}><span className="w-6 h-6 shrink-0 rounded-full shadow-sm grid place-items-center" style={{background:themeOptions[k].main}}>{theme===k&&<i className="fas fa-check text-white text-xs"></i>}</span><span className="flex-1 text-start">{tr(themeNames[k])}</span>{k==='red'&&<span className="text-[11px] font-semibold bg-slate-900 text-white rounded-md px-2 py-1">{tr('themeDefault')}</span>}</button>)}</div>}
+        </div>
+          <button onClick={()=>setLang(rtl?'en':'ar')} className="bg-black/20 px-3 py-2 rounded-lg text-sm">{tr('language')}</button>
+          <button type="button" onClick={toggleMobileHeaderSize} aria-label={mobileUi.uid===(currentUser&&currentUser.uid)&&mobileUi.compactHeader?(rtl?'تكبير عنوان البرنامج':'Use normal header size'):(rtl?'تصغير عنوان البرنامج':'Use compact header size')} title={mobileUi.uid===(currentUser&&currentUser.uid)&&mobileUi.compactHeader?(rtl?'حجم الرأس العادي':'Normal header size'):(rtl?'تصغير رأس البرنامج':'Compact header size')} className="app-mobile-only-control app-mobile-size-toggle rounded-lg"><i className={'fas '+(mobileUi.uid===(currentUser&&currentUser.uid)&&mobileUi.compactHeader?'fa-expand-alt':'fa-compress-alt')}></i><span>{mobileUi.uid===(currentUser&&currentUser.uid)&&mobileUi.compactHeader?(rtl?'عادي':'Normal'):(rtl?'مصغر':'Small')}</span></button>
+        <button type="button" onClick={toggleMobileNavigation} aria-expanded={!(mobileUi.uid===(currentUser&&currentUser.uid)&&mobileUi.navHidden)} aria-label={mobileUi.uid===(currentUser&&currentUser.uid)&&mobileUi.navHidden?(rtl?'إظهار القائمة':'Show navigation'):(rtl?'إخفاء القائمة':'Hide navigation')} title={mobileUi.uid===(currentUser&&currentUser.uid)&&mobileUi.navHidden?(rtl?'إظهار القائمة':'Show navigation'):(rtl?'إخفاء القائمة':'Hide navigation')} className="app-mobile-only-control app-mobile-nav-toggle rounded-lg"><i className={'fas '+(mobileUi.uid===(currentUser&&currentUser.uid)&&mobileUi.navHidden?'fa-bars':'fa-eye-slash')}></i><span>{mobileUi.uid===(currentUser&&currentUser.uid)&&mobileUi.navHidden?(rtl?'إظهار القائمة':'Show menu'):(rtl?'إخفاء القائمة':'Hide menu')}</span></button>
+        </div>
+        <div className="app-action-cluster app-action-cluster-presence">
+          <div className="relative app-online-presence" data-header-popover="presence" onMouseEnter={()=>setOnlineUsersOpen(true)} onMouseLeave={()=>setOnlineUsersOpen(false)}>
+          <button type="button" onClick={()=>setOnlineUsersOpen(true)} aria-expanded={onlineUsersOpen} className="app-online-presence-trigger" title={rtl?'المستخدمون المتصلون الآن':'Users online now'}>
+            <span className={'app-online-led '+(onlinePeople.length?'is-online':'is-idle')}></span>
+            <i className="fas fa-users"></i>
+            <span className="app-online-count">{onlinePeople.length}</span>
+          </button>
+          {onlineUsersOpen&&<div className="app-online-presence-popover">
+            <div className="flex items-center justify-between gap-2 px-3 py-2 border-b"><b className="text-sm">{rtl?'المستخدمون المتصلون':'Online users'} ({onlinePeople.length})</b><button type="button" className="text-gray-400 hover:text-gray-700" onClick={()=>setOnlineUsersOpen(false)} aria-label={rtl?'إغلاق':'Close'}><i className="fas fa-times"></i></button></div>
+            {onlinePresenceError&&<p role="alert" className="mx-3 my-2 rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800 whitespace-normal break-words">{rtl?'تعذر مزامنة حالة الاتصال: ':'Could not sync online presence: '}{onlinePresenceError}</p>}
+            {!onlinePresenceError&&onlinePeople.length===0?<p className="p-4 text-xs text-gray-500 text-center">{rtl?'لا يوجد مستخدمون آخرون متصلون حاليًا.':'No other users are online right now.'}</p>:onlinePeople.map(user=><button type="button" key={user.uid} onClick={()=>openOnlineChat(user.uid)} className="app-online-user-row"><span className="app-online-avatar">{String(user.fullName||user.username||'?').trim().slice(0,1)}</span><span className="min-w-0 flex-1 text-start"><b className="block text-sm truncate">{user.fullName||user.username||user.uid}</b><small className="block text-xs text-gray-500 truncate">{user.jobTitle||user.username||''}</small></span><span className="app-online-led is-online"></span></button>)}
+          </div>}
+        </div>
+          <div className="relative" data-header-popover="notifications">
           <button type="button" aria-expanded={notificationOpen} onClick={()=>setNotificationOpen(old=>!old)} className="relative p-2 rounded-lg hover:bg-black/10" title={rtl?'التنبيهات':'Notifications'}><i className="fas fa-bell text-xl"></i>{notificationItems.length>0&&<span className="absolute -top-1 -right-1 rounded-full bg-red-600 text-xs min-w-5 px-1.5 text-center">{notificationItems.length}</span>}</button>
           {notificationOpen&&<>
             <button type="button" aria-label={rtl?'إغلاق التنبيهات':'Close notifications'} onClick={()=>setNotificationOpen(false)} className="fixed inset-0 z-[79] bg-transparent cursor-default"></button>
@@ -8327,29 +8675,13 @@ function App(){
             </div>
           </>}
         </div>
-        <div className="relative app-online-presence" data-header-popover="presence" onMouseEnter={()=>setOnlineUsersOpen(true)} onMouseLeave={()=>setOnlineUsersOpen(false)}>
-          <button type="button" onClick={()=>setOnlineUsersOpen(true)} aria-expanded={onlineUsersOpen} className="app-online-presence-trigger" title={rtl?'المستخدمون المتصلون الآن':'Users online now'}>
-            <span className={'app-online-led '+(onlinePeople.length?'is-online':'is-idle')}></span>
-            <i className="fas fa-users"></i>
-            <span className="app-online-count">{onlinePeople.length}</span>
-          </button>
-          {onlineUsersOpen&&<div className="app-online-presence-popover">
-            <div className="flex items-center justify-between gap-2 px-3 py-2 border-b"><b className="text-sm">{rtl?'المستخدمون المتصلون':'Online users'} ({onlinePeople.length})</b><button type="button" className="text-gray-400 hover:text-gray-700" onClick={()=>setOnlineUsersOpen(false)} aria-label={rtl?'إغلاق':'Close'}><i className="fas fa-times"></i></button></div>
-            {onlinePresenceError&&<p role="alert" className="mx-3 my-2 rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800 whitespace-normal break-words">{rtl?'تعذر مزامنة حالة الاتصال: ':'Could not sync online presence: '}{onlinePresenceError}</p>}
-            {!onlinePresenceError&&onlinePeople.length===0?<p className="p-4 text-xs text-gray-500 text-center">{rtl?'لا يوجد مستخدمون آخرون متصلون حاليًا.':'No other users are online right now.'}</p>:onlinePeople.map(user=><button type="button" key={user.uid} onClick={()=>openOnlineChat(user.uid)} className="app-online-user-row"><span className="app-online-avatar">{String(user.fullName||user.username||'?').trim().slice(0,1)}</span><span className="min-w-0 flex-1 text-start"><b className="block text-sm truncate">{user.fullName||user.username||user.uid}</b><small className="block text-xs text-gray-500 truncate">{user.jobTitle||user.username||''}</small></span><span className="app-online-led is-online"></span></button>)}
-          </div>}
         </div>
-        <div className="relative" data-header-popover="theme"><button onClick={()=>{setShowThemeMenu(!showThemeMenu);setShowUserMenu(false);}} className="p-2" title={tr('theme')}><i className="fas fa-palette text-xl"></i></button>
-          {showThemeMenu&&<div className="absolute top-10 right-0 z-50 w-56 max-h-[70vh] overflow-y-auto bg-white text-slate-800 rounded-xl shadow-xl border border-slate-100 p-3"><p className="font-bold text-sm mb-2">{tr('chooseTheme')}</p>{Object.keys(themeOptions).map(k=><button key={k} onClick={()=>{setTheme(k);setShowThemeMenu(false);}} className={`w-full flex items-center gap-3 px-2 py-2 rounded-xl text-sm text-slate-700 hover:bg-slate-50 transition-colors ${theme===k?'bg-slate-100':''}`}><span className="w-6 h-6 shrink-0 rounded-full shadow-sm grid place-items-center" style={{background:themeOptions[k].main}}>{theme===k&&<i className="fas fa-check text-white text-xs"></i>}</span><span className="flex-1 text-start">{tr(themeNames[k])}</span>{k==='red'&&<span className="text-[11px] font-semibold bg-slate-900 text-white rounded-md px-2 py-1">{tr('themeDefault')}</span>}</button>)}</div>}
-        </div>
-        <button type="button" onClick={toggleNavigationMode} title={navMode==='side'?(rtl?'تحويل القائمة إلى علوية':'Switch to top navigation'):(rtl?'تحويل القائمة إلى جانبية':'Switch to sidebar navigation')} aria-label={navMode==='side'?(rtl?'تحويل القائمة إلى علوية':'Switch to top navigation'):(rtl?'تحويل القائمة إلى جانبية':'Switch to sidebar navigation')} className="app-layout-toggle p-2 rounded-lg hover:bg-black/10"><i className={'fas '+(navMode==='side'?'fa-bars-staggered':'fa-table-columns')+' text-lg'}></i></button>
-        <button type="button" onClick={toggleDesktopNavigation} aria-expanded={!(desktopNavState.uid===(currentUser&&currentUser.uid)&&desktopNavState.hidden)} aria-label={desktopNavState.uid===(currentUser&&currentUser.uid)&&desktopNavState.hidden?(rtl?'توسيع القائمة':'Expand navigation'):(rtl?'تصغير القائمة إلى أيقونات':'Collapse navigation to icons')} title={desktopNavState.uid===(currentUser&&currentUser.uid)&&desktopNavState.hidden?(rtl?'توسيع القائمة كاملة':'Expand full navigation'):(rtl?'تصغير القائمة إلى شريط أيقونات':'Collapse navigation to an icon rail')} className="app-desktop-nav-toggle rounded-lg"><i className={'fas '+(desktopNavState.uid===(currentUser&&currentUser.uid)&&desktopNavState.hidden?'fa-angles-right':'fa-table-list')}></i><span>{desktopNavState.uid===(currentUser&&currentUser.uid)&&desktopNavState.hidden?(rtl?'توسيع القائمة':'Expand menu'):(rtl?'قائمة أيقونات':'Icon menu')}</span></button>
-        <button type="button" onClick={toggleMobileHeaderSize} aria-label={mobileUi.uid===(currentUser&&currentUser.uid)&&mobileUi.compactHeader?(rtl?'تكبير عنوان البرنامج':'Use normal header size'):(rtl?'تصغير عنوان البرنامج':'Use compact header size')} title={mobileUi.uid===(currentUser&&currentUser.uid)&&mobileUi.compactHeader?(rtl?'حجم الرأس العادي':'Normal header size'):(rtl?'تصغير رأس البرنامج':'Compact header size')} className="app-mobile-only-control app-mobile-size-toggle rounded-lg"><i className={'fas '+(mobileUi.uid===(currentUser&&currentUser.uid)&&mobileUi.compactHeader?'fa-expand-alt':'fa-compress-alt')}></i><span>{mobileUi.uid===(currentUser&&currentUser.uid)&&mobileUi.compactHeader?(rtl?'عادي':'Normal'):(rtl?'مصغر':'Small')}</span></button>
-        <button type="button" onClick={toggleMobileNavigation} aria-expanded={!(mobileUi.uid===(currentUser&&currentUser.uid)&&mobileUi.navHidden)} aria-label={mobileUi.uid===(currentUser&&currentUser.uid)&&mobileUi.navHidden?(rtl?'إظهار القائمة':'Show navigation'):(rtl?'إخفاء القائمة':'Hide navigation')} title={mobileUi.uid===(currentUser&&currentUser.uid)&&mobileUi.navHidden?(rtl?'إظهار القائمة':'Show navigation'):(rtl?'إخفاء القائمة':'Hide navigation')} className="app-mobile-only-control app-mobile-nav-toggle rounded-lg"><i className={'fas '+(mobileUi.uid===(currentUser&&currentUser.uid)&&mobileUi.navHidden?'fa-bars':'fa-eye-slash')}></i><span>{mobileUi.uid===(currentUser&&currentUser.uid)&&mobileUi.navHidden?(rtl?'إظهار القائمة':'Show menu'):(rtl?'إخفاء القائمة':'Hide menu')}</span></button>
-        <div className="relative" data-header-popover="user"><button onClick={()=>{setShowUserMenu(!showUserMenu);setShowThemeMenu(false);}} className="flex items-center gap-2 p-1 rounded-lg hover:bg-black/10"><span className="app-header-identity">{currentUser.avatar?<img src={currentUser.avatar} alt=""/>:<span className="app-user-fallback">{(currentUser.fullName||'?').charAt(0)}</span>}<span className="hidden sm:block text-end"><b className="block text-sm">{currentUser.fullName}</b><small className="text-white/75">{currentUser.jobTitle}</small></span></span><i className="fas fa-cog text-xl"></i></button>
+        <div className="app-action-cluster app-action-cluster-account">
+          <div className="relative" data-header-popover="user"><button onClick={()=>{setShowUserMenu(!showUserMenu);setShowThemeMenu(false);}} className="flex items-center gap-2 p-1 rounded-lg hover:bg-black/10"><span className="app-header-identity">{currentUser.avatar?<img src={currentUser.avatar} alt=""/>:<span className="app-user-fallback">{(currentUser.fullName||'?').charAt(0)}</span>}<span className="hidden sm:block text-end"><b className="block text-sm">{currentUser.fullName}</b><small className="text-white/75">{currentUser.jobTitle}</small></span></span><i className="fas fa-cog text-xl"></i></button>
           {showUserMenu&&<div className="absolute top-11 end-0 z-50 w-72 bg-white text-slate-800 rounded-xl shadow-xl border p-3"><div className="flex items-center gap-3 border-b pb-3 mb-2">{currentUser.avatar?<img src={currentUser.avatar} alt="Profile" className="w-12 h-12 rounded-full object-cover"/>:<div className="w-12 h-12 rounded-full bg-blue-600 text-white grid place-items-center font-bold">{(currentUser.fullName||'?').charAt(0)}</div>}<div className="min-w-0"><b className="block truncate">{currentUser.fullName}</b><small className="block text-gray-500 truncate">{currentUser.email}</small><small className="block text-gray-500 truncate">@{currentUser.username} · {currentUser.jobTitle}</small></div></div><p className="text-xs font-bold text-gray-400 px-2 py-1">{tr('accountDetails')}</p><button className="menu-item" onClick={()=>{setTab('profile');setProfileSection('personal');setShowUserMenu(false);}}><i className="fas fa-user ml-2"></i>{tr('personalDetails')}</button><button className="menu-item" onClick={()=>{setTab('profile');setProfileSection('security');setShowUserMenu(false);}}><i className="fas fa-key ml-2"></i>{tr('savePassword')}</button><button className="menu-item" onClick={()=>{setTab('profile');setProfileSection('photo');setShowUserMenu(false);}}><i className="fas fa-image ml-2"></i>{tr('changePhoto')}</button><button className="menu-item" onClick={()=>{setTab('messages');setShowUserMenu(false);}}><i className="fas fa-envelope ml-2"></i>{tr('messages')}</button></div>}
         </div>
-        <button onClick={logout} title={tr('logout')} className="p-2 rounded-lg hover:bg-black/10 text-white"><i className="fas fa-sign-out-alt text-xl"></i></button>
+          <button onClick={logout} title={tr('logout')} className="p-2 rounded-lg hover:bg-black/10 text-white"><i className="fas fa-sign-out-alt text-xl"></i></button>
+        </div>
       </div>
     </header>
     {announcementIsVisible&&<section className="app-global-announcement no-print" role="status" aria-live="polite" style={{background:announcementBannerMeta.background}} dir={rtl?'rtl':'ltr'}>
