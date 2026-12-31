@@ -1,0 +1,160 @@
+/* Pest Platform — Modern SaaS RTL layer.
+   Applied to workspace content only. Existing navigation and section colors stay intact. */
+@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap");
+
+:root {
+  --ui-brand: var(--brand, var(--theme-color, var(--primary-color, var(--primary, #2563eb))));
+  --ui-brand-hover: color-mix(in srgb, var(--ui-brand) 86%, #000);
+  --ui-brand-soft: color-mix(in srgb, var(--ui-brand) 10%, transparent);
+  --ui-brand-border: color-mix(in srgb, var(--ui-brand) 28%, transparent);
+  --ui-brand-ring: color-mix(in srgb, var(--ui-brand) 20%, transparent);
+  --ui-bg-app: #f8fafc;
+  --ui-bg-surface: #fff;
+  --ui-bg-subtle: #f1f5f9;
+  --ui-text-main: #0f172a;
+  --ui-text-secondary: #475569;
+  --ui-text-muted: #64748b;
+  --ui-border: #e2e8f0;
+  --ui-border-strong: #cbd5e1;
+  --ui-radius-sm: 8px;
+  --ui-radius-md: 12px;
+  --ui-radius-lg: 16px;
+  --ui-shadow-xs: 0 1px 2px rgba(15,23,42,.04);
+  --ui-shadow-sm: 0 1px 3px rgba(15,23,42,.06), 0 1px 2px rgba(15,23,42,.04);
+  --ui-shadow-md: 0 10px 25px -5px rgba(15,23,42,.08), 0 4px 10px -4px rgba(15,23,42,.04);
+  --ui-font-sans: "IBM Plex Sans Arabic", "Cairo", system-ui, -apple-system, sans-serif;
+  --ui-transition: 160ms cubic-bezier(.4,0,.2,1);
+}
+
+[data-theme="dark"],
+body.dark-mode,
+body.theme-dark {
+  --ui-bg-app: #0b1120;
+  --ui-bg-surface: #111827;
+  --ui-bg-subtle: #1e293b;
+  --ui-text-main: #f8fafc;
+  --ui-text-secondary: #cbd5e1;
+  --ui-text-muted: #94a3b8;
+  --ui-border: #1f2937;
+  --ui-border-strong: #334155;
+}
+
+.app-workspace {
+  font-family: var(--ui-font-sans);
+  color: var(--ui-text-main);
+  background: var(--ui-bg-app) !important;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+.app-workspace :is(.amount, .currency, .money, .kpi-value, .stat-value, input[type="number"]) {
+  font-variant-numeric: tabular-nums;
+}
+.app-workspace .app-screen-navigation,
+.app-workspace .app-report-toolbar {
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-bg-surface);
+  box-shadow: var(--ui-shadow-sm);
+}
+.app-workspace :is(.card, .panel, .kpi-card, .stat-card, .section-box, .widget) {
+  background-color: var(--ui-bg-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  box-shadow: var(--ui-shadow-sm);
+  transition: box-shadow var(--ui-transition), border-color var(--ui-transition);
+}
+.app-workspace :is(.kpi-card, .stat-card):hover {
+  border-color: var(--ui-brand-border);
+  box-shadow: var(--ui-shadow-md);
+}
+.app-workspace button,
+.app-workspace .btn {
+  font-family: var(--ui-font-sans);
+  border-radius: var(--ui-radius-sm);
+  transition: border-color var(--ui-transition), box-shadow var(--ui-transition), filter var(--ui-transition);
+  cursor: pointer;
+}
+.app-workspace button:disabled,
+.app-workspace .btn:disabled { cursor: not-allowed; }
+.app-workspace button:focus-visible,
+.app-workspace .btn:focus-visible {
+  outline: 2px solid var(--ui-brand) !important;
+  outline-offset: 2px;
+}
+.app-workspace input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+.app-workspace select,
+.app-workspace textarea,
+.app-workspace .form-control {
+  font-family: var(--ui-font-sans);
+  border-color: var(--ui-border-strong);
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-text-main);
+  transition: border-color var(--ui-transition), box-shadow var(--ui-transition);
+}
+.app-workspace input:focus,
+.app-workspace select:focus,
+.app-workspace textarea:focus,
+.app-workspace .form-control:focus {
+  outline: none;
+  border-color: var(--ui-brand) !important;
+  box-shadow: 0 0 0 3px var(--ui-brand-ring) !important;
+}
+.app-workspace input[type="color"] {
+  border-radius: var(--ui-radius-sm);
+  border: 2px solid var(--ui-border-strong);
+  padding: 2px;
+  cursor: pointer;
+}
+.app-workspace :is(.table-container, .table-responsive) {
+  background: var(--ui-bg-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  box-shadow: var(--ui-shadow-xs);
+}
+.app-workspace table:not(.pest-finance-table):not(.pest-grid-enhanced) {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.app-workspace table:not(.pest-finance-table):not(.pest-grid-enhanced) thead th {
+  background: var(--ui-bg-subtle);
+  color: var(--ui-text-secondary);
+  font-weight: 700;
+  border-bottom: 1px solid var(--ui-border-strong);
+}
+.app-workspace table:not(.pest-finance-table):not(.pest-grid-enhanced) tbody td {
+  color: var(--ui-text-main);
+  border-bottom: 1px solid var(--ui-border);
+  vertical-align: middle;
+}
+.app-workspace table:not(.pest-finance-table):not(.pest-grid-enhanced) tbody tr:hover td {
+  background: color-mix(in srgb, var(--ui-brand) 4%, var(--ui-bg-subtle));
+}
+.app-workspace :is(.badge, .status-badge, .pill) {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  padding: .22rem .65rem;
+  border-radius: 9999px;
+  font-size: .78rem;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.app-workspace :is(.badge-success, .status-paid, .status-completed) { background: #dcfce7; color: #15803d; }
+.app-workspace :is(.badge-warning, .status-pending) { background: #fef3c7; color: #b45309; }
+.app-workspace :is(.badge-danger, .status-overdue, .status-cancelled) { background: #fee2e2; color: #b91c1c; }
+.app-workspace :is(.badge-info, .status-scheduled) { background: var(--ui-brand-soft); color: var(--ui-brand); }
+
+@media (max-width: 768px) {
+  .app-workspace :is(.card, .panel, .kpi-card) { border-radius: 10px; }
+  .app-workspace table:not(.pest-finance-table):not(.pest-grid-enhanced) thead th,
+  .app-workspace table:not(.pest-finance-table):not(.pest-grid-enhanced) tbody td {
+    padding: .45rem .55rem;
+    font-size: .82rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-workspace button,
+  .app-workspace .btn,
+  .app-workspace :is(.card, .panel, .kpi-card, .stat-card) { transition: none !important; }
+}
