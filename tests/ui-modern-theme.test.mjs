@@ -1,0 +1,26 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const css = readFileSync(new URL("../assets/pest-ui-modern-theme.css", import.meta.url), "utf8");
+const webBuild = readFileSync(new URL("../scripts/build-web.mjs", import.meta.url), "utf8");
+const mobileBuild = readFileSync(new URL("../scripts/build-mobile.mjs", import.meta.url), "utf8");
+
+test("modern visual layer follows the live brand color and stays inside workspace content", () => {
+  assert.match(css, /--ui-brand:\s*var\(--brand/);
+  assert.match(css, /\.app-workspace\s*\{/);
+  assert.match(css, /\.app-workspace button:focus-visible/);
+  assert.match(css, /table:not\(\.pest-finance-table\):not\(\.pest-grid-enhanced\)/);
+  assert.doesNotMatch(css, /(^|\n)\s*(?:body|header|button|table)\s*\{/m);
+  assert.doesNotMatch(css, /(^|\n)\s*\.app-(?:shell-header|sidebar|top-navigation|nav-parent|nav-child)\b/m);
+  assert.doesNotMatch(css, /\.app-workspace details\.app-collapsible\s*\{/);
+});
+
+test("web and Android builds include the modern theme after the existing shared theme", () => {
+  assert.match(webBuild, /pest-ui-modern-theme\.css\?v=20261231-1/);
+  assert.match(webBuild, /assets\/pest-ui-modern-theme\.css/);
+  assert.ok(webBuild.indexOf("sharedThemeLink") < webBuild.indexOf("modernThemeLink"));
+  assert.match(mobileBuild, /pest-ui-modern-theme\.css\?v=20261231-1/);
+  assert.match(mobileBuild, /copyFile\('assets\/pest-ui-modern-theme\.css', 'www\/assets\/pest-ui-modern-theme\.css'\)/);
+  assert.ok(mobileBuild.indexOf("sharedThemeLink") < mobileBuild.indexOf("modernThemeLink"));
+});
