@@ -3891,7 +3891,7 @@ const renderJournal = function() {
    const account=posting.find(a=>String(a.code)===String(line.accountCode))||{};
    const analyticType=analyticTypeForAccount(account,line);
    const pickerKey="journal-entry-"+String(line.id||index);
-   const invoiceControlAccount=(analyticType==="customer"&&String(line.accountCode)==="1210")||(analyticType==="vendor"&&String(line.accountCode)==="281"),dueTracked=isDueTrackedAccount(account,line),chequeAccount=["1130","2140"].includes(String(line.accountCode));
+   const invoiceControlAccount=(analyticType==="customer"&&String(line.accountCode)==="1210")||(analyticType==="vendor"&&String(line.accountCode)==="281"),chequeAccount=["1130","2140"].includes(String(line.accountCode))||Boolean(account.isChequeAccount||account.chequeAccount||/شيك|cheque|check/i.test(String(account.name||""))),dueTracked=isDueTrackedAccount(account,line)||chequeAccount;
     const linkedInvoiceChoices=invoiceControlAccount?partyInvoiceOptions(analyticType,line.partyId):[];
     return h('div',{key:index,className:'grid gap-2 rounded-xl bg-slate-50 p-2 border min-w-[1840px] items-end',style:{gridTemplateColumns:'minmax(440px,2.5fr) minmax(135px,1.1fr) 92px 92px minmax(160px,1.3fr) minmax(180px,1.4fr) minmax(165px,1.3fr) minmax(145px,1fr) minmax(145px,1fr) 58px'}},
     h('div',{className:'min-w-0'},
