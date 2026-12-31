@@ -246,9 +246,23 @@ test("journal entry account, cost center and analytic party fields support typin
 
 
 
+test("bank journal rows provide a cheque number and explicit per-line lookup beside each bank account", () => {
+  const start=source.indexOf("const renderJournal = function() {");
+  const end=source.indexOf("const renderOpeningBalances=",start);
+  const journal=source.slice(start,end);
+  assert.match(journal,/checkJournalLineCheque=async index=>/);
+  assert.match(journal,/lookupChequeMatch/);
+  assert.match(journal,/String\(line\.accountCode\|\|''\)==='1120'\?h\('div'/);
+  assert.match(journal,/field\('رقم الشيك',line\.checkNumber/);
+  assert.match(journal,/button\([^\n]*'فحص'/);
+  assert.match(journal,/journalChequeMatches\[String\(index\)\+/);
+  assert.match(journal,/counterpartAction="created"/);
+  assert.match(journal,/counterpartAction="updated"/);
+});
+
 test("journal entry lines remain on one horizontal row and scroll horizontally on narrow screens", () => {
   const journal = source.slice(source.indexOf("const renderJournal = function() {"), source.indexOf("const renderOpeningBalances="));
-  assert.match(journal, /min-w-\[1680px\]/);
+  assert.match(journal, /min-w-\[1840px\]/);
   assert.match(journal, /gridTemplateColumns/);
   assert.match(journal, /overflow-x-auto/);
   assert.doesNotMatch(journal, /grid-cols-1 md:grid-cols-14/);
@@ -937,7 +951,7 @@ test("financial entry line fields stay on one horizontal row with local scrollin
   assert.match(source,/grid gap-2 min-w-\[1540px\] rounded-lg border bg-slate-50 p-2 pest-finance-line-row/);
   assert.match(source,/grid gap-2 min-w-\[1540px\] p-3 border bg-slate-50 rounded-xl pest-finance-line-row/);
   assert.match(source,/grid grid-cols-12 min-w-\[1280px\] gap-2 items-end/);
-  assert.match(source,/min-w-\[1680px\] items-end/);
+  assert.match(source,/min-w-\[1840px\] items-end/);
   assert.match(source,/space-y-3 overflow-x-auto pb-1 pest-finance-line-scroll/);
 });
 

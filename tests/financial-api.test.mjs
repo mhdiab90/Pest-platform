@@ -4131,6 +4131,65 @@ test("manual and bank-import cheque clearing links settlement journals to the or
   assert.equal(read("journals/"+incomingSourceId+"/chequeSettlementLinks/"+incomingApproved.journalId).checkNumber,incomingCheck);
 });
 
+test("one manual bank journal settles several cheques using each original cheque account", async () => {
+  await invoke("GET","?resource=bootstrap");
+  const chequeAccounts=[
+    {code:"2195",name:"حساب شيكات موردين بالدولار",type:"liability",nature:"credit",parentCode:"21",active:true},
+    {code:"2185",name:"حساب شيكات موردين بالجنيه",type:"liability",nature:"credit",parentCode:"21",active:true},
+    {code:"1195",name:"شيكات عملاء فرع أول",type:"asset",nature:"debit",parentCode:"11",active:true},
+    {code:"1185",name:"شيكات عملاء فرع ثان",type:"asset",nature:"debit",parentCode:"11",active:true}
+  ];
+  for(const account of chequeAccounts)write("chartOfAccounts/"+account.code,account);
+  const vendorId="VENDOR-MULTI-CHEQUE-001",customerId="CUSTOMER-MULTI-CHEQUE-001";
+  write("vendors/"+vendorId,{code:vendorId,name:"Multi Cheque Supplier",partyType:"vendor",active:true});
+  write("parties/"+vendorId,{code:vendorId,name:"Multi Cheque Supplier",partyType:"vendor",active:true});
+  write("clients/"+customerId,{code:customerId,name:"Multi Cheque Customer",partyType:"customer",active:true});
+  write("parties/"+customerId,{code:customerId,name:"Multi Cheque Customer",partyType:"customer",active:true});
+  const chequeRows=[
+    {checkNumber:"CHQ-MULTI-OUT-250",direction:"out",amount:250,accountCode:"2195",partyAccountCode:"281",partyType:"vendor",partyId:vendorId},
+    {checkNumber:"CHQ-MULTI-OUT-150",direction:"out",amount:150,accountCode:"2185",partyAccountCode:"281",partyType:"vendor",partyId:vendorId},
+    {checkNumber:"CHQ-MULTI-IN-450",direction:"in",amount:450,accountCode:"1195",partyAccountCode:"1210",partyType:"customer",partyId:customerId},
+    {checkNumber:"CHQ-MULTI-IN-350",direction:"in",amount:350,accountCode:"1185",partyAccountCode:"1210",partyType:"customer",partyId:customerId}
+  ];
+  for(let index=0;index<chequeRows.length;index++){
+    const row=chequeRows[index],sourceId="JRN-MULTI-CHEQUE-SOURCE-"+(index+1);
+    const partyLine=row.direction==="out"?{accountCode:"281",debit:row.amount,credit:0,partyType:"vendor",partyId:vendorId,partyName:"Multi Cheque Supplier",description:"Supplier balance"}:{accountCode:"1210",debit:0,credit:row.amount,partyType:"customer",partyId:customerId,partyName:"Multi Cheque Customer",description:"Customer balance"};
+    const clearingLine={accountCode:row.accountCode,debit:row.direction==="in"?row.amount:0,credit:row.direction==="out"?row.amount:0,checkNumber:row.checkNumber,description:"Cheque issued or received"};
+    const source={id:sourceId,type:"journal",number:"JRN-MULTI-SRC-"+(index+1),date:"2026-11-27",description:"Original cheque "+row.checkNumber,checkNumber:row.checkNumber,status:"posted",lines:row.direction==="out"?[partyLine,clearingLine]:[clearingLine,partyLine],createdAt:Date.now(),postedAt:Date.now()};
+    write("journals/"+sourceId,source);write("documents/"+sourceId,source);row.sourceJournalId=sourceId;
+  }
+  const lines=[];
+  for(const row of chequeRows){
+    lines.push({accountCode:"1120",debit:row.direction==="in"?row.amount:0,credit:row.direction==="out"?row.amount:0,checkNumber:row.checkNumber,description:"حركة بنك للشيك "+row.checkNumber});
+    if(row.direction==="out")lines.push({accountCode:"281",debit:row.amount,credit:0,partyType:"vendor",partyId:vendorId,partyName:"Multi Cheque Supplier",description:"سداد مورد"});
+    else lines.push({accountCode:"1210",debit:0,credit:row.amount,partyType:"customer",partyId:customerId,partyName:"Multi Cheque Customer",description:"تحصيل عميل"});
+  }
+  const submitted=await invoke("POST","",{action:"submitJournal",date:"2026-11-28",description:"Multiple bank cheque settlement",lines});
+  assert.equal(submitted.status,"pending_review",JSON.stringify(submitted));
+  const draft=read("documents/"+submitted.id);
+  assert.equal(draft.chequeSettlements.length,4);
+  assert.equal(draft.chequeMatch.status,"multiple");
+  for(const row of chequeRows){
+    const bankLine=draft.lines.find(line=>line.accountCode==="1120"&&line.checkNumber===row.checkNumber);
+    assert.ok(bankLine&&bankLine.linkedChequeJournalId===row.sourceJournalId,"bank line must link to its original cheque journal");
+    const clearingLine=draft.lines.find(line=>line.accountCode===row.accountCode&&line.checkNumber===row.checkNumber);
+    assert.ok(clearingLine&&clearingLine.linkedChequeJournalId===row.sourceJournalId,"counterpart must use the exact cheque account from the source journal");
+    assert.equal(clearingLine.debit,row.direction==="out"?row.amount:0);
+    assert.equal(clearingLine.credit,row.direction==="in"?row.amount:0);
+  }
+  const approved=await invoke("POST","",{action:"review",id:submitted.id,decision:"approve",reason:"Approve multiple cheque account settlement"});
+  assert.equal(approved.status,"posted");
+  const posted=read("journals/"+approved.journalId);
+  assert.equal(posted.chequeSettlements.length,4);
+  for(const row of chequeRows){
+    const link=read("journals/"+row.sourceJournalId+"/chequeSettlementLinks/"+approved.journalId);
+    assert.equal(link.checkNumber,row.checkNumber);
+    assert.equal(link.amount,row.amount);
+    assert.equal(link.accountCode,row.accountCode);
+    assert.equal(link.sourceJournalId,row.sourceJournalId);
+  }
+});
+
 test("bank Excel import automatically proposes cheque clearing and creates a linked posted journal", async () => {
   await invoke("GET","?resource=bootstrap");
   write("chartOfAccounts/1130",{code:"1130",name:"شيكات واردة تحت التحصيل",type:"asset",nature:"debit",parentCode:"11",active:true});
