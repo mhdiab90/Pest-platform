@@ -1325,7 +1325,7 @@ test("bank statement coding is reviewed before posting and can reuse saved analy
   assert.match(apiSource, /bankCodingRules/);
   assert.match(apiSource, /duplicate_review/);
   assert.match(apiSource, /validateJournal\(\{date:doc\.date,lines\},chart,centers\)/);
-  assert.match(apiSource, /codingSource:rule\?"learned_rule"/);
+  assert.match(apiSource, /codingSource:chequeMatch&&chequeMatch\.status==="matched"\?"cheque_match":rule\?"learned_rule":""/);
 });
 
 test("project events use searchable project-scoped party selection and document-assisted OCR", () => {
