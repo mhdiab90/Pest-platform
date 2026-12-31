@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 const css = readFileSync(new URL("../assets/pest-ui-modern-theme.css", import.meta.url), "utf8");
 const webBuild = readFileSync(new URL("../scripts/build-web.mjs", import.meta.url), "utf8");
 const mobileBuild = readFileSync(new URL("../scripts/build-mobile.mjs", import.meta.url), "utf8");
+const netlifyConfig = readFileSync(new URL("../netlify.toml", import.meta.url), "utf8");
 
 test("modern visual layer follows the live brand color and stays inside workspace content", () => {
   assert.match(css, /--ui-brand:\s*var\(--brand/);
@@ -33,4 +34,6 @@ test("modern theme styles actual Pest Platform workspace cards and primary butto
   assert.match(css, /\.app-workspace \.bg-white\.rounded-xl\.border/);
   assert.match(css, /button\[class\*="bg-blue-"\]/);
   assert.match(css, /background:[\s\S]*linear-gradient/);
+  assert.match(netlifyConfig, /command = "npm run build:web"/);
+  assert.match(netlifyConfig, /publish = "web-dist"/);
 });
