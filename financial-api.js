@@ -3985,6 +3985,7 @@ export async function handleFinancialRequest(ctx){
      }
     }else j.chequeMatch=Object.assign({},chequeMatch,{message:chequeMatchMessage(chequeMatch)});
    }
+   if(j.chequeMatch&&["already_settled","pending_review","ambiguous","amount_mismatch","matched_requires_review"].includes(String(j.chequeMatch.status||"")))throw new Error(j.chequeMatch.message||chequeMatchMessage(j.chequeMatch));
    if(j.lines.some(line=>String(line.accountCode||"")==="1300"&&(Math.abs(Number(line.debit||0))>0.005||Math.abs(Number(line.credit||0))>0.005)))throw new Error("لا يجوز تسجيل حركة على حساب المخزون 1300 من شاشة قيود اليومية بشكل مستقل. أنشئ الإضافة أو الصرف أو التسوية من شاشة المخازن، وسيُنشئ النظام قيد اليومية ويربطه بحركة الصنف تلقائيًا.");
    const v=validateJournal(j,chart,centers);
    v.errors.push(...await financingPartyRegistryErrors(j.lines,adminRead));
@@ -6658,6 +6659,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
   else if(doc.type==="bankLine"){
    const chart=(await adminRead("chartOfAccounts"))||{},centers=(await adminRead("costCenters"))||{};
    const amount=num(doc.amount),bank=txt(doc.bankAccountCode||"1120",32),incoming=doc.direction==="in";
+   if(doc.chequeMatch&&["already_settled","pending_review","ambiguous","amount_mismatch"].includes(String(doc.chequeMatch.status||"")))throw new Error(chequeMatchMessage(doc.chequeMatch));
    let chequeMatch=doc.chequeMatch&&doc.chequeMatch.status==="matched"?doc.chequeMatch:null;
    if(chequeMatch){
     const [postedChequeJournals,existingChequeDocuments]=await Promise.all([adminRead("journals"),adminRead("documents")]);
@@ -6684,7 +6686,8 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
     ...await securityDepositPartyRegistryErrors(lines,chart,adminRead)
    ];
    if(validation.errors.length||analyticErrors.length)throw new Error(validation.errors.concat(analyticErrors).join("؛ "));
-   j={id:uid("JRN"),number:journalNumberFor(doc.date,uid("JRN")),date:doc.date,description:"حركة بنك: "+doc.description,reference:doc.reference||"",checkNumber:doc.checkNumber||"",sourceType:"bankLine",sourceId:doc.id,currency:doc.currency||"EGP",lines,status:"posted",createdAt:doc.createdAt,createdBy:doc.createdBy,approvedAt:now,approvedBy:claims.sub,postedAt:now,
+   const bankJournalId=uid("JRN");
+   j={id:bankJournalId,number:journalNumberFor(doc.date,bankJournalId),date:doc.date,description:"حركة بنك: "+doc.description,reference:doc.reference||"",checkNumber:doc.checkNumber||"",sourceType:"bankLine",sourceId:doc.id,currency:doc.currency||"EGP",lines,status:"posted",createdAt:doc.createdAt,createdBy:doc.createdBy,approvedAt:now,approvedBy:claims.sub,postedAt:now,
     ...(chequeMatch?{chequeMatch:Object.assign({},chequeMatch,{message:chequeMatchMessage(chequeMatch)}),chequeSettlement:Object.assign({},chequeMatch,{status:"matched",sourceType:"bankImport",bankDocumentId:doc.id,amount})}:{})};
    if(j.chequeSettlement)j.chequeSettlement.matchedJournalId=j.id;
    Object.assign(updates,journalUpdates(j));
