@@ -1325,7 +1325,7 @@ test("bank statement coding is reviewed before posting and can reuse saved analy
   assert.match(apiSource, /bankCodingRules/);
   assert.match(apiSource, /duplicate_review/);
   assert.match(apiSource, /validateJournal\(\{date:doc\.date,lines\},chart,centers\)/);
-  assert.match(apiSource, /codingSource:rule\?"learned_rule"/);
+  assert.match(apiSource, /codingSource:chequeMatch&&chequeMatch\.status==="matched"\?"cheque_match":rule\?"learned_rule":""/);
 });
 
 test("project events use searchable project-scoped party selection and document-assisted OCR", () => {
@@ -2328,4 +2328,22 @@ test("due collections rows provide edit, delete and finish actions with an edit 
   assert.match(apiSource,/dueCollectionSourceKey/);
   assert.match(apiSource,/status:"completed",completedAt:now/);
   assert.match(apiSource,/dueCollectionActions/);
+});
+
+
+
+
+test("cheque matching is visible in manual journals and bank spreadsheet review",()=>{
+  assert.ok(source.includes('action:"lookupChequeMatch"'),"manual journal entry requests a live server-side cheque match");
+  assert.ok(source.includes("journalChequeMatchLoading"));
+  assert.ok(source.includes("journalChequeMatch.message"));
+  assert.ok(source.includes('checkNumberCol=column(["checknumber","chequenumber","checkno"'));
+  assert.ok(source.includes('row.checkNumber||"—"'));
+  assert.ok(source.includes("selected.chequeMatch"));
+  assert.ok(source.includes("حالة الحركة / المطابقة"));
+  assert.ok(apiSource.includes("function normalizeChequeNumber("));
+  assert.ok(apiSource.includes("function buildChequeMatchRegister("));
+  assert.ok(apiSource.includes("chequeSettlementLinks/"));
+  assert.ok(apiSource.includes("linkedChequeJournalId"));
+  assert.ok(apiSource.includes("already_settled"));
 });

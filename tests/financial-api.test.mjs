@@ -4030,3 +4030,147 @@ test("additional bank analytic accounts can be added under bank control account 
  assert.equal(read("bankAccounts/BDE-USD-SECOND").accountNumber,"987654321");
  assert.equal(read("bankAccounts/BDE-USD-SECOND").iban,"EG00BDEUSD987654321");
 });
+
+
+
+test("manual and bank-import cheque clearing links settlement journals to the original cheque issue", async () => {
+  await invoke("GET","?resource=bootstrap");
+  write("chartOfAccounts/1130",{code:"1130",name:"شيكات واردة تحت التحصيل",type:"asset",nature:"debit",parentCode:"11",active:true});
+  write("chartOfAccounts/2140",{code:"2140",name:"شيكات صادرة لم تقدم للبنك",type:"liability",nature:"credit",parentCode:"21",active:true});
+
+  const vendorId="VENDOR-CHEQUE-CLEAR-001";
+  const customerId="CUSTOMER-CHEQUE-CLEAR-001";
+  write("vendors/"+vendorId,{code:vendorId,name:"Cheque Test Supplier",partyType:"vendor",active:true});
+  write("parties/"+vendorId,{code:vendorId,name:"Cheque Test Supplier",partyType:"vendor",active:true});
+  write("clients/"+customerId,{code:customerId,name:"Cheque Test Customer",active:true});
+  write("parties/"+customerId,{code:customerId,name:"Cheque Test Customer",partyType:"customer",active:true});
+
+  const outgoingSourceId="JRN-CHEQUE-OUT-SOURCE-001";
+  const outgoingCheck="CHQ-OUT-CLEAR-001";
+  const outgoingSource={
+    id:outgoingSourceId,type:"journal",number:"JRN-OUT-001",date:"2026-11-20",
+    description:"Supplier cheque issuance",checkNumber:outgoingCheck,status:"posted",
+    lines:[
+      {accountCode:"281",debit:250,credit:0,partyType:"vendor",partyId:vendorId,partyName:"Cheque Test Supplier",description:"Supplier payable"},
+      {accountCode:"2140",debit:0,credit:250,checkNumber:outgoingCheck,description:"Issued cheque"}
+    ],
+    createdAt:Date.now(),postedAt:Date.now()
+  };
+  write("journals/"+outgoingSourceId,outgoingSource);
+  write("documents/"+outgoingSourceId,outgoingSource);
+
+  const outgoingSettlement=await invoke("POST","",{
+    action:"submitJournal",date:"2026-11-21",description:"Cheque cleared by bank",
+    checkNumber:outgoingCheck,
+    lines:[
+      {accountCode:"281",debit:250,credit:0,partyType:"vendor",partyId:vendorId,partyName:"Cheque Test Supplier",description:"Bank settlement against supplier"},
+      {accountCode:"1120",debit:0,credit:250,description:"Cheque cleared"}
+    ]
+  });
+  assert.equal(outgoingSettlement.status,"pending_review");
+  const outgoingDraft=read("documents/"+outgoingSettlement.id);
+  const outgoingClearingLine=outgoingDraft.lines.find(line=>line.accountCode==="2140");
+  assert.ok(outgoingClearingLine,"the matched supplier line is automatically moved to outgoing cheques");
+  assert.equal(outgoingClearingLine.debit,250);
+  assert.equal(outgoingClearingLine.partyId||"","");
+  assert.equal(outgoingDraft.chequeSettlement.sourceJournalId,outgoingSourceId);
+  assert.equal(outgoingDraft.chequeSettlement.sourceJournalNumber,"JRN-OUT-001");
+  assert.equal(outgoingDraft.chequeSettlement.checkNumber,outgoingCheck);
+  assert.ok(outgoingClearingLine.description.includes("JRN-OUT-001"));
+
+  const outgoingApproved=await invoke("POST","",{action:"review",id:outgoingSettlement.id,decision:"approve",reason:"Approve supplier cheque clearing"});
+  assert.equal(outgoingApproved.status,"posted");
+  const outgoingJournal=read("journals/"+outgoingApproved.journalId);
+  assert.ok(outgoingJournal.lines.some(line=>line.accountCode==="2140"&&line.debit===250));
+  assert.ok(outgoingJournal.lines.some(line=>line.accountCode==="1120"&&line.credit===250));
+  assert.equal(read("journals/"+outgoingSourceId+"/chequeSettlementLinks/"+outgoingApproved.journalId).settlementJournalId,outgoingApproved.journalId);
+  assert.equal(read("documents/"+outgoingSourceId+"/chequeSettlementLinks/"+outgoingApproved.journalId).checkNumber,outgoingCheck);
+  assert.equal(read("ledger/2140/2026-11/"+outgoingApproved.journalId+"_1").linkedChequeJournalId,outgoingSourceId);
+
+  const closedLookup=await invoke("POST","",{action:"lookupChequeMatch",checkNumber:outgoingCheck,direction:"out",amount:250});
+  assert.equal(closedLookup.match.status,"already_settled","a posted clearing journal closes the original check balance");
+  await assert.rejects(()=>invoke("POST","",{
+    action:"submitJournal",date:"2026-11-22",description:"Duplicate payment of an already cleared cheque",
+    checkNumber:outgoingCheck,
+    lines:[
+      {accountCode:"281",debit:250,credit:0,partyType:"vendor",partyId:vendorId,partyName:"Cheque Test Supplier"},
+      {accountCode:"1120",debit:0,credit:250}
+    ]
+  }),/موجود لكنه مغلق بالفعل/);
+
+  const incomingSourceId="JRN-CHEQUE-IN-SOURCE-001";
+  const incomingCheck="CHQ-IN-CLEAR-001";
+  const incomingSource={
+    id:incomingSourceId,type:"journal",number:"JRN-IN-001",date:"2026-11-22",
+    description:"Customer cheque received",checkNumber:incomingCheck,status:"posted",
+    lines:[
+      {accountCode:"1130",debit:450,credit:0,checkNumber:incomingCheck,description:"Incoming cheque"},
+      {accountCode:"1210",debit:0,credit:450,partyType:"customer",partyId:customerId,partyName:"Cheque Test Customer",description:"Customer receivable"}
+    ],
+    createdAt:Date.now(),postedAt:Date.now()
+  };
+  write("journals/"+incomingSourceId,incomingSource);
+  write("documents/"+incomingSourceId,incomingSource);
+  const incomingSettlement=await invoke("POST","",{
+    action:"submitJournal",date:"2026-11-23",description:"Customer cheque collected by bank",
+    checkNumber:incomingCheck,
+    lines:[
+      {accountCode:"1120",debit:450,credit:0,description:"Bank deposit"},
+      {accountCode:"1210",debit:0,credit:450,partyType:"customer",partyId:customerId,partyName:"Cheque Test Customer",description:"Customer collection"}
+    ]
+  });
+  assert.equal(incomingSettlement.status,"pending_review");
+  const incomingDraft=read("documents/"+incomingSettlement.id);
+  assert.ok(incomingDraft.lines.some(line=>line.accountCode==="1130"&&line.credit===450));
+  assert.ok(incomingDraft.lines.some(line=>line.accountCode==="1120"&&line.debit===450));
+  assert.equal(incomingDraft.chequeSettlement.sourceJournalId,incomingSourceId);
+  const incomingApproved=await invoke("POST","",{action:"review",id:incomingSettlement.id,decision:"approve",reason:"Approve incoming cheque collection"});
+  assert.equal(incomingApproved.status,"posted");
+  const incomingJournal=read("journals/"+incomingApproved.journalId);
+  assert.ok(incomingJournal.lines.some(line=>line.accountCode==="1130"&&line.credit===450));
+  assert.equal(read("journals/"+incomingSourceId+"/chequeSettlementLinks/"+incomingApproved.journalId).checkNumber,incomingCheck);
+});
+
+test("bank Excel import automatically proposes cheque clearing and creates a linked posted journal", async () => {
+  await invoke("GET","?resource=bootstrap");
+  write("chartOfAccounts/1130",{code:"1130",name:"شيكات واردة تحت التحصيل",type:"asset",nature:"debit",parentCode:"11",active:true});
+  write("chartOfAccounts/2140",{code:"2140",name:"شيكات صادرة لم تقدم للبنك",type:"liability",nature:"credit",parentCode:"21",active:true});
+  const vendorId="VENDOR-CHEQUE-IMPORT-001";
+  write("vendors/"+vendorId,{code:vendorId,name:"Bank Import Supplier",partyType:"vendor",active:true});
+  write("parties/"+vendorId,{code:vendorId,name:"Bank Import Supplier",partyType:"vendor",active:true});
+  const sourceId="JRN-CHEQUE-IMPORT-SOURCE-001";
+  const checkNumber="CHQ-BANK-IMPORT-001";
+  const source={
+    id:sourceId,type:"journal",number:"JRN-BANK-ISSUE-001",date:"2026-11-24",
+    description:"Supplier cheque issued",checkNumber,status:"posted",
+    lines:[
+      {accountCode:"281",debit:320,credit:0,partyType:"vendor",partyId:vendorId,partyName:"Bank Import Supplier"},
+      {accountCode:"2140",debit:0,credit:320,checkNumber,description:"Outgoing cheque"}
+    ],
+    createdAt:Date.now(),postedAt:Date.now()
+  };
+  write("journals/"+sourceId,source);
+  write("documents/"+sourceId,source);
+
+  const staged=await invoke("POST","",{
+    action:"prepareBankImport",bankAccountCode:"1120",fileName:"bank-cheque-clearing.xlsx",
+    rows:[{date:"2026-11-25",amount:320,direction:"out",description:"Cheque payment to supplier",reference:"CHQ-IMPORT-REF-001",checkNumber}]
+  });
+  assert.equal(staged.rows,1);
+  const bankDoc=Object.values(read("documents")||{}).find(doc=>doc&&doc.importId===staged.importId);
+  assert.ok(bankDoc);
+  assert.equal(bankDoc.checkNumber,checkNumber);
+  assert.equal(bankDoc.chequeMatch.status,"matched");
+  assert.equal(bankDoc.offsetAccountCode,"2140","matched outgoing cheque must use the cheque liability account, not the supplier account");
+  assert.equal(bankDoc.partyId||"","");
+
+  const sent=await invoke("POST","",{action:"sendBankImportForReview",importId:staged.importId});
+  assert.equal(sent.status,"submitted_for_review");
+  const approved=await invoke("POST","",{action:"review",id:bankDoc.id,decision:"approve",reason:"Approve imported cheque bank line"});
+  assert.equal(approved.status,"posted");
+  const bankJournal=read("journals/"+approved.journalId);
+  assert.ok(bankJournal.lines.some(line=>line.accountCode==="2140"&&line.debit===320));
+  assert.ok(bankJournal.lines.some(line=>line.accountCode==="1120"&&line.credit===320));
+  assert.equal(bankJournal.chequeSettlement.sourceJournalId,sourceId);
+  assert.equal(read("journals/"+sourceId+"/chequeSettlementLinks/"+approved.journalId).bankDocumentId,bankDoc.id);
+});
