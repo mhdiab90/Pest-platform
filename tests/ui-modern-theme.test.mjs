@@ -17,10 +17,20 @@ test("modern visual layer follows the live brand color and stays inside workspac
 });
 
 test("web and Android builds include the modern theme after the existing shared theme", () => {
-  assert.match(webBuild, /pest-ui-modern-theme\.css\?v=20261231-1/);
+  assert.match(webBuild, /pest-ui-modern-theme\.css\?v=20261231-2/);
   assert.match(webBuild, /assets\/pest-ui-modern-theme\.css/);
   assert.ok(webBuild.indexOf("sharedThemeLink") < webBuild.indexOf("modernThemeLink"));
-  assert.match(mobileBuild, /pest-ui-modern-theme\.css\?v=20261231-1/);
+  assert.match(mobileBuild, /pest-ui-modern-theme\.css\?v=20261231-2/);
   assert.match(mobileBuild, /copyFile\('assets\/pest-ui-modern-theme\.css', 'www\/assets\/pest-ui-modern-theme\.css'\)/);
   assert.ok(mobileBuild.indexOf("sharedThemeLink") < mobileBuild.indexOf("modernThemeLink"));
+});
+
+
+test("modern theme styles actual Pest Platform workspace cards and primary buttons", () => {
+  const app = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  assert.match(app, /rounded-2xl border border-slate-200 bg-white/);
+  assert.match(css, /\.app-workspace section\.bg-white/);
+  assert.match(css, /\.app-workspace \.bg-white\.rounded-xl\.border/);
+  assert.match(css, /button\[class\*="bg-blue-"\]/);
+  assert.match(css, /background:[\s\S]*linear-gradient/);
 });
