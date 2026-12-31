@@ -802,7 +802,7 @@ test("master code list appears directly under the type selector before the impor
 
 test("the global master navigation opens the unified directory instead of the legacy customer/vendor page", () => {
   assert.match(indexHtml, /master:'دليل الأكواد والبيانات الأساسية'/);
-  assert.match(indexHtml, /id:'master',label:rtl\?'دليل الأكواد والبيانات الأساسية':'Master Codes & Master Data',icon:'fa-database',tab:'master'/);
+  assert.match(indexHtml, /id:'master',label:rtl\?'دليل الأكواد والبيانات الأساسية':'Master Codes & Master Data',icon:'fa-cubes',tab:'master'/);
   assert.doesNotMatch(indexHtml, /id:'masterGroup'/);
   assert.match(indexHtml, /masterDirectoryOnly=\{tab==='master'\}/);
   assert.match(indexHtml, /can=\{\(module,action\)=>\{if\(tab==='master'&&module==='financial_masters'\)/);
@@ -2216,7 +2216,7 @@ test("financial statements use visible full-height tables and the shared selecte
 
   assert.match(themeCss, /\.pest-finance-table\.pest-statement-table thead th/);
   assert.match(themeCss, /background:linear-gradient\(115deg,var\(--brand-hover/);
-  assert.match(themeCss, /font-size:14px!important/);
+  assert.doesNotMatch(themeCss, /font-size\s*:/);
   assert.match(themeCss, /border-bottom:4px double var\(--brand-hover/);
   assert.match(themeCss, /pest-statement-subtotal>td/);
   assert.match(themeCss, /pest-statement-total>td/);

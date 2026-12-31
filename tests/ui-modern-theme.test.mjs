@@ -54,7 +54,7 @@ test("workspace theme retains original font scale and active brand color", () =>
 test("web and Android builds load the shared theme; Netlify builds web-dist", () => {
   assert.match(webBuild, /pest-ui-theme\.css\?v=20261231-5/);
   assert.match(mobileBuild, /pest-ui-theme\.css\?v=20261231-5/);
-  assert.match(mobileBuild, /copyFile\('assets\/pest-ui-theme\.css', 'www/assets\/pest-ui-theme\.css'\)/);
+  assert.ok(mobileBuild.includes("copyFile('assets/pest-ui-theme.css', 'www/assets/pest-ui-theme.css')"));
   assert.doesNotMatch(webBuild + mobileBuild, /pest-ui-modern-theme\.css/);
   assert.match(netlifyConfig, /command = "npm run build:web"/);
   assert.match(netlifyConfig, /publish = "web-dist"/);
