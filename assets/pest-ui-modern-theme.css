@@ -158,3 +158,123 @@ body.theme-dark {
   .app-workspace .btn,
   .app-workspace :is(.card, .panel, .kpi-card, .stat-card) { transition: none !important; }
 }
+
+/* ==========================================================================
+   V2: Match the actual Tailwind utility classes used by Pest Platform screens.
+   The first pass mostly targeted generic .card/.panel names that this UI does
+   not use. These selectors intentionally stay inside .app-workspace.
+   ========================================================================== */
+.app-workspace {
+  background:
+    radial-gradient(ellipse at 12% 0%, rgba(219,234,254,.62), transparent 38%),
+    linear-gradient(145deg, #f5f8fc 0%, #f8fafc 52%, #eef3f9 100%) !important;
+}
+
+/* Real screen cards: e.g. rounded-2xl border border-slate-200 bg-white. */
+.app-workspace section.bg-white,
+.app-workspace .bg-white.rounded-xl.border,
+.app-workspace .bg-white.rounded-2xl.border,
+.app-workspace .rounded-xl.border.bg-white,
+.app-workspace .rounded-2xl.border.bg-white,
+.app-workspace .rounded-xl.border.border-slate-200,
+.app-workspace .rounded-2xl.border.border-slate-200 {
+  background-color: var(--ui-bg-surface) !important;
+  border-color: #d8e2ee !important;
+  border-radius: 14px !important;
+  box-shadow: 0 5px 18px rgba(15, 23, 42, .055) !important;
+}
+
+@media (hover: hover) {
+  .app-workspace .bg-white.rounded-xl.border:hover,
+  .app-workspace .bg-white.rounded-2xl.border:hover,
+  .app-workspace section.bg-white:hover {
+    border-color: color-mix(in srgb, var(--ui-brand) 24%, #d8e2ee) !important;
+    box-shadow: 0 8px 22px rgba(15, 23, 42, .075) !important;
+  }
+}
+
+/* Keep compact controls, but give them a clearer modern field treatment. */
+.app-workspace input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+.app-workspace select,
+.app-workspace textarea,
+.app-workspace .form-control {
+  background-color: #fff !important;
+  border: 1px solid #cbd7e5 !important;
+  border-radius: 9px !important;
+  color: #172b43 !important;
+  font-size: 13px !important;
+  min-height: 34px;
+}
+
+.app-workspace input:focus,
+.app-workspace select:focus,
+.app-workspace textarea:focus,
+.app-workspace .form-control:focus {
+  border-color: var(--ui-brand) !important;
+  box-shadow: 0 0 0 3px var(--ui-brand-ring) !important;
+}
+
+/* Use the user's active program color for primary action buttons only. */
+.app-workspace button[class*="bg-blue-"],
+.app-workspace button[class*="bg-indigo-"] {
+  background-color: var(--brand, var(--ui-brand)) !important;
+  border-color: var(--brand, var(--ui-brand)) !important;
+  border-radius: 9px !important;
+  box-shadow: 0 2px 5px color-mix(in srgb, var(--brand, var(--ui-brand)) 20%, transparent);
+  transition: transform var(--ui-transition), box-shadow var(--ui-transition), filter var(--ui-transition);
+}
+
+.app-workspace button[class*="bg-blue-"]:hover,
+.app-workspace button[class*="bg-indigo-"]:hover {
+  filter: brightness(.94);
+  box-shadow: 0 4px 10px color-mix(in srgb, var(--brand, var(--ui-brand)) 24%, transparent);
+}
+
+.app-workspace button:not([class*="rounded-"]) {
+  border-radius: 9px;
+}
+
+.app-workspace button:focus-visible,
+.app-workspace a:focus-visible {
+  outline: 2px solid var(--ui-brand) !important;
+  outline-offset: 2px;
+}
+
+/* More legible hierarchy for headings without enlarging the whole interface. */
+.app-workspace :is(h1, h2, h3, h4) {
+  color: #17324e;
+  letter-spacing: -.01em;
+}
+
+.app-workspace :is(h1, h2, h3) {
+  font-weight: 750;
+}
+
+/* Do not restyle the dedicated financial statement and enhanced grid tables. */
+.app-workspace table:not(.pest-finance-table):not(.pest-grid-enhanced) thead th {
+  background: #edf3f9 !important;
+  color: #334b63 !important;
+  border-bottom-color: #cbd7e5 !important;
+}
+
+.app-workspace table:not(.pest-finance-table):not(.pest-grid-enhanced) tbody tr:nth-child(even) td {
+  background: #f8fafc;
+}
+
+@media (max-width: 768px) {
+  .app-workspace section.bg-white,
+  .app-workspace .bg-white.rounded-xl.border,
+  .app-workspace .bg-white.rounded-2xl.border,
+  .app-workspace .rounded-xl.border.bg-white,
+  .app-workspace .rounded-2xl.border.bg-white {
+    border-radius: 11px !important;
+    box-shadow: 0 3px 12px rgba(15, 23, 42, .05) !important;
+  }
+
+  .app-workspace input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+  .app-workspace select,
+  .app-workspace textarea,
+  .app-workspace .form-control {
+    font-size: 16px !important;
+  }
+}
