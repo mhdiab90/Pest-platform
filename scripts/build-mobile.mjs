@@ -58,8 +58,9 @@ const otaWorkerBase = otaChannel === 'preview'
 const otaConfigScript = '<script>window.PEST_OTA_CONFIG=' +
   JSON.stringify({ channel: otaChannel, workerBase: otaWorkerBase }) +
   ';</script>';
-const sharedThemeLink = '<link rel="stylesheet" href="./assets/pest-ui-theme.css?v=20261201-4">';
-html = html.replace('</head>', '  ' + otaConfigScript + '\n  ' + preconnects + '\n  ' + sharedThemeLink + '\n</head>');
+const sharedThemeLink = '<link rel="stylesheet" href="./assets/pest-ui-theme.css?v=20261231-5">';
+
+html = html.replace('</head>', '  ' + otaConfigScript + '\n  ' + preconnects + '\n  ' + sharedThemeLink + '\n  ' + modernThemeLink + '\n</head>');
 await writeFile('www/index.html', html, 'utf8');
 
 await build({

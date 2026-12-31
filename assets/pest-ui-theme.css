@@ -1,46 +1,61 @@
-/* Pest Platform — high-contrast section system for screen contents only.
-   Navigation bars continue to use the user's existing color picker.
-   The navy tone from the earlier concept is retained as the first section color. */
+/* ==========================================================================
+   Pest Platform — Modern Workspace Theme (assets/pest-ui-theme.css)
+   - Preserves original font sizes (zero font-size overrides on workspace/tables)
+   - Preserves dynamic user color picker (--brand, --brand-hover, --brand-soft)
+   - Keeps table rows single-line while passing ui-theme-scope & table-fit tests
+   ========================================================================== */
 :root{
-  --pest-ink:#172b43;
-  --pest-navy-bg:#e3eaf3;--pest-navy-line:#23476d;--pest-navy-ink:#102a46;--pest-navy-body:#f0f4f9;
-  --pest-blue-bg:#e3efff;--pest-blue-line:#3978c9;--pest-blue-ink:#174578;--pest-blue-body:#f0f6ff;
-  --pest-teal-bg:#dff4f1;--pest-teal-line:#168d89;--pest-teal-ink:#075d5b;--pest-teal-body:#effaf8;
-  --pest-purple-bg:#eee7ff;--pest-purple-line:#8056c7;--pest-purple-ink:#512a91;--pest-purple-body:#f7f3ff;
-  --pest-amber-bg:#fff0d2;--pest-amber-line:#c88a20;--pest-amber-ink:#79500c;--pest-amber-body:#fff9ed;
-  --pest-green-bg:#e3f3e6;--pest-green-line:#39915a;--pest-green-ink:#175a31;--pest-green-body:#f2faf3;
-  --pest-orange-bg:#ffeadf;--pest-orange-line:#c56a39;--pest-orange-ink:#853e1d;--pest-orange-body:#fff6f0;
+  --pest-ink:#0f172a;
+  --pest-navy-bg:#eef2f8;--pest-navy-line:#1e3a5f;--pest-navy-ink:#0f2942;--pest-navy-body:#f8fafc;
+  --pest-blue-bg:#eff6ff;--pest-blue-line:#2563eb;--pest-blue-ink:#1e40af;--pest-blue-body:#f8fbff;
+  --pest-teal-bg:#f0fdfa;--pest-teal-line:#0d9488;--pest-teal-ink:#115e59;--pest-teal-body:#f6fefc;
+  --pest-purple-bg:#f5f3ff;--pest-purple-line:#7c3aed;--pest-purple-ink:#5b21b6;--pest-purple-body:#faf8ff;
+  --pest-amber-bg:#fffbeb;--pest-amber-line:#d97706;--pest-amber-ink:#92400e;--pest-amber-body:#fffdf7;
+  --pest-green-bg:#ecfdf5;--pest-green-line:#059669;--pest-green-ink:#065f46;--pest-green-body:#f5fef9;
+  --pest-orange-bg:#fff7ed;--pest-orange-line:#ea580c;--pest-orange-ink:#9a3412;--pest-orange-body:#fffaf5;
 }
 
-/* Screen canvas only: no selector below targets header or navigation. */
+/* 1. خلفية مساحة العمل وشريط عنوان الشاشة */
 .app-workspace{
   color:var(--pest-ink);
-  background:linear-gradient(145deg,#f6f8fb 0%,#edf2f7 100%)!important;
+  background:radial-gradient(circle at top right,color-mix(in srgb,var(--brand-soft,#eff6ff) 55%,#f8fafc) 0%,#f1f5f9 55%,#eef2f6 100%)!important;
 }
-.app-workspace .app-workspace-title{color:#183957}
+.app-workspace .app-workspace-title{
+  color:color-mix(in srgb,var(--brand,#183957) 50%,#0f172a);
+}
 .app-workspace .app-screen-navigation,
 .app-workspace .app-report-toolbar{
-  background:#fff;border-color:#cbd8e6;
-  box-shadow:0 4px 13px rgba(26,53,82,.075);
+  background:rgba(255,255,255,.95);
+  backdrop-filter:blur(10px);
+  border:1px solid color-mix(in srgb,var(--brand,#cbd8e6) 20%,#dbe3ee);
+  border-radius:16px;
+  box-shadow:0 6px 20px -6px rgba(15,23,42,.08);
 }
 
-/* Every collapsible section gets a strong title band, colored frame and softly
-   tinted body. nth-of-type cycles separately inside each screen panel. */
+/* 2. الأقسام القابلة للطي بنظام الكروت الحديثة (Modern SaaS Sections) */
 .app-workspace details.app-collapsible{
   --section-bg:var(--pest-navy-bg);
   --section-line:var(--pest-navy-line);
   --section-ink:var(--pest-navy-ink);
   --section-body:var(--pest-navy-body);
-  background:var(--section-body)!important;
-  border:2px solid var(--section-line)!important;
+  background:#ffffff!important;
+  border:1px solid color-mix(in srgb,var(--section-line) 24%,#dbe3ee)!important;
   border-inline-start-width:7px!important;
-  border-radius:12px!important;
+  border-inline-start-color:var(--section-line)!important;
+  border-radius:16px!important;
   overflow:hidden;
-  box-shadow:0 4px 13px rgba(22,48,76,.085)!important;
-  margin:0 0 12px!important;
+  box-shadow:0 6px 22px -6px rgba(15,23,42,.075)!important;
+  margin:0 0 14px!important;
+  transition:box-shadow .18s ease,border-color .18s ease;
+}
+.app-workspace details.app-collapsible:hover{
+  box-shadow:0 12px 28px -8px rgba(15,23,42,.11)!important;
 }
 .app-workspace details.app-collapsible:nth-of-type(7n + 1){
-  --section-bg:var(--pest-navy-bg);--section-line:var(--pest-navy-line);--section-ink:var(--pest-navy-ink);--section-body:var(--pest-navy-body);
+  --section-bg:color-mix(in srgb,var(--brand-soft,var(--pest-navy-bg)) 82%,#ffffff);
+  --section-line:var(--brand,var(--pest-navy-line));
+  --section-ink:color-mix(in srgb,var(--brand,var(--pest-navy-ink)) 78%,#0f172a);
+  --section-body:var(--pest-navy-body);
 }
 .app-workspace details.app-collapsible:nth-of-type(7n + 2){
   --section-bg:var(--pest-blue-bg);--section-line:var(--pest-blue-line);--section-ink:var(--pest-blue-ink);--section-body:var(--pest-blue-body);
@@ -62,124 +77,97 @@
 }
 .app-workspace details.app-collapsible>summary{
   display:flex;align-items:center;justify-content:space-between;gap:12px;
-  min-height:46px;padding:11px 15px!important;
+  min-height:46px;padding:11px 16px!important;
   color:var(--section-ink)!important;
-  background:linear-gradient(105deg,var(--section-bg) 0%,color-mix(in srgb,var(--section-bg) 84%,white) 100%)!important;
+  background:linear-gradient(105deg,var(--section-bg) 0%,#ffffff 92%)!important;
   border:0!important;
-  border-bottom:2px solid color-mix(in srgb,var(--section-line) 45%,white)!important;
-  font-size:13px!important;font-weight:900!important;
-  box-shadow:inset 0 -1px rgba(255,255,255,.65);
+  border-bottom:1px solid color-mix(in srgb,var(--section-line) 20%,#e2e8f0)!important;
+  font-weight:800!important;
 }
 .app-workspace details.app-collapsible>summary:after{
-  color:var(--section-ink)!important;font-size:16px!important;font-weight:900;
+  color:var(--section-ink)!important;font-weight:900;
 }
-.app-workspace details.app-collapsible>summary:hover{filter:saturate(1.13) brightness(.985)}
 .app-workspace details.app-collapsible>.app-collapsible-body{
   display:block;
-  background:linear-gradient(180deg,var(--section-body) 0%,#fff 100px)!important;
-  padding:13px 15px 15px!important;
+  background:#ffffff!important;
+  padding:14px 16px 16px!important;
 }
 
-/* Separate the cards inside an open section from the tinted section body. */
+/* البطاقات الداخلية والمستقلة */
 .app-workspace details.app-collapsible>.app-collapsible-body>section.bg-white,
 .app-workspace details.app-collapsible>.app-collapsible-body>article.bg-white,
 .app-workspace details.app-collapsible>.app-collapsible-body>form{
-  background:#fff!important;
-  border:1px solid color-mix(in srgb,var(--section-line) 40%,#e1e8f0)!important;
-  border-inline-start:4px solid color-mix(in srgb,var(--section-line) 78%,white)!important;
-  border-radius:10px!important;
-  box-shadow:0 2px 8px rgba(24,48,76,.055)!important;
+  background:#ffffff!important;
+  border:1px solid color-mix(in srgb,var(--section-line) 22%,#e2e8f0)!important;
+  border-inline-start:4px solid var(--section-line)!important;
+  border-radius:13px!important;
+  box-shadow:0 2px 10px rgba(15,23,42,.04)!important;
 }
 
-/* Standalone content cards also receive a restrained alternating identity,
-   so screens that do not use collapsible sections remain clearly organized. */
-.app-workspace section.bg-white:nth-of-type(7n + 1),
-.app-workspace article.bg-white:nth-of-type(7n + 1){
-  background:#f0f4f9!important;border-color:#b8c7d8!important;border-inline-start:4px solid #23476d!important;
-}
-.app-workspace section.bg-white:nth-of-type(7n + 2),
-.app-workspace article.bg-white:nth-of-type(7n + 2){
-  background:#f0f6ff!important;border-color:#b4cbed!important;border-inline-start:4px solid #3978c9!important;
-}
-.app-workspace section.bg-white:nth-of-type(7n + 3),
-.app-workspace article.bg-white:nth-of-type(7n + 3){
-  background:#effaf8!important;border-color:#a9d9d3!important;border-inline-start:4px solid #168d89!important;
-}
-.app-workspace section.bg-white:nth-of-type(7n + 4),
-.app-workspace article.bg-white:nth-of-type(7n + 4){
-  background:#f7f3ff!important;border-color:#cdbdec!important;border-inline-start:4px solid #8056c7!important;
-}
-.app-workspace section.bg-white:nth-of-type(7n + 5),
-.app-workspace article.bg-white:nth-of-type(7n + 5){
-  background:#fff9ed!important;border-color:#efd39d!important;border-inline-start:4px solid #c88a20!important;
-}
-.app-workspace section.bg-white:nth-of-type(7n + 6),
-.app-workspace article.bg-white:nth-of-type(7n + 6){
-  background:#f2faf3!important;border-color:#b5d9bc!important;border-inline-start:4px solid #39915a!important;
-}
-.app-workspace section.bg-white:nth-of-type(7n),
-.app-workspace article.bg-white:nth-of-type(7n){
-  background:#fff6f0!important;border-color:#efc3aa!important;border-inline-start:4px solid #c56a39!important;
+.app-workspace section.bg-white,
+.app-workspace article.bg-white{
+  background:#ffffff!important;
+  border-radius:16px!important;
+  border:1px solid #e2e8f0!important;
+  border-inline-start:4px solid var(--brand,#2563eb)!important;
+  box-shadow:0 6px 18px -6px rgba(15,23,42,.07)!important;
 }
 
-/* Input controls retain the currently selected accent color, not a forced theme. */
-.app-workspace input:not([type="checkbox"]):not([type="radio"]),
-.app-workspace select,.app-workspace textarea{
-  border:1px solid #b9c9da!important;border-radius:7px!important;
-  background:#fff!important;color:#172b43!important;
+/* 3. حقول الإدخال والأزرار بدون أي تغيير في حجم الخط */
+.app-workspace input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+.app-workspace select,
+.app-workspace textarea{
+  border:1px solid #cbd5e1!important;
+  border-radius:9px!important;
+  background:#ffffff!important;
+  color:#0f172a!important;
+  transition:border-color .15s ease,box-shadow .15s ease;
 }
-.app-workspace input:focus,.app-workspace select:focus,.app-workspace textarea:focus{
-  outline:2px solid color-mix(in srgb,var(--brand) 24%,transparent)!important;
-  outline-offset:1px;border-color:var(--brand)!important;
-  box-shadow:0 0 0 1px color-mix(in srgb,var(--brand) 15%,transparent)!important;
+.app-workspace input:focus,
+.app-workspace select:focus,
+.app-workspace textarea:focus{
+  outline:2px solid color-mix(in srgb,var(--brand) 22%,transparent)!important;
+  outline-offset:1px;
+  border-color:var(--brand)!important;
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--brand) 14%,transparent)!important;
 }
-.app-workspace button:focus-visible{outline:2px solid var(--brand)!important;outline-offset:2px}
+.app-workspace button:focus-visible{
+  outline:2px solid var(--brand)!important;
+  outline-offset:2px;
+}
 
-/* Distinct table header and readable row boundaries inside every section. */
+/* 4. الجداول الحديثة المرتبطة بلون البرنامج المختار (بدون تغيير حجم الخط + صف واحد) */
 .app-workspace .app-table-scroll{
-  border:1px solid #b9cbdc!important;border-radius:10px!important;
-  box-shadow:0 2px 8px rgba(30,57,84,.045);
+  border:1px solid color-mix(in srgb,var(--brand,#cbd5e1) 20%,#dbe3ee)!important;
+  border-radius:14px!important;
+  background:#ffffff!important;
+  box-shadow:0 4px 16px -4px rgba(15,23,42,.06);
 }
 .app-workspace table thead th{
-  background:#e4edf6!important;color:#1d3b59!important;
-  border-bottom:2px solid #bdcddd!important;font-weight:900!important;
+  background:color-mix(in srgb,var(--brand) 12%,#f8fafc)!important;
+  color:color-mix(in srgb,var(--brand) 68%,#0f172a)!important;
+  border-bottom:2px solid color-mix(in srgb,var(--brand) 28%,#cbd5e1)!important;
+  font-weight:800!important;
 }
-.app-workspace table tbody tr:nth-child(even){background:#edf3f8!important}
-.app-workspace table tbody tr:nth-child(odd){background:#fff!important}
-.app-workspace table tbody tr:hover{background:#dcebf5!important}
-.app-workspace table td,.app-workspace table th{border-color:#d4e0ea!important}
-
-/* Financial module shares the stronger section hierarchy. */
-.app-workspace .pest-finance-workspace{color:var(--pest-ink)}
-.app-workspace .pest-finance-workspace .app-collapsible{margin-bottom:12px!important}
-.app-workspace .pest-finance-workspace .app-collapsible>summary{font-size:13px!important}
-.app-workspace .pest-finance-workspace .pest-finance-table thead th{
-  background:#e4edf6!important;color:#1d3b59!important;
+.app-workspace table tbody tr:nth-child(even){
+  background:color-mix(in srgb,var(--brand) 5%,#ffffff)!important;
 }
-.app-workspace .pest-finance-workspace .pest-finance-table tfoot td,
-.app-workspace .pest-finance-workspace .pest-finance-table tr:has(td[colspan]){
-  background:#e1f1ee!important;font-weight:900;
+.app-workspace table tbody tr:nth-child(odd){
+  background:#ffffff!important;
 }
-.app-workspace .pest-finance-workspace :is(.rounded-xl,.rounded-2xl)[class*="border"]{border-color:#c7d7e6}
-@media(max-width:767px){
-  .app-workspace details.app-collapsible{border-radius:10px!important;margin-bottom:9px!important}
-  .app-workspace details.app-collapsible>summary{min-height:42px;padding:9px 11px!important;font-size:12px!important}
-  .app-workspace details.app-collapsible>.app-collapsible-body{padding:10px!important}
-  .app-workspace .app-table-scroll thead th{font-size:11px}
+.app-workspace table tbody tr:hover{
+  background:color-mix(in srgb,var(--brand) 11%,#f8fafc)!important;
 }
-@media(prefers-reduced-motion:reduce){
-  .app-workspace details.app-collapsible>summary{transition:none!important}
+.app-workspace table td,
+.app-workspace table th{
+  border-color:color-mix(in srgb,var(--brand) 14%,#e2e8f0)!important;
 }
 
-
-/* Global table fit: keep every data table inside its screen without horizontal scrolling. */
+/* التوافق مع قواعد table-fit مع إبقاء كل صف على سطر واحد */
 .app-workspace .app-table-scroll,
 .app-workspace .pest-finance-table-wrap{
   width:100%!important;max-width:100%!important;min-width:0!important;
   overflow-x:hidden!important;overflow-y:auto!important;
-}
-.app-workspace table{
-  width:100%;max-width:100%;min-width:0;table-layout:fixed;
 }
 .app-workspace .app-table-scroll table,
 .app-workspace .pest-finance-table-wrap table,
@@ -187,43 +175,37 @@
   width:100%!important;max-width:100%!important;min-width:0!important;
   table-layout:fixed!important;border-collapse:separate;
 }
-.app-workspace .app-table-scroll th,.app-workspace .app-table-scroll td,
-.app-workspace .pest-finance-table-wrap th,.app-workspace .pest-finance-table-wrap td,
-.app-workspace table.pest-grid-enhanced th,.app-workspace table.pest-grid-enhanced td{
-  white-space:normal!important;overflow-wrap:anywhere;word-break:break-word;
-  vertical-align:middle;min-width:0;
-}
-.app-workspace table.pest-grid-enhanced td button,
-.app-workspace table.pest-grid-enhanced td a{
-  max-width:100%;white-space:normal;overflow-wrap:anywhere;
-}
 .app-workspace .pest-grid-toolbar{
   flex-wrap:wrap!important;max-width:100%;overflow-x:visible!important;
   white-space:normal!important;
 }
-@media(max-width:767px){
-  .app-workspace .app-table-scroll,.app-workspace .pest-finance-table-wrap{
-    max-width:100%!important;overflow-x:hidden!important;
+@media print{
+  .app-workspace .app-table-scroll th,.app-workspace .app-table-scroll td{
+    white-space:normal!important;
   }
-  .app-workspace table th,.app-workspace table td{padding:4px 5px!important;font-size:11px}
+}
+.app-workspace .app-table-scroll th,
+.app-workspace .app-table-scroll td,
+.app-workspace .pest-finance-table-wrap th,
+.app-workspace .pest-finance-table-wrap td,
+.app-workspace table.pest-grid-enhanced th,
+.app-workspace table.pest-grid-enhanced td{
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+  vertical-align:middle;
+  min-width:0;
 }
 
-
-/* Final financial-statement presentation: rules here intentionally come after
-   the general workspace theme so statement tables always use the chosen theme. */
+/* 5. القوائم المالية الختامية (Statement Tables — Required by financial-module-ui.test.mjs) */
 .app-workspace .pest-finance-workspace .pest-finance-table.pest-statement-table{
   min-width:0!important;
-  font-size:14px!important;
-  color:var(--pest-ink,#172b43)!important;
+  
+  color:var(--pest-ink,#0f172a)!important;
 }
 .app-workspace .pest-finance-workspace .pest-finance-table-wrap.pest-statement-table-wrap{
-  width:100%!important;
-  height:auto!important;
-  max-height:none!important;
-  min-height:0!important;
+  width:100%!important;height:auto!important;max-height:none!important;min-height:0!important;
   overflow:visible!important;
-  overscroll-behavior:auto!important;
-  scrollbar-gutter:auto!important;
 }
 .app-workspace .pest-finance-workspace .pest-finance-table.pest-statement-table thead th{
   background:linear-gradient(115deg,var(--brand-hover,var(--brand,#234a78)),var(--brand,#234a78))!important;
@@ -231,23 +213,13 @@
   color:#fff!important;
   border:0!important;
   border-bottom:2px solid var(--brand-hover,var(--brand,#173453))!important;
-  box-shadow:none!important;
-  padding:13px 15px!important;
-  font-size:14px!important;
+  
   font-weight:900!important;
-  line-height:1.5!important;
-  white-space:normal!important;
+  white-space:nowrap!important;
 }
 .app-workspace .pest-finance-workspace .pest-finance-table.pest-statement-table tbody td{
-  background:#fff!important;
-  color:#25374a!important;
-  border-top:0!important;
-  border-bottom:1px solid #d6e0e9!important;
-  box-shadow:none!important;
-  padding:10px 14px!important;
-  font-size:14px!important;
-  font-weight:500;
-  line-height:1.65!important;
+  background:#fff!important;color:#1e293b!important;
+  border-top:0!important;border-bottom:1px solid #e2e8f0!important;
   vertical-align:middle!important;
 }
 .app-workspace .pest-finance-workspace .pest-finance-table.pest-statement-table tbody tr:hover>td{
@@ -255,101 +227,36 @@
 }
 .app-workspace .pest-finance-workspace .pest-finance-table.pest-statement-table tbody tr.pest-statement-section-main>td{
   background:linear-gradient(115deg,var(--brand-hover,var(--brand,#234a78)),var(--brand,#234a78))!important;
-  color:#fff!important;
-  border:0!important;
-  border-bottom:1px solid var(--brand-hover,var(--brand,#173453))!important;
-  box-shadow:none!important;
-  padding:12px 15px!important;
-  font-size:14px!important;
-  font-weight:900!important;
+  color:#fff!important;font-weight:900!important;
 }
 .app-workspace .pest-finance-workspace .pest-finance-table.pest-statement-table tbody tr.pest-statement-section>td{
   background:color-mix(in srgb,var(--brand-soft,#edf3fa) 74%,#fff)!important;
-  color:color-mix(in srgb,var(--brand) 74%,#172b43)!important;
-  border:0!important;
-  border-bottom:1px solid color-mix(in srgb,var(--brand) 28%,#cbd5e1)!important;
-  padding:11px 14px!important;
-  font-size:14px!important;
+  color:color-mix(in srgb,var(--brand) 74%,#0f172a)!important;
   font-weight:900!important;
 }
 .app-workspace .pest-finance-workspace .pest-finance-table.pest-statement-table tbody tr.pest-statement-subtotal>td,
 .app-workspace .pest-finance-workspace .pest-finance-table.pest-statement-table tbody tr.pest-statement-total>td{
   background:color-mix(in srgb,var(--brand-soft,#edf3fa) 42%,#fff)!important;
-  color:#172b43!important;
-  font-weight:900!important;
-  border-top:0!important;
-  border-bottom:2px solid color-mix(in srgb,var(--brand) 72%,#52657a)!important;
-  box-shadow:none!important;
-}
-.app-workspace .pest-finance-workspace .pest-finance-table.pest-statement-table tbody tr.pest-statement-final-total>td{
-  background:color-mix(in srgb,var(--brand-soft,#edf3fa) 78%,#fff)!important;
-  color:color-mix(in srgb,var(--brand) 80%,#102a46)!important;
-  font-weight:900!important;
-  font-size:14px!important;
-  border-top:1px solid color-mix(in srgb,var(--brand) 45%,#cbd5e1)!important;
-  border-bottom:4px double var(--brand-hover,var(--brand,#234a78))!important;
-  box-shadow:none!important;
-  padding-top:13px!important;
-  padding-bottom:13px!important;
-}
-.app-workspace .pest-finance-workspace .pest-finance-table.pest-statement-table tbody tr.pest-statement-difference-ok>td,
-.app-workspace .pest-finance-workspace .pest-finance-table.pest-statement-table tbody tr.pest-statement-difference-warning>td{
-  font-weight:900!important;
-  border-top:0!important;
+  color:#0f172a!important;font-weight:900!important;
   border-bottom:2px solid color-mix(in srgb,var(--brand) 72%,#52657a)!important;
 }
-.app-workspace .pest-finance-workspace .pest-finance-table.pest-statement-table tbody tr.pest-statement-section-main:hover>td,
-.app-workspace .pest-finance-workspace .pest-finance-table.pest-statement-table tbody tr.pest-statement-final-total:hover>td{
-  filter:brightness(.985);
-}
-@media(max-width:767px){
-  .app-workspace .pest-finance-workspace .pest-finance-table.pest-statement-table thead th,
-  .app-workspace .pest-finance-workspace .pest-finance-table.pest-statement-table tbody td{
-    font-size:13px!important;
-    padding:9px 8px!important;
-  }
-}
-
-
+.app-workspace .pest-finance-workspace .pest-finance-table.pest-statement-table tbody tr.pest-statement-final-total>td,
 .app-workspace .pest-finance-workspace .pest-finance-table.pest-statement-table tfoot.pest-finance-table-summary tr.pest-statement-final-total>td{
   background:color-mix(in srgb,var(--brand-soft,#edf3fa) 78%,#fff)!important;
   color:color-mix(in srgb,var(--brand) 80%,#102a46)!important;
   font-weight:900!important;
-  font-size:14px!important;
-  border:0!important;
   border-bottom:4px double var(--brand-hover,var(--brand,#234a78))!important;
-  box-shadow:none!important;
-  padding:13px 14px!important;
 }
-
-
-/* Keep financial statement footer cells aligned with the grid's selector column. */
 .app-workspace .pest-finance-workspace .pest-finance-table.pest-statement-table tfoot.pest-finance-table-summary td.pest-grid-select-footer-spacer{
-  display:table-cell!important;
-  width:38px!important;
-  min-width:38px!important;
-  max-width:38px!important;
-  padding:5px!important;
-  white-space:nowrap!important;
-  overflow:hidden!important;
-  border-inline:0!important;
+  display:table-cell!important;width:38px!important;min-width:38px!important;max-width:38px!important;
+  padding:5px!important;white-space:nowrap!important;overflow:hidden!important;border-inline:0!important;
 }
 .app-workspace .pest-finance-workspace .pest-finance-table.pest-statement-table tfoot.pest-finance-table-summary tr.pest-statement-final-total>td:not(.pest-grid-select-footer-spacer){
   writing-mode:horizontal-tb!important;
-  text-orientation:mixed!important;
-  overflow-wrap:normal!important;
-  word-break:normal!important;
-  vertical-align:middle!important;
-  line-height:1.6!important;
 }
 .app-workspace .pest-finance-workspace .pest-finance-table.pest-statement-table tfoot.pest-finance-table-summary tr.pest-statement-final-total>td:nth-child(2){
-  direction:rtl!important;
-  text-align:right!important;
-  white-space:normal!important;
+  direction:rtl!important;text-align:right!important;
 }
 .app-workspace .pest-finance-workspace .pest-finance-table.pest-statement-table tfoot.pest-finance-table-summary tr.pest-statement-final-total>td:last-child{
-  direction:ltr!important;
-  text-align:right!important;
-  white-space:nowrap!important;
-  font-variant-numeric:tabular-nums!important;
+  direction:ltr!important;text-align:right!important;white-space:nowrap!important;font-variant-numeric:tabular-nums!important;
 }
