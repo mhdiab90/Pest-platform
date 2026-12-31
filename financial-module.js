@@ -4110,9 +4110,8 @@ const renderJournal = function() {
    const counterpartLabel=match.counterpartAction==="updated"?"سيتم تعديل الطرف المقابل الموجود ليستخدم حساب الشيك الأصلي.":match.counterpartAction==="created"?"سيتم إنشاء سطر للطرف المقابل على حساب الشيك الأصلي.":needsReview?"لم يتم تعديل الطرف المقابل؛ راجع توزيع القيد يدويًا.":"لا توجد تغييرات مقترحة على سطور القيد.";
    return h('div',{className:'fixed inset-0 z-[240] flex items-center justify-center bg-slate-950/70 p-3 sm:p-5 no-print',role:'dialog','aria-modal':'true'},
     h('section',{className:'w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl',onClick:event=>event.stopPropagation()},
-     h('header',{className:'sticky top-0 z-10 flex items-center justify-between gap-3 rounded-t-2xl border-b bg-slate-900 px-4 py-3 text-white'},
-      h('div',{className:'min-w-0'},h('h3',{className:'font-extrabold text-base'},'نتيجة فحص الشيك'),h('p',{className:'mt-1 text-xs text-slate-300'},'راجع بيانات المطابقة المقترحة قبل تطبيقها على مسودة القيد.')),
-      button('إغلاق',()=>applyJournalChequeNotice(false),'muted')
+     h('header',{className:'sticky top-0 z-10 rounded-t-2xl border-b bg-slate-900 px-4 py-3 text-white'},
+      h('div',{className:'min-w-0'},h('h3',{className:'font-extrabold text-base'},'نتيجة فحص الشيك'),h('p',{className:'mt-1 text-xs text-slate-300'},'راجع بيانات المطابقة المقترحة قبل تطبيقها على مسودة القيد.'))
      ),
      h('div',{className:'space-y-3 p-4'},
       h('div',{className:'rounded-xl border px-3 py-2 text-sm font-bold '+statusClass},match.status==="matched"?"تم العثور على الشيك المفتوح":needsReview?"تم العثور على الشيك — يلزم مراجعة الطرف المقابل":match.status==="not_found"?"لم يتم العثور على شيك مفتوح":match.status==="amount_mismatch"?"مبلغ الحركة لا يطابق الرصيد المفتوح":match.status==="already_settled"?"الشيك مغلق بالفعل":match.status==="pending_review"?"الشيك مرتبط بحركة أخرى بانتظار المراجعة":"نتيجة الفحص تحتاج إلى مراجعة"),
