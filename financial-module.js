@@ -3889,7 +3889,7 @@ const renderJournal = function() {
    h('div',{className:'font-bold'},journalChequeMatch.message||'نتيجة البحث عن الشيك'),
    journalChequeMatch.sourceJournalNumber?h('div',{className:'mt-1'},'القيد الأصلي: ',journalChequeMatch.sourceJournalNumber,' · رقم الشيك: ',journalChequeMatch.checkNumber,' · الحساب: ',journalChequeMatch.accountCode):null,
    journalChequeMatch.partyName?h('div',{className:'mt-1'},'الطرف الأصلي: ',journalChequeMatch.partyName):null
-  ):null;
+  ):null);
   const totalsPanel = h('div',{className:'pest-journal-totals-bar'},h('div',{className:'pest-journal-total-value'},h('span',null,'إجمالي المدين'),h('strong',null,fmt(jDebit))),h('div',{className:'pest-journal-total-value'},h('span',null,'إجمالي الدائن'),h('strong',null,fmt(jCredit))),h('div',{className:'pest-journal-total-value '+(Math.abs(jDebit-jCredit)<0.01?'is-balanced':'is-unbalanced')},h('span',null,'الفرق'),h('strong',null,fmt(jDebit-jCredit))),button('حفظ وإرسال للمراجعة',submitJournal,'primary',busy||!canFinance("journal",journal.id?"edit":"add")));
   const attachmentsSection = h('section',{className:'pest-journal-subsection'},h('div',{className:'pest-journal-subsection-heading'},h('div',null,h('h4',null,'مرفقات القيد'),h('p',null,'اختر ملفًا واحدًا أو عدة ملفات. سيتم رفعها وربطها برقم القيد تلقائيًا بعد الحفظ.'))),h('div',{className:'space-y-3'},
    h('label',{className:'inline-flex items-center gap-2 rounded-lg border border-dashed border-blue-300 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800 cursor-pointer hover:bg-blue-100'},'＋ اختيار مرفقات القيد',
@@ -5815,7 +5815,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
     const offsetName=offsetCode?((posting.find(account=>String(account.code)===offsetCode)||{}).name||offsetCode):"حساب مقابل غير محدد — يستكمل قبل الاعتماد";
     const bankLabel=bankCode+" — "+bankName,offsetLabel=offsetCode+" — "+offsetName,amount=n(line.amount),incoming=line.direction==="in";
     const pair=incoming?[[bankLabel,amount,0],[offsetLabel,0,amount]]:[[offsetLabel,amount,0],[bankLabel,0,amount]];
-    const chequeText=line.chequeMatch&&line.chequeMatch.message?line.chequeMatch.message:"";
+    const chequeText=line.chequeMatch?((line.warnings||[]).join(" · ")||line.chequeMatch.message||""):"";
     const movementStatus=(line.status==="draft"?(line.duplicateOf?"مسودة — تكرار محتمل":"مسودة"):line.status==="pending_review"?"بانتظار المراجعة":line.status==="duplicate_review"?"تكرار محتمل":line.status==="posted"?"مرحّل":status(line.status||"غير محدد"))+(line.chequeMatch&&line.chequeMatch.status==="matched"?" · تم ربط الشيك":line.chequeMatch&&line.checkNumber?" · يلزم مراجعة الشيك":"");
     return pair.map((entry,index)=>h("tr",{key:String(line.id)+"-"+index,className:"border-t"},
      h("td",{className:"p-2 text-xs whitespace-nowrap"},line.date||"—"),h("td",{className:"p-2 text-xs"},line.reference||line.sourceRowNumber||line.id),h("td",{className:"p-2 text-xs font-bold"},line.checkNumber||"—"),
