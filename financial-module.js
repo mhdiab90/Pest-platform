@@ -7661,6 +7661,18 @@ const submitStockIssueDraft=async(issueId)=>{
      h('div',{className:'rounded-lg border p-3'},h('span',{className:'text-xs text-slate-500 block'},'الإنشاء / الاعتماد'),h('b',null,(statementJournal.createdByName||statementJournal.createdBy||'—')+' · '+(statementJournal.approvedBy||'—')))
     ),
 
+    (statementJournal.chequeSettlement&&statementJournal.chequeSettlement.sourceJournalId||Object.keys(statementJournal.chequeSettlementLinks||{}).length)?h('section',{className:'rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 space-y-2'},
+     h('div',{className:'font-bold text-sm text-emerald-950'},'ارتباطات الشيكات والتحصيلات'),
+     statementJournal.chequeSettlement&&statementJournal.chequeSettlement.sourceJournalId?h('div',{className:'flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900'},
+      h('span',null,'هذا القيد يسوّي الشيك رقم ',h('b',null,statementJournal.chequeSettlement.checkNumber||statementJournal.checkNumber||'—'),' في القيد الأصلي ',h('b',null,statementJournal.chequeSettlement.sourceJournalNumber||statementJournal.chequeSettlement.sourceJournalId)),
+      button('فتح القيد الأصلي للشيك',()=>void openStatementJournal(statementJournal.chequeSettlement.sourceJournalId),'muted')
+     ):null,
+     ...Object.values(statementJournal.chequeSettlementLinks||{}).map((link,index)=>h('div',{key:String(link.settlementJournalId||index),className:'flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900 border-t border-emerald-200 pt-2'},
+      h('span',null,'تم تحصيل / سداد الشيك رقم ',h('b',null,link.checkNumber||'—'),' في القيد ',h('b',null,link.settlementJournalNumber||link.settlementJournalId||'—'),' · المبلغ ',fmt(link.amount||0)),
+      link.settlementJournalId?button('فتح قيد التحصيل / السداد',()=>void openStatementJournal(link.settlementJournalId),'muted'):null
+     ))
+    ):null,
+
     statementJournal.sourceDetails&&statementJournal.sourceDetails.kind==="stockIssue"?h("section",{className:"rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 space-y-2"},
      h("div",{className:"font-bold text-sm text-indigo-950"},"مصدر البضاعة المنصرفة من المخزن"),
      h("div",{className:"grid grid-cols-2 md:grid-cols-4 gap-2 text-xs"},
