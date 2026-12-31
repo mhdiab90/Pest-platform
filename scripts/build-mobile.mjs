@@ -2,7 +2,7 @@ import { mkdir, copyFile, access, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { build, transform } from 'esbuild';
 
-const required = ['index.html', 'code-intelligence.js', 'pest-crm-module.js', 'hr-salaries-module.js', 'financial-module.js', 'financial-api.js', 'capacitor-bridge.mjs', 'firebase-messaging-sw.js', 'assets/pest-logo-horizontal.webp', 'assets/icon.png', 'assets/pest-ui-theme.css'];
+const required = ['index.html', 'code-intelligence.js', 'pest-crm-module.js', 'hr-salaries-module.js', 'financial-module.js', 'financial-api.js', 'capacitor-bridge.mjs', 'firebase-messaging-sw.js', 'assets/pest-logo-horizontal.webp', 'assets/icon.png', 'assets/pest-ui-theme.css', 'assets/pest-ui-modern-theme.css'];
 for (const file of required) {
   try { await access(file); }
   catch { throw new Error('Required mobile build input is missing: ' + file); }
@@ -19,6 +19,7 @@ await mkdir('www/assets', { recursive: true });
 await copyFile('assets/pest-logo-horizontal.webp', 'www/assets/pest-logo-horizontal.webp');
 await copyFile('assets/icon.png', 'www/assets/icon.png');
 await copyFile('assets/pest-ui-theme.css', 'www/assets/pest-ui-theme.css');
+await copyFile('assets/pest-ui-modern-theme.css', 'www/assets/pest-ui-modern-theme.css');
 
 let html = await readFile('www/index.html', 'utf8');
 const babelScripts = [...html.matchAll(/<script type="text\/babel">([\s\S]*?)<\/script>/gi)];
@@ -59,7 +60,8 @@ const otaConfigScript = '<script>window.PEST_OTA_CONFIG=' +
   JSON.stringify({ channel: otaChannel, workerBase: otaWorkerBase }) +
   ';</script>';
 const sharedThemeLink = '<link rel="stylesheet" href="./assets/pest-ui-theme.css?v=20261201-4">';
-html = html.replace('</head>', '  ' + otaConfigScript + '\n  ' + preconnects + '\n  ' + sharedThemeLink + '\n</head>');
+const modernThemeLink = '<link rel="stylesheet" href="./assets/pest-ui-modern-theme.css?v=20261231-1">';
+html = html.replace('</head>', '  ' + otaConfigScript + '\n  ' + preconnects + '\n  ' + sharedThemeLink + '\n  ' + modernThemeLink + '\n</head>');
 await writeFile('www/index.html', html, 'utf8');
 
 await build({
