@@ -2358,7 +2358,10 @@ test("due collections rows provide edit, delete and finish actions with an edit 
 test("cheque matching is visible in manual journals and bank spreadsheet review",()=>{
   assert.ok(source.includes('action:"lookupChequeMatch"'),"manual journal entry requests a live server-side cheque match");
   assert.ok(source.includes("journalChequeMatchLoading"));
-  assert.ok(source.includes("journalChequeMatches[String(index)+"));
+  assert.ok(source.includes("const chequeMatchKey=String(index)+'|'+String(line.checkNumber||'').trim()"));
+  assert.ok(source.includes("group-hover:block group-focus:block"));
+  assert.ok(source.includes("عرض نتيجة فحص الشيك"));
+  assert.ok(!source.includes("تم فحص الشيك '+String(line.checkNumber"));
   assert.ok(source.includes("checkJournalLineCheque=async index=>"));
   assert.ok(source.includes("counterpartAction"));
   assert.ok(source.includes("شيك|cheque|check"));
