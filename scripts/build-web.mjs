@@ -215,7 +215,7 @@ if (!html.includes("pest-ui-theme.css")) {
   html = html.replace("</head>", "  " + sharedThemeLink + "\n</head>");
 }
 
-const modernThemeLink = '<link rel="stylesheet" href="./assets/pest-ui-modern-theme.css?v=20261231-1">';
+const modernThemeLink = '<link rel="stylesheet" href="./assets/pest-ui-modern-theme.css?v=20261231-2">';
 if (!html.includes("pest-ui-modern-theme.css")) {
   if (!html.includes("</head>")) throw new Error("Could not find </head> while adding the modern UI theme.");
   html = html.replace("</head>", "  " + modernThemeLink + "\n</head>");
