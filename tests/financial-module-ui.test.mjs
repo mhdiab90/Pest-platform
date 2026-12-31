@@ -2329,3 +2329,20 @@ test("due collections rows provide edit, delete and finish actions with an edit 
   assert.match(apiSource,/status:"completed",completedAt:now/);
   assert.match(apiSource,/dueCollectionActions/);
 });
+
+
+
+test("cheque matching is visible in manual journals and bank spreadsheet review",()=>{
+  assert.match(source,/action:"lookupChequeMatch"/,"manual journal entry requests a live server-side cheque match");
+  assert.match(source,/journalChequeMatchLoading/);
+  assert.match(source,/journalChequeMatch\\.message/);
+  assert.match(source,/checkNumberCol=column\\(\\["checknumber","chequenumber","checkno"/);
+  assert.match(source,/row\\.checkNumber\\|\\|"—"/);
+  assert.match(source,/selected\\.chequeMatch/);
+  assert.match(source,/حالة الحركة \\/ المطابقة/);
+  assert.match(apiSource,/function normalizeChequeNumber\\(/);
+  assert.match(apiSource,/function buildChequeMatchRegister\\(/);
+  assert.match(apiSource,/chequeSettlementLinks/);
+  assert.match(apiSource,/linkedChequeJournalId/);
+  assert.match(apiSource,/already_settled/);
+});
