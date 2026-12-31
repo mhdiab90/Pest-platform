@@ -3883,7 +3883,7 @@ const renderJournal = function() {
    h('div',{className:'md:col-span-2'},field('رقم الفاتورة',journal.invoiceNumber||'',function(v){setJournal(function(old){return Object.assign({},old,{invoiceNumber:v});});})),
    h('div',{className:'md:col-span-2'},field('رقم المستند',journal.documentNumber||'',function(v){setJournal(function(old){return Object.assign({},old,{documentNumber:v});});})),
    h('div',{className:'md:col-span-12'},field('البيان',journal.description,function(v){setJournal(function(old){const description=v,lines=old.lines.map(line=>{const account=posting.find(item=>String(item.code)===String(line.accountCode)),type=analyticTypeForAccount(account,line);if(type!=='financingParty')return line;const match=matchFinancingPartyFromText([line.description,description,old.reference].join(' '));return Object.assign({},line,{partyType:'financingParty',partyId:match?String(match.code||match.id):''});});return Object.assign({},old,{description,lines});});}))
-  )),
+  ),
   journalChequeMatchLoading?h('div',{className:'rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-800'},'جاري البحث عن رقم الشيك في الشيكات الصادرة والواردة...'):null,
   journalChequeMatch?h('div',{className:'rounded-lg border px-3 py-2 text-xs '+(journalChequeMatch.status==='matched'?'border-emerald-300 bg-emerald-50 text-emerald-900':journalChequeMatch.status==='not_found'?'border-slate-200 bg-slate-50 text-slate-700':'border-amber-300 bg-amber-50 text-amber-900')},
    h('div',{className:'font-bold'},journalChequeMatch.message||'نتيجة البحث عن الشيك'),
