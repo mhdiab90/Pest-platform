@@ -2332,17 +2332,18 @@ test("due collections rows provide edit, delete and finish actions with an edit 
 
 
 
+
 test("cheque matching is visible in manual journals and bank spreadsheet review",()=>{
-  assert.match(source,/action:"lookupChequeMatch"/,"manual journal entry requests a live server-side cheque match");
-  assert.match(source,/journalChequeMatchLoading/);
-  assert.match(source,/journalChequeMatch\\.message/);
-  assert.match(source,/checkNumberCol=column\\(\\["checknumber","chequenumber","checkno"/);
-  assert.match(source,/row\\.checkNumber\\|\\|"—"/);
-  assert.match(source,/selected\\.chequeMatch/);
-  assert.match(source,/حالة الحركة \\/ المطابقة/);
-  assert.match(apiSource,/function normalizeChequeNumber\\(/);
-  assert.match(apiSource,/function buildChequeMatchRegister\\(/);
-  assert.match(apiSource,/chequeSettlementLinks/);
-  assert.match(apiSource,/linkedChequeJournalId/);
-  assert.match(apiSource,/already_settled/);
+  assert.ok(source.includes('action:"lookupChequeMatch"'),"manual journal entry requests a live server-side cheque match");
+  assert.ok(source.includes("journalChequeMatchLoading"));
+  assert.ok(source.includes("journalChequeMatch.message"));
+  assert.ok(source.includes('checkNumberCol=column(["checknumber","chequenumber","checkno"'));
+  assert.ok(source.includes('row.checkNumber||"—"'));
+  assert.ok(source.includes("selected.chequeMatch"));
+  assert.ok(source.includes("حالة الحركة / المطابقة"));
+  assert.ok(apiSource.includes("function normalizeChequeNumber("));
+  assert.ok(apiSource.includes("function buildChequeMatchRegister("));
+  assert.ok(apiSource.includes("chequeSettlementLinks/"));
+  assert.ok(apiSource.includes("linkedChequeJournalId"));
+  assert.ok(apiSource.includes("already_settled"));
 });
