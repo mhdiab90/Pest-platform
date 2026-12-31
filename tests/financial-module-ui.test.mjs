@@ -246,9 +246,23 @@ test("journal entry account, cost center and analytic party fields support typin
 
 
 
+test("bank journal rows provide a cheque number and explicit per-line lookup beside each bank account", () => {
+  const start=source.indexOf("const renderJournal = function() {");
+  const end=source.indexOf("const renderOpeningBalances=",start);
+  const journal=source.slice(start,end);
+  assert.match(journal,/checkJournalLineCheque=async index=>/);
+  assert.match(journal,/lookupChequeMatch/);
+  assert.match(journal,/String\(line\.accountCode\|\|''\)==='1120'\?h\('div'/);
+  assert.match(journal,/field\('رقم الشيك',line\.checkNumber/);
+  assert.match(journal,/button\([^\n]*'فحص'/);
+  assert.match(journal,/journalChequeMatches\[String\(index\)\+/);
+  assert.match(journal,/counterpartAction="created"/);
+  assert.match(journal,/counterpartAction="updated"/);
+});
+
 test("journal entry lines remain on one horizontal row and scroll horizontally on narrow screens", () => {
   const journal = source.slice(source.indexOf("const renderJournal = function() {"), source.indexOf("const renderOpeningBalances="));
-  assert.match(journal, /min-w-\[1680px\]/);
+  assert.match(journal, /min-w-\[1840px\]/);
   assert.match(journal, /gridTemplateColumns/);
   assert.match(journal, /overflow-x-auto/);
   assert.doesNotMatch(journal, /grid-cols-1 md:grid-cols-14/);
@@ -937,7 +951,7 @@ test("financial entry line fields stay on one horizontal row with local scrollin
   assert.match(source,/grid gap-2 min-w-\[1540px\] rounded-lg border bg-slate-50 p-2 pest-finance-line-row/);
   assert.match(source,/grid gap-2 min-w-\[1540px\] p-3 border bg-slate-50 rounded-xl pest-finance-line-row/);
   assert.match(source,/grid grid-cols-12 min-w-\[1280px\] gap-2 items-end/);
-  assert.match(source,/min-w-\[1680px\] items-end/);
+  assert.match(source,/min-w-\[1840px\] items-end/);
   assert.match(source,/space-y-3 overflow-x-auto pb-1 pest-finance-line-scroll/);
 });
 
@@ -1019,8 +1033,8 @@ test("legacy journal archive import accepts Excel workbooks and provides a struc
   const archiveEnd=source.indexOf("const renderMasters",archiveStart);
   assert.ok(archiveStart>=0&&archiveEnd>archiveStart);
   assert.match(source.slice(archiveStart,archiveEnd), /ملف Excel يحتوي على ورقة القيود/);
-  assert.match(source, /window\.PEST_FINANCE_MODULE_VERSION="20261217-legacy-journal-excel-upload-v1"/);
-  assert.match(indexHtml, /20261217-legacy-journal-excel-upload-v1/);
+  assert.match(source, /window\.PEST_FINANCE_MODULE_VERSION="20261231-bank-cheque-line-check-v2"/);
+  assert.match(indexHtml, /20261231-bank-cheque-line-check-v2/);
 });
 
 test("legacy archive corrections and review journal details expose a permission-gated delete button", () => {
@@ -1051,7 +1065,7 @@ test("refundable third-party deposits have a separate analytic registry, picker,
   const statementScreen=source.slice(statementStart,statementEnd);
   assert.match(statementScreen, /select\("نوع كشف الحساب",selectedCode/);
   assert.doesNotMatch(statementScreen, /typeOptions|setPartyStatement\(\{type:group\.type/);
-  assert.match(indexHtml, /20261217-legacy-journal-excel-upload-v1/);
+  assert.match(indexHtml, /20261231-bank-cheque-line-check-v2/);
 });
 
 test("refundable deposit quick coding works in journal entry, review editing, and legacy archive correction", () => {
@@ -1166,7 +1180,7 @@ test("journal register filters entries by account code or account name across al
   assert.ok(journal.includes("setJournalAccountSearch('')"));
   assert.ok(journal.includes("accountFilteredJournalRows.length"));
   assert.ok(journal.includes("accountFilteredJournalRows.map"));
-  assert.ok(indexHtml.includes("20261217-legacy-journal-excel-upload-v1"));
+  assert.ok(indexHtml.includes("20261231-bank-cheque-line-check-v2"));
 });
 
 test("financial attachment manager uses the financial API to unlink invoice metadata", () => {
@@ -1240,7 +1254,7 @@ test("comprehensive journal search includes hidden line-level account, party and
   assert.match(source, /journalPartyByCode\.get\(partyId\)/);
   assert.match(source, /journalCenterByCode\.get\(centerCode\)/);
   assert.match(source, /'data-search':journalRecordSearchText\(x\)/);
-  assert.match(indexHtml, /20261217-legacy-journal-excel-upload-v1/);
+  assert.match(indexHtml, /20261231-bank-cheque-line-check-v2/);
 });
 
 
@@ -1377,7 +1391,7 @@ test("daily and review journal amount inputs automatically fill the remaining op
   assert.ok(source.includes("if(editingManaged)return {lines:nextLines,autoCell:null}"));
   assert.ok(source.includes('const side=difference>0?"credit":"debit"'));
   assert.ok(source.includes("يمكنك تعديل القيمة يدويًا"));
-  assert.ok(source.includes("20261217-legacy-journal-excel-upload-v1"));
+  assert.ok(source.includes("20261231-bank-cheque-line-check-v2"));
 });
 
 
@@ -1438,7 +1452,7 @@ test("invoice coding uses in-screen quick-add and closes only after the final un
   assert.ok(source.includes("if(!ocrSuggestions.party&&!remainingItems.length)setInvoiceCodingModalOpen(false)"));
   assert.ok(source.includes("partyId:code,partyName:partyName(saved),partyTaxNumber:partyTaxNumber(saved)"));
   assert.ok(source.includes("itemCode:code"));
-  assert.ok(source.includes('window.PEST_FINANCE_MODULE_VERSION="20261217-legacy-journal-excel-upload-v1"'));
+  assert.ok(source.includes('window.PEST_FINANCE_MODULE_VERSION="20261231-bank-cheque-line-check-v2"'));
 });
 
 
@@ -1482,7 +1496,7 @@ test("customer and supplier invoice journal preview displays the analytic party 
   assert.match(source,/invoiceAnalyticPartyControl\(accountCode,key,options\.partyType,options\.partyId\)/);
   assert.match(source,/analyticPickerWithAdd\('الطرف التحليلي'/);
   assert.match(source,/table\(\['الحساب المحاسبي','البيان','مركز التكلفة','الطرف التحليلي','مدين','دائن','إجراء'\]/);
-  assert.match(source,/20261217-legacy-journal-excel-upload-v1/);
+  assert.match(source,/20261231-bank-cheque-line-check-v2/);
 });
 
 test("invoice entry and reviewer correction expose warehouse selection and backend rejects unknown warehouse codes", () => {
@@ -1580,7 +1594,7 @@ test("personal custody workspace displays approved recoverable and expensed empl
   assert.match(indexHtml, /سجل السلف للموظف/);
   assert.match(indexHtml, /السلفة المستحقة قابلة للاسترداد/);
   assert.match(indexHtml, /employeeAdvanceExpenseTotal|cashCustodyAdvanceExpenseTotal/);
-  assert.match(indexHtml, /20261217-legacy-journal-excel-upload-v1/);
+  assert.match(indexHtml, /20261231-bank-cheque-line-check-v2/);
 });
 
 
@@ -1942,7 +1956,7 @@ test("finance module cache version is synchronized between the loader and module
   const moduleVersion=source.match(/window\.PEST_FINANCE_MODULE_VERSION="([^"]+)"/);
   assert.ok(loader&&moduleVersion,"both finance module cache version declarations must exist");
   assert.equal(loader[1],moduleVersion[1],"the loader must request the exact module build being served");
-  assert.equal(loader[1],"20261217-legacy-journal-excel-upload-v1");
+  assert.equal(loader[1],"20261231-bank-cheque-line-check-v2");
 });
 
 test("bulk stock issue button ignores the React click event and submits the selected issue form",()=>{
@@ -2336,7 +2350,10 @@ test("due collections rows provide edit, delete and finish actions with an edit 
 test("cheque matching is visible in manual journals and bank spreadsheet review",()=>{
   assert.ok(source.includes('action:"lookupChequeMatch"'),"manual journal entry requests a live server-side cheque match");
   assert.ok(source.includes("journalChequeMatchLoading"));
-  assert.ok(source.includes("journalChequeMatch.message"));
+  assert.ok(source.includes("journalChequeMatches[String(index)+"));
+  assert.ok(source.includes("checkJournalLineCheque=async index=>"));
+  assert.ok(source.includes("counterpartAction"));
+  assert.ok(source.includes("شيك|cheque|check"));
   assert.ok(source.includes('checkNumberCol=column(["checknumber","chequenumber","checkno"'));
   assert.ok(source.includes('row.checkNumber||"—"'));
   assert.ok(source.includes("selected.chequeMatch"));

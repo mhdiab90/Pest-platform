@@ -1155,19 +1155,32 @@ function extractChequeNumberFromText(value){
  const match=text.match(/(?:\b(?:cheque|check|chq|chk)\s*(?:no\.?|number|#)\s*[:#-]?\s*([A-Z0-9٠-٩۰-۹-]{2,})|\b(?:شيك|صك)\s*(?:رقم|#)\s*[:#-]?\s*([A-Z0-9٠-٩۰-۹-]{2,}))/i);
  return match?String(match[1]||match[2]||"").trim():"";
 }
-function buildChequeMatchRegister(journals,documents,excludedDocumentId){
- const register=new Map();
+function buildChequeMatchRegister(journals,documents,excludedDocumentId,chart){
+ const register=new Map(),accounts=chart&&typeof chart==="object"?chart:{};
+ const accountDirection=accountCode=>{
+  const account=accounts[String(accountCode||"")]||{},nature=String(account.nature||"").trim().toLowerCase(),type=String(account.type||"").trim().toLowerCase();
+  if(nature==="credit"||nature==="دائن")return "out";
+  if(nature==="debit"||nature==="مدين")return "in";
+  if(["liability","equity","revenue"].includes(type))return "out";
+  if(["asset","expense"].includes(type))return "in";
+  // Backward compatibility for older cheque entries whose account metadata is incomplete.
+  if(String(accountCode)==="2140")return "out";
+  if(String(accountCode)==="1130")return "in";
+  return "";
+ };
  const groupFor=(accountCode,direction,normalizedCheckNumber,checkNumber)=>{
   const key=accountCode+"|"+normalizedCheckNumber;
-  if(!register.has(key))register.set(key,{key,accountCode,direction,normalizedCheckNumber,checkNumber,openAmount:0,pendingReserved:0,reservedAmount:0,origins:new Map()});
+  if(!register.has(key)){
+   const account=accounts[String(accountCode)]||{};
+   register.set(key,{key,accountCode,direction,accountName:String(account.name||accountCode),normalizedCheckNumber,checkNumber,openAmount:0,pendingReserved:0,reservedAmount:0,origins:new Map()});
+  }
   return register.get(key);
  };
  Object.entries(journals||{}).forEach(([journalKey,journal])=>{
   if(!journal||journal.status!=="posted"||!Array.isArray(journal.lines))return;
   journal.lines.forEach((line,index)=>{
    if(!line||typeof line!=="object")return;
-   const accountCode=String(line.accountCode||"");
-   const direction=accountCode==="2140"?"out":accountCode==="1130"?"in":"";
+   const accountCode=String(line.accountCode||""),direction=accountDirection(accountCode);
    if(!direction)return;
    const rawCheck=String(line.checkNumber||journal.checkNumber||"").trim(),normalized=normalizeChequeNumber(rawCheck);
    if(!normalized)return;
@@ -1188,7 +1201,7 @@ function buildChequeMatchRegister(journals,documents,excludedDocumentId){
    const oppositeSide=direction==="out"?"debit":"credit";
    const counterparts=(journal.lines||[]).map((candidate,candidateIndex)=>({candidate,candidateIndex}))
     .filter(({candidate,candidateIndex})=>candidateIndex!==index&&candidate&&
-     !["1120","1130","2140"].includes(String(candidate.accountCode||""))&&
+     String(candidate.accountCode||"")!=="1120"&&String(candidate.accountCode||"")!==accountCode&&
      Number(candidate[oppositeSide]||0)>0.005)
     .sort((left,right)=>{
      const leftDiff=Math.abs(Number(left.candidate[oppositeSide]||0)-signed),rightDiff=Math.abs(Number(right.candidate[oppositeSide]||0)-signed);
@@ -1207,15 +1220,19 @@ function buildChequeMatchRegister(journals,documents,excludedDocumentId){
  Object.values(documents||{}).forEach(document=>{
   if(!document||String(document.id||"")===String(excludedDocumentId||""))return;
   if(!["draft","pending_review","duplicate_review","needs_correction","returned_to_creator"].includes(String(document.status||"")))return;
-  const match=document.chequeMatch&&document.chequeMatch.status==="matched"?document.chequeMatch:
-   document.chequeSettlement&&document.chequeSettlement.status==="matched"?document.chequeSettlement:null;
-  if(!match)return;
-  const direction=String(match.direction||"").trim(),accountCode=String(match.accountCode||"").trim();
-  const normalized=normalizeChequeNumber(match.normalizedCheckNumber||match.checkNumber||document.checkNumber);
-  if(!normalized||!["in","out"].includes(direction)||!["1130","2140"].includes(accountCode))return;
-  const group=groupFor(accountCode,direction,normalized,match.checkNumber||document.checkNumber||normalized);
-  const amount=Number(match.amount||document.amount||0);
-  if(amount>0)group.pendingReserved=Number((group.pendingReserved+amount).toFixed(2));
+  const matches=Array.isArray(document.chequeSettlements)?document.chequeSettlements:
+   [document.chequeMatch&&document.chequeMatch.status==="matched"?document.chequeMatch:
+    document.chequeSettlement&&document.chequeSettlement.status==="matched"?document.chequeSettlement:null].filter(Boolean);
+  matches.forEach(match=>{
+   if(!match||match.status!=="matched")return;
+   const direction=String(match.direction||"").trim(),accountCode=String(match.accountCode||"").trim();
+   const normalized=normalizeChequeNumber(match.normalizedCheckNumber||match.checkNumber||document.checkNumber);
+   if(!normalized||!["in","out"].includes(direction)||accountDirection(accountCode)!==direction)return;
+   const group=register.get(accountCode+"|"+normalized);
+   if(!group||group.direction!==direction)return;
+   const amount=Number(match.amount||document.amount||0);
+   if(amount>0)group.pendingReserved=Number((group.pendingReserved+amount).toFixed(2));
+  });
  });
  return register;
 }
@@ -1223,19 +1240,36 @@ function findOutstandingCheque(register,checkNumber,direction,amount){
  const normalized=normalizeChequeNumber(checkNumber),targetDirection=String(direction||"");
  if(!normalized)return {status:"not_provided",checkNumber:String(checkNumber||""),direction:targetDirection};
  if(!["in","out"].includes(targetDirection))return {status:"direction_unknown",checkNumber:String(checkNumber||""),normalizedCheckNumber:normalized};
- const accountCode=targetDirection==="out"?"2140":"1130",group=register&&register.get(accountCode+"|"+normalized);
- if(!group)return {status:"not_found",checkNumber:String(checkNumber||""),normalizedCheckNumber:normalized,direction:targetDirection,accountCode};
- const openAmount=Number(group.openAmount||0),pendingReserved=Number(group.pendingReserved||0),reservedAmount=Number(group.reservedAmount||0);
- const availableAmount=Number((openAmount-pendingReserved-reservedAmount).toFixed(2));
- if(openAmount<=0.005)return {status:"already_settled",checkNumber:String(checkNumber||""),normalizedCheckNumber:normalized,direction:targetDirection,accountCode,openAmount:0,pendingReserved};
- if(availableAmount<=0.005)return {status:"pending_review",checkNumber:String(checkNumber||""),normalizedCheckNumber:normalized,direction:targetDirection,accountCode,openAmount,pendingReserved};
- const origins=[...group.origins.values()].filter(origin=>Number(origin.sourceAmount||0)>0.005);
- if(origins.length!==1)return {status:"ambiguous",checkNumber:String(checkNumber||""),normalizedCheckNumber:normalized,direction:targetDirection,accountCode,openAmount:availableAmount,originCount:origins.length};
+ const groups=[...(register&&register.values?register.values():[])].filter(group=>group.normalizedCheckNumber===normalized&&group.direction===targetDirection);
+ if(!groups.length)return {status:"not_found",checkNumber:String(checkNumber||""),normalizedCheckNumber:normalized,direction:targetDirection};
+ const openGroups=groups.filter(group=>Number(group.openAmount||0)>0.005);
+ if(!openGroups.length){
+  const group=groups[0];
+  return {status:"already_settled",checkNumber:String(checkNumber||""),normalizedCheckNumber:normalized,direction:targetDirection,accountCode:group.accountCode,accountName:group.accountName,openAmount:0};
+ }
+ const candidates=openGroups.map(group=>Object.assign({},group,{availableAmount:Number((Number(group.openAmount||0)-Number(group.pendingReserved||0)-Number(group.reservedAmount||0)).toFixed(2))}));
+ const available=candidates.filter(group=>group.availableAmount>0.005);
+ if(!available.length){
+  const group=candidates[0];
+  return {status:"pending_review",checkNumber:String(checkNumber||""),normalizedCheckNumber:normalized,direction:targetDirection,accountCode:group.accountCode,accountName:group.accountName,openAmount:Number(group.openAmount||0),pendingReserved:Number(group.pendingReserved||0)};
+ }
  const requestedAmount=Number(amount||0);
- if(requestedAmount<=0.005)return {status:"amount_required",checkNumber:String(checkNumber||""),normalizedCheckNumber:normalized,direction:targetDirection,accountCode,openAmount:availableAmount};
- if(requestedAmount>availableAmount+0.01)return {status:"amount_mismatch",checkNumber:String(checkNumber||""),normalizedCheckNumber:normalized,direction:targetDirection,accountCode,openAmount:availableAmount,requestedAmount};
+ if(requestedAmount<=0.005)return {status:"amount_required",checkNumber:String(checkNumber||""),normalizedCheckNumber:normalized,direction:targetDirection,accountCode:available[0].accountCode,accountName:available[0].accountName,openAmount:available[0].availableAmount};
+ const exact=available.filter(group=>Math.abs(group.availableAmount-requestedAmount)<=0.01);
+ let group=null;
+ if(exact.length===1)group=exact[0];
+ else if(available.length===1&&requestedAmount<=available[0].availableAmount+0.01)group=available[0];
+ else if(available.length===1&&requestedAmount>available[0].availableAmount+0.01){
+  return {status:"amount_mismatch",checkNumber:String(checkNumber||""),normalizedCheckNumber:normalized,direction:targetDirection,accountCode:available[0].accountCode,accountName:available[0].accountName,openAmount:available[0].availableAmount,requestedAmount};
+ }else if(exact.length>1||available.length>1){
+  return {status:"ambiguous",checkNumber:String(checkNumber||""),normalizedCheckNumber:normalized,direction:targetDirection,openAmount:available.reduce((sum,item)=>sum+item.availableAmount,0),originCount:available.length,accountCandidates:available.map(item=>({accountCode:item.accountCode,accountName:item.accountName,openAmount:item.availableAmount}))};
+ }else{
+  return {status:"amount_mismatch",checkNumber:String(checkNumber||""),normalizedCheckNumber:normalized,direction:targetDirection,accountCode:openGroups[0].accountCode,accountName:openGroups[0].accountName,openAmount:openGroups[0].openAmount,requestedAmount};
+ }
+ const origins=[...group.origins.values()].filter(origin=>Number(origin.sourceAmount||0)>0.005);
+ if(origins.length!==1)return {status:"ambiguous",checkNumber:String(checkNumber||""),normalizedCheckNumber:normalized,direction:targetDirection,accountCode:group.accountCode,accountName:group.accountName,openAmount:group.availableAmount,originCount:origins.length};
  const origin=origins[0];
- return {status:"matched",checkNumber:String(checkNumber||""),normalizedCheckNumber:normalized,direction:targetDirection,accountCode,amount:Number(requestedAmount.toFixed(2)),openAmount:availableAmount,
+ return {status:"matched",checkNumber:String(checkNumber||""),normalizedCheckNumber:normalized,direction:targetDirection,accountCode:group.accountCode,accountName:group.accountName,amount:Number(requestedAmount.toFixed(2)),openAmount:group.availableAmount,
   sourceJournalId:origin.sourceJournalId,sourceJournalNumber:origin.sourceJournalNumber,sourceJournalDate:origin.sourceJournalDate,
   sourceLineNo:origin.sourceLineNo,sourceLineNumbers:origin.sourceLineNumbers,
   partyAccountCode:origin.partyAccountCode,partyType:origin.partyType,partyId:origin.partyId,partyName:origin.partyName};
@@ -1251,7 +1285,7 @@ function chequeMatchMessage(match){
  const number=String(match.checkNumber||"");
  const source=match.sourceJournalNumber?"القيد "+match.sourceJournalNumber:"";
  const party=match.partyName?" — الطرف: "+match.partyName:"";
- if(match.status==="matched")return "تم التعرف على الشيك رقم "+number+" في "+source+party+". سيتم استخدام حساب "+(match.accountCode==="2140"?"أوراق الدفع (2140)":"الشيكات الواردة تحت التحصيل (1130)")+" وربط القيد بقيد الشيك الأصلي.";
+ if(match.status==="matched")return "تم التعرف على الشيك رقم "+number+" في "+source+party+". سيتم استخدام نفس حساب الشيك في القيد الأصلي: "+String(match.accountCode||"")+" — "+String(match.accountName||"")+"، مع ربط القيدين.";
  if(match.status==="matched_requires_review")return "تم العثور على الشيك رقم "+number+" في "+source+"، لكن تعذر تحديد سطر الطرف المقابل آليًا. راجع طرف القيد قبل الاعتماد.";
  if(match.status==="already_settled")return "الشيك رقم "+number+" موجود لكنه مغلق بالفعل في حركة سابقة؛ راجع القيود المرتبطة قبل تسجيل حركة جديدة.";
  if(match.status==="pending_review")return "الشيك رقم "+number+" مرتبط بحركة تحصيل/سداد أخرى بانتظار الاعتماد؛ لن يتم إنشاء ربط مكرر.";
@@ -3905,8 +3939,8 @@ export async function handleFinancialRequest(ctx){
   requireFinanceArea("journal","view");
   const checkNumber=txt(body.checkNumber||"",120),direction=body.direction==="in"?"in":body.direction==="out"?"out":"",amount=rnd(num(body.amount));
   if(!checkNumber||!direction)return {success:true,match:{status:"not_provided",checkNumber,direction},message:"أدخل رقم الشيك وحدد حركة البنك أولًا."};
-  const [journals,documents]=await Promise.all([adminRead("journals"),adminRead("documents")]);
-  const register=buildChequeMatchRegister(journals||{},documents||{});
+  const [journals,documents,chart]=await Promise.all([adminRead("journals"),adminRead("documents"),adminRead("chartOfAccounts")]);
+  const register=buildChequeMatchRegister(journals||{},documents||{},"",chart||{});
   const match=findOutstandingCheque(register,checkNumber,direction,amount);
   return {success:true,match,message:chequeMatchMessage(match)};
  }
@@ -3939,53 +3973,72 @@ export async function handleFinancialRequest(ctx){
     }
     return projectCode?Object.assign(normalized,{projectCode}):normalized;
    });
-   const journalCheckNumber=txt(j.checkNumber||(j.lines||[]).map(line=>line.checkNumber).find(Boolean)||"",120);
-   if(journalCheckNumber)j.checkNumber=journalCheckNumber;
-   const bankDebit=Number((j.lines||[]).filter(line=>String(line.accountCode||"")==="1120").reduce((sum,line)=>sum+Number(line.debit||0),0).toFixed(2));
-   const bankCredit=Number((j.lines||[]).filter(line=>String(line.accountCode||"")==="1120").reduce((sum,line)=>sum+Number(line.credit||0),0).toFixed(2));
-   const bankDirection=bankCredit>0.005&&bankDebit<=0.005?"out":bankDebit>0.005&&bankCredit<=0.005?"in":"";
-   if(journalCheckNumber&&bankDirection){
-    const bankAmount=bankDirection==="out"?bankCredit:bankDebit;
+   const bankLineIndexes=(j.lines||[]).map((line,index)=>({line,index})).filter(item=>String(item.line.accountCode||"")==="1120");
+   const headerChequeNumber=txt(j.checkNumber||"",120);
+   if(headerChequeNumber&&bankLineIndexes.length===1&&!String(bankLineIndexes[0].line.checkNumber||"").trim())j.lines[bankLineIndexes[0].index]=Object.assign({},bankLineIndexes[0].line,{checkNumber:headerChequeNumber});
+   const chequeBankLines=(j.lines||[]).map((line,index)=>({line,index})).filter(item=>String(item.line.accountCode||"")==="1120"&&String(item.line.checkNumber||"").trim());
+   if(chequeBankLines.length){
     const [postedJournals,existingDocuments]=await Promise.all([adminRead("journals"),adminRead("documents")]);
-    const chequeRegister=buildChequeMatchRegister(postedJournals||{},existingDocuments||{},journalId);
-    const chequeMatch=findOutstandingCheque(chequeRegister,journalCheckNumber,bankDirection,bankAmount);
-    if(chequeMatch.status==="matched"){
-     const clearSide=bankDirection==="out"?"debit":"credit";
-     const targetLines=(j.lines||[]).map((line,index)=>({line,index})).filter(item=>String(item.line.accountCode||"")===chequeMatch.accountCode&&Number(item.line[clearSide]||0)>0.005);
-     let selectedCounterparts=targetLines;
-     let selectedAmount=targetLines.reduce((sum,item)=>sum+Number(item.line[clearSide]||0),0);
-     if(Math.abs(selectedAmount-bankAmount)>0.01){
-      let candidates=(j.lines||[]).map((line,index)=>({line,index})).filter(item=>String(item.line.accountCode||"")!=="1120"&&!["1130","2140"].includes(String(item.line.accountCode||""))&&Number(item.line[clearSide]||0)>0.005);
+    const chequeRegister=buildChequeMatchRegister(postedJournals||{},existingDocuments||{},journalId,chart);
+    const settlements=[],chequeResults=[],usedCounterpartIndexes=new Set();
+    for(const bankEntry of chequeBankLines){
+     const bankLine=bankEntry.line,bankIndex=bankEntry.index,checkNumber=txt(bankLine.checkNumber,120);
+     const debit=Number(bankLine.debit||0),credit=Number(bankLine.credit||0),direction=credit>0.005&&debit<=0.005?"out":debit>0.005&&credit<=0.005?"in":"";
+     if(!direction)throw new Error("حدد قيمة حركة البنك في المدين أو الدائن فقط لسطر الشيك رقم "+checkNumber+".");
+     const bankAmount=Number((direction==="out"?credit:debit).toFixed(2)),chequeMatch=findOutstandingCheque(chequeRegister,checkNumber,direction,bankAmount);
+     chequeResults.push(chequeMatch);
+     if(["already_settled","pending_review","ambiguous","amount_mismatch"].includes(String(chequeMatch.status||"")))throw new Error(chequeMatchMessage(chequeMatch));
+     if(chequeMatch.status!=="matched")continue;
+     const clearSide=direction==="out"?"debit":"credit";
+     const availableRows=(j.lines||[]).map((line,index)=>({line,index})).filter(item=>item.index!==bankIndex&&!usedCounterpartIndexes.has(item.index)&&String(item.line.accountCode||"")!=="1120"&&Number(item.line[clearSide]||0)>0.005);
+     const clearingRows=availableRows.filter(item=>String(item.line.accountCode||"")===chequeMatch.accountCode&&(!String(item.line.checkNumber||"").trim()||normalizeChequeNumber(item.line.checkNumber)===normalizeChequeNumber(checkNumber)));
+     const exactClearingRows=clearingRows.filter(item=>Math.abs(Number(item.line[clearSide]||0)-bankAmount)<=0.01);
+     let selectedCounterparts=exactClearingRows.length===1?exactClearingRows:[];
+     const candidateRows=availableRows.filter(item=>String(item.line.accountCode||"")!==chequeMatch.accountCode&&!item.line.linkedChequeJournalId);
+     if(!selectedCounterparts.length){
+      let preferredRows=candidateRows;
       if(chequeMatch.partyAccountCode){
-       const partyCandidates=candidates.filter(item=>String(item.line.accountCode||"")===chequeMatch.partyAccountCode&&(!chequeMatch.partyId||String(item.line.partyId||"")===chequeMatch.partyId)&&(!chequeMatch.partyType||!item.line.partyType||String(item.line.partyType)===chequeMatch.partyType));
-       if(partyCandidates.length)candidates=partyCandidates;
+       const partyRows=candidateRows.filter(item=>String(item.line.accountCode||"")===chequeMatch.partyAccountCode&&(!chequeMatch.partyId||String(item.line.partyId||"")===String(chequeMatch.partyId))&&(!chequeMatch.partyType||!item.line.partyType||String(item.line.partyType)===String(chequeMatch.partyType)));
+       if(partyRows.length)preferredRows=partyRows;
       }
-      const exactCandidates=candidates.filter(item=>Math.abs(Number(item.line[clearSide]||0)-bankAmount)<=0.01);
-      if(exactCandidates.length===1){selectedCounterparts=exactCandidates;selectedAmount=Number(exactCandidates[0].line[clearSide]||0);}
-      else if(candidates.length===1){selectedCounterparts=candidates;selectedAmount=Number(candidates[0].line[clearSide]||0);}
-      else{selectedCounterparts=[];selectedAmount=0;}
+      const exactPreferred=preferredRows.filter(item=>Math.abs(Number(item.line[clearSide]||0)-bankAmount)<=0.01);
+      const exactAny=exactPreferred.length?exactPreferred:candidateRows.filter(item=>Math.abs(Number(item.line[clearSide]||0)-bankAmount)<=0.01);
+      if(exactAny.length===1)selectedCounterparts=exactAny;
+      else if(!exactAny.length){
+       const groups=new Map();
+       preferredRows.forEach(item=>{const key=[item.line.accountCode||"",item.line.partyType||"",item.line.partyId||""].join("|");if(!groups.has(key))groups.set(key,[]);groups.get(key).push(item);});
+       const matchingGroups=[...groups.values()].filter(group=>Math.abs(group.reduce((sum,item)=>sum+Number(item.line[clearSide]||0),0)-bankAmount)<=0.01);
+       if(matchingGroups.length===1)selectedCounterparts=matchingGroups[0];
+      }
      }
+     const selectedAmount=selectedCounterparts.reduce((sum,item)=>sum+Number(item.line[clearSide]||0),0);
+     const linkedFields={linkedChequeJournalId:chequeMatch.sourceJournalId,linkedChequeJournalNumber:chequeMatch.sourceJournalNumber,linkedChequeAccountCode:chequeMatch.accountCode,linkedChequeLineNo:chequeMatch.sourceLineNo};
      if(selectedCounterparts.length&&Math.abs(selectedAmount-bankAmount)<=0.01){
-      const linkedFields={linkedChequeJournalId:chequeMatch.sourceJournalId,linkedChequeJournalNumber:chequeMatch.sourceJournalNumber,linkedChequeAccountCode:chequeMatch.accountCode,linkedChequeLineNo:chequeMatch.sourceLineNo};
       const selectedIndexes=new Set(selectedCounterparts.map(item=>item.index));
       j.lines=j.lines.map((line,index)=>{
-       if(selectedIndexes.has(index)){
-        const description=String(line.description||"").trim();
-        return Object.assign({},line,{accountCode:chequeMatch.accountCode,partyType:"",partyId:"",partyName:"",analyticPartyName:"",linkedInvoiceId:"",linkedInvoiceNumber:"",linkedInvoiceSourceType:"",checkNumber:journalCheckNumber,...linkedFields,
-         description:(description?description+" — ":"")+"تسوية الشيك "+journalCheckNumber+" — القيد الأصلي "+chequeMatch.sourceJournalNumber});
-       }
-       if(String(line.accountCode||"")==="1120")return Object.assign({},line,{checkNumber:journalCheckNumber,...linkedFields});
-       return line;
+       if(!selectedIndexes.has(index))return line;
+       usedCounterpartIndexes.add(index);
+       const description=String(line.description||"").trim();
+       return Object.assign({},line,{accountCode:chequeMatch.accountCode,partyType:"",partyId:"",partyName:"",analyticPartyName:"",linkedInvoiceId:"",linkedInvoiceNumber:"",linkedInvoiceSourceType:"",checkNumber,...linkedFields,description:(description?description+" — ":"")+"تسوية الشيك "+checkNumber+" — القيد الأصلي "+chequeMatch.sourceJournalNumber});
       });
-      const settlement=Object.assign({},chequeMatch,{status:"matched",amount:bankAmount,matchedJournalId:journalId,sourceType:"manualJournal"});
-      j.chequeMatch=Object.assign({},settlement,{message:chequeMatchMessage(settlement)});
-      j.chequeSettlement=settlement;
+     }else if(!availableRows.length){
+      const generatedLine={accountCode:chequeMatch.accountCode,debit:direction==="out"?bankAmount:0,credit:direction==="in"?bankAmount:0,description:"الطرف المقابل التلقائي لتسوية الشيك "+checkNumber+" — القيد الأصلي "+chequeMatch.sourceJournalNumber,checkNumber,...linkedFields};
+      usedCounterpartIndexes.add(j.lines.length);
+      j.lines.push(generatedLine);
      }else{
-      j.chequeMatch=Object.assign({},chequeMatch,{status:"matched_requires_review",message:"تم العثور على الشيك رقم "+journalCheckNumber+" في القيد "+chequeMatch.sourceJournalNumber+"، لكن سطر الطرف المقابل لا يطابق قيمة حركة البنك. راجع القيد يدويًا."});
+      throw new Error("تم العثور على الشيك رقم "+checkNumber+" في القيد "+chequeMatch.sourceJournalNumber+"، لكن لم يمكن تحديد الطرف المقابل المطابق للمبلغ دون تغيير سطر آخر؛ راجع القيد.");
      }
-    }else j.chequeMatch=Object.assign({},chequeMatch,{message:chequeMatchMessage(chequeMatch)});
+     j.lines[bankIndex]=Object.assign({},j.lines[bankIndex],{checkNumber,...linkedFields});
+     const settlement=Object.assign({},chequeMatch,{status:"matched",amount:bankAmount,matchedJournalId:journalId,sourceType:"manualJournal",bankLineNo:bankIndex+1});
+     settlements.push(settlement);reserveChequeMatch(chequeRegister,settlement);
+    }
+    if(settlements.length){
+     j.chequeSettlements=settlements;
+     if(settlements.length===1){j.chequeSettlement=settlements[0];j.chequeMatch=Object.assign({},settlements[0],{message:chequeMatchMessage(settlements[0])});}
+     else{delete j.chequeSettlement;j.chequeMatch={status:"multiple",matches:settlements,message:"تم التعرف على "+settlements.length+" شيكات وربط كل شيك بحسابه الأصلي وسطر البنك والقيد الأصلي."};}
+    }else if(chequeResults.length===1)j.chequeMatch=Object.assign({},chequeResults[0],{message:chequeMatchMessage(chequeResults[0])});
+    else if(chequeResults.length){j.chequeMatches=chequeResults;j.chequeMatch={status:"multiple_results",matches:chequeResults,message:"تم فحص أرقام الشيكات، راجع نتائج كل سطر بنك قبل حفظ القيد."};}
    }
-   if(j.chequeMatch&&["already_settled","pending_review","ambiguous","amount_mismatch","matched_requires_review"].includes(String(j.chequeMatch.status||"")))throw new Error(j.chequeMatch.message||chequeMatchMessage(j.chequeMatch));
    if(j.lines.some(line=>String(line.accountCode||"")==="1300"&&(Math.abs(Number(line.debit||0))>0.005||Math.abs(Number(line.credit||0))>0.005)))throw new Error("لا يجوز تسجيل حركة على حساب المخزون 1300 من شاشة قيود اليومية بشكل مستقل. أنشئ الإضافة أو الصرف أو التسوية من شاشة المخازن، وسيُنشئ النظام قيد اليومية ويربطه بحركة الصنف تلقائيًا.");
    const v=validateJournal(j,chart,centers);
    v.errors.push(...await financingPartyRegistryErrors(j.lines,adminRead));
@@ -5723,8 +5776,8 @@ if(action==="submitStockIssue"){
   const bankCode=id(body.bankAccountCode||"1120"),bankAccount=await adminRead("chartOfAccounts/"+bankCode);
   if(!bankAccount||bankAccount.isGroup||bankAccount.active===false||bankAccount.type!=="asset")throw new Error("اختر حساب بنك نشطًا من حسابات الأصول قبل استيراد الكشف.");
   const storedRules=Object.values((await adminRead("bankCodingRules"))||{}).filter(rule=>rule&&rule.active!==false);
-  const [postedChequeJournals,existingChequeDocuments]=await Promise.all([adminRead("journals"),adminRead("documents")]);
-  const chequeRegister=buildChequeMatchRegister(postedChequeJournals||{},existingChequeDocuments||{});
+  const [postedChequeJournals,existingChequeDocuments,chequeChart]=await Promise.all([adminRead("journals"),adminRead("documents"),adminRead("chartOfAccounts")]);
+  const chequeRegister=buildChequeMatchRegister(postedChequeJournals||{},existingChequeDocuments||{},"",chequeChart||{});
   const seenInBatch={};
   for(const row of rows){
    const d=date(row.date),amount=rnd(num(row.amount));
@@ -6243,15 +6296,19 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
   }
   if(decision!=="approve"&&decision!=="approveDuplicate")throw new Error("قرار المراجعة غير صحيح");const updates={};let j,sourceRootUpdate=null,secondaryRootUpdate=null;
   if(doc.type==="journal"){
-   if(doc.chequeSettlement&&doc.chequeSettlement.status==="matched"){
-    const settlement=doc.chequeSettlement;
+   const chart=(await adminRead("chartOfAccounts"))||{},centers=(await adminRead("costCenters"))||{};
+   const chequeSettlements=Array.isArray(doc.chequeSettlements)?doc.chequeSettlements:(doc.chequeSettlement?[doc.chequeSettlement]:[]);
+   if(chequeSettlements.some(settlement=>settlement&&settlement.status==="matched")){
     const [postedChequeJournals,existingChequeDocuments]=await Promise.all([adminRead("journals"),adminRead("documents")]);
-    const currentRegister=buildChequeMatchRegister(postedChequeJournals||{},existingChequeDocuments||{},docId);
-    const currentMatch=findOutstandingCheque(currentRegister,settlement.checkNumber,settlement.direction,settlement.amount);
-    if(currentMatch.status!=="matched"||String(currentMatch.sourceJournalId||"")!==String(settlement.sourceJournalId||""))throw new Error("الشيك رقم "+String(settlement.checkNumber||"")+" لم يعد متاحًا للتسوية أو تم ربطه بحركة أخرى. لم يتم اعتماد القيد.");
+    const currentRegister=buildChequeMatchRegister(postedChequeJournals||{},existingChequeDocuments||{},docId,chart);
+    for(const settlement of chequeSettlements){
+     if(!settlement||settlement.status!=="matched")continue;
+     const currentMatch=findOutstandingCheque(currentRegister,settlement.checkNumber,settlement.direction,settlement.amount);
+     if(currentMatch.status!=="matched"||String(currentMatch.sourceJournalId||"")!==String(settlement.sourceJournalId||"")||String(currentMatch.accountCode||"")!==String(settlement.accountCode||""))throw new Error("الشيك رقم "+String(settlement.checkNumber||"")+" لم يعد متاحًا على حسابه الأصلي "+String(settlement.accountCode||"")+" أو تم ربطه بحركة أخرى. لم يتم اعتماد القيد.");
+     reserveChequeMatch(currentRegister,currentMatch);
+    }
    }
    if(doc.sourceType==="legacyImport"&&(doc.warnings||[]).length>0&&!doc.sourceWarningsAcknowledgedAt)throw new Error("يجب مراجعة ملاحظات استيراد الأرشيف وتأكيد معالجتها قبل اعتماد القيد.");
-   const chart=(await adminRead("chartOfAccounts"))||{},centers=(await adminRead("costCenters"))||{};
    const hasInventoryControlEffect=(doc.lines||[]).some(line=>String(line.accountCode||"")==="1300"&&(Math.abs(Number(line.debit||0))>0.005||Math.abs(Number(line.credit||0))>0.005));
    const linkedInventorySources=new Set(["invoice","creditNote","salesInvoiceCogs","salesInvoiceCogsReversal","stockIssue","stockIssueReversal","legacyImport"]);
    if(hasInventoryControlEffect&&!doc.inventoryMovementChange&&!doc.stockIssueChange&&!doc.inventoryMovementReversal&&!doc.inventoryOpeningBalancesChange&&!doc.inventoryOpeningBalancesReversal&&!linkedInventorySources.has(String(doc.sourceType||"")))throw new Error("لا يمكن اعتماد قيد على حساب المخزون 1300 دون ربطه بحركة مخزنية. استخدم شاشة المخازن لإنشاء الحركة والقيد معًا.");
@@ -6314,8 +6371,10 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
      updates["dueCollectionActions/"+collectionKey]={...collection,status:"completed",completedAt:now,completedBy:claims.sub,completedJournalId:docId,completedJournalNumber:j.number||docId,settlementReviewReason:"",updatedAt:now,updatedBy:claims.sub};
     }
     Object.assign(updates,journalUpdates(j));
-    if(j.chequeSettlement&&j.chequeSettlement.status==="matched"){
-     const settlement=j.chequeSettlement,sourceJournalId=id(settlement.sourceJournalId),link={settlementJournalId:j.id,settlementJournalNumber:j.number,checkNumber:settlement.checkNumber,amount:Number(settlement.amount||0),accountCode:settlement.accountCode,direction:settlement.direction,settledAt:now,sourceJournalId,sourceType:settlement.sourceType||"manualJournal",partyName:settlement.partyName||""};
+    const chequeSettlements=Array.isArray(j.chequeSettlements)?j.chequeSettlements:(j.chequeSettlement?[j.chequeSettlement]:[]);
+    for(const settlement of chequeSettlements){
+     if(!settlement||settlement.status!=="matched")continue;
+     const sourceJournalId=id(settlement.sourceJournalId),link={settlementJournalId:j.id,settlementJournalNumber:j.number,checkNumber:settlement.checkNumber,amount:Number(settlement.amount||0),accountCode:settlement.accountCode,direction:settlement.direction,settledAt:now,sourceJournalId,sourceType:settlement.sourceType||"manualJournal",partyName:settlement.partyName||"",bankLineNo:settlement.bankLineNo||""};
      updates["chequeSettlementLinks/"+sourceJournalId+"/"+j.id]=link;
      updates["journals/"+sourceJournalId+"/chequeSettlementLinks/"+j.id]=link;
      if(await adminRead("documents/"+sourceJournalId))updates["documents/"+sourceJournalId+"/chequeSettlementLinks/"+j.id]=link;
@@ -6663,7 +6722,7 @@ await persistFinancialReviewUpdates(u,sourceRootUpdate,secondaryRootUpdate,admin
    let chequeMatch=doc.chequeMatch&&doc.chequeMatch.status==="matched"?doc.chequeMatch:null;
    if(chequeMatch){
     const [postedChequeJournals,existingChequeDocuments]=await Promise.all([adminRead("journals"),adminRead("documents")]);
-    const currentRegister=buildChequeMatchRegister(postedChequeJournals||{},existingChequeDocuments||{},docId);
+    const currentRegister=buildChequeMatchRegister(postedChequeJournals||{},existingChequeDocuments||{},docId,chart);
     const currentMatch=findOutstandingCheque(currentRegister,doc.checkNumber||chequeMatch.checkNumber,doc.direction,amount);
     if(currentMatch.status!=="matched"||String(currentMatch.sourceJournalId||"")!==String(chequeMatch.sourceJournalId||""))throw new Error("تغيرت حالة الشيك رقم "+String(doc.checkNumber||chequeMatch.checkNumber||"")+" قبل الاعتماد؛ لم يتم ترحيل حركة البنك. أعد تحديث المراجعة للتحقق من الشيك.");
     chequeMatch=currentMatch;
