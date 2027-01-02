@@ -3250,6 +3250,18 @@ const submitJournal=async()=>{
   }catch(e){setError(e.message||String(e));}
   finally{setBusy(false);}
  };
+ const isDirectSalesCogsAccountCode=code=>{
+  const account=posting.find(item=>String(item.code)===String(code||""));
+  if(!account||account.isGroup||account.active===false||account.type!=="expense")return false;
+  const rawName=String(account.name||"");
+  const arabicName=rawName.normalize("NFKD").replace(/[\\u064B-\\u065F\\u0670\\u0640]/g,"").replace(/[أإآٱ]/g,"ا").replace(/[ةه]/g,"ه").replace(/ى/g,"ي").replace(/[^ء-ي]/g,"");
+  const latinName=rawName.toLowerCase().replace(/[^a-z0-9]/g,"");
+  return String(code)==="5100"||String(account.statementGroup||"")==="cogs"||arabicName.includes("تكلفةالبضاعةالمباعة")||latinName.includes("costofgoodssold");
+ };
+ const isDirectSalesCogsLine=(line,index,overrides)=>{
+  const override=(overrides||{})["invoiceLine:"+index];
+  return Boolean(line&&line.kind==="stock"&&override&&isDirectSalesCogsAccountCode(override.accountCode));
+ };
  const renderReviewInvoiceJournalEditor=()=>{
   const doc=selected,purchase=doc.invoiceType==="purchase",overrides=doc.journalLineOverrides||{},manual=Array.isArray(doc.manualJournalLines)?doc.manualJournalLines:[];
   const sourceLines=Array.isArray(doc.lines)?doc.lines:[];
@@ -3265,7 +3277,7 @@ const submitJournal=async()=>{
   const rows=[];
   const add=(key,row)=>{const override=overrides[key]||{};if(override.deleted===true)return;rows.push(Object.assign({key},row,override));};
   sourceLines.forEach((line,index)=>{
-   const value=amounts[index]||0,stock=line.kind==="stock";
+   const value=amounts[index]||0,stock=line.kind==="stock"&&!isDirectSalesCogsLine(line,index,overrides);
    add("invoiceLine:"+index,{accountCode:purchase?(stock?"1300":line.accountCode||"6100"):(stock?"4100":line.incomeAccountCode||"4200"),description:line.description||("بند فاتورة "+(index+1)),debit:purchase?value:0,credit:purchase?0:value,costCenterId:line.costCenterId||doc.projectCode||""});
   });
   if(vat)add("primaryVat",{accountCode:purchase?"1410":"2110",description:purchase?"ضريبة مدخلات 14%":"ضريبة مخرجات 14%",debit:purchase?vat:0,credit:purchase?0:vat,costCenterId:""});
@@ -3281,7 +3293,7 @@ const submitJournal=async()=>{
   }
   if(!purchase){
    const inventoryBalances=master.inventory&&master.inventory.balances||{};
-   sourceLines.forEach((line,index)=>{if(line.kind!=="stock")return;const warehouse=String(line.warehouseCode||"default"),stock=inventoryBalances[warehouse]&&inventoryBalances[warehouse][line.itemCode]||{},cost=Math.round(n(line.quantity)*n(stock.averageCost||0)*100)/100;if(cost>0.009){rows.push({key:"systemCogs:"+index,accountCode:"5100",description:"تكلفة مبيعات "+(line.description||""),debit:cost,credit:0,readOnly:true});rows.push({key:"systemInventory:"+index,accountCode:"1300",description:"صرف مخزون "+(line.description||""),debit:0,credit:cost,readOnly:true});}});
+   sourceLines.forEach((line,index)=>{if(line.kind!=="stock"||isDirectSalesCogsLine(line,index,overrides))return;const warehouse=String(line.warehouseCode||"default"),stock=inventoryBalances[warehouse]&&inventoryBalances[warehouse][line.itemCode]||{},cost=Math.round(n(line.quantity)*n(stock.averageCost||0)*100)/100;if(cost>0.009){rows.push({key:"systemCogs:"+index,accountCode:"5100",description:"تكلفة مبيعات "+(line.description||""),debit:cost,credit:0,readOnly:true});rows.push({key:"systemInventory:"+index,accountCode:"1300",description:"صرف مخزون "+(line.description||""),debit:0,credit:cost,readOnly:true});}});
   }
   manual.forEach((line,index)=>rows.push(Object.assign({key:"manual:"+index,manual:true},line)));
   const debit=rows.reduce((sum,line)=>sum+n(line.debit),0),credit=rows.reduce((sum,line)=>sum+n(line.credit),0),difference=debit-credit;
@@ -3412,8 +3424,11 @@ const submitJournal=async()=>{
    if(!canFinance("review","approve")){setError("ليس لديك صلاحية اعتماد أو رفض مستندات المراجعة.");return;}
   }else if(!canFinance("review","edit")){setError("ليس لديك صلاحية إعادة المستند للتصحيح.");return;}
   const documentId=selected.id;
-  if((decision==="approve"||decision==="approveDuplicate")&&selected.type==="invoice"&&selected.invoiceType==="sales"&&(selected.lines||[]).some(line=>line&&line.kind==="stock")&&(!Array.isArray(selected.cogsLines)||selected.cogsLines.length!==(selected.lines||[]).filter(line=>line&&line.kind==="stock").length)){
-   setNotice("حدد الأصناف وتكلفة صرفها من المخزن أولًا، وسيتم فتح شاشة التكلفة الآن.");
+  const requiredSalesStockLines=(selected.lines||[]).map((line,index)=>({line,index})).filter(row=>row.line&&row.line.kind==="stock"&&!isDirectSalesCogsLine(row.line,row.index,selected.journalLineOverrides));
+  const requiredSalesStockIndexes=new Set(requiredSalesStockLines.map(row=>row.index));
+  const selectedSalesCogsLineCount=Array.isArray(selected.cogsLines)?selected.cogsLines.filter(row=>requiredSalesStockIndexes.has(Number(row.invoiceLineIndex))).length:0;
+  if((decision==="approve"||decision==="approveDuplicate")&&selected.type==="invoice"&&selected.invoiceType==="sales"&&requiredSalesStockLines.length&&selectedSalesCogsLineCount!==requiredSalesStockLines.length){
+   setNotice("حدد تكلفة ومصدر صرف البنود المخزنية فقط أولًا، وسيتم فتح شاشة التكلفة الآن.");
    await openSalesCogsModal(selected);
    return;
   }
@@ -5469,7 +5484,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
    (selected.errors||[]).length?h('ul',{className:'list-disc pr-5 text-rose-700'},selected.errors.map((x,i)=>h('li',{key:i},x))):null,
    (selected.warnings||[]).length?h('ul',{className:'list-disc pr-5 text-amber-700'},selected.warnings.map((x,i)=>h('li',{key:i},x))):null,
    selected.type==='invoice'&&selected.duplicateOf?renderDuplicateSourcePanel(selected):null,
-   selected.type==='invoice'&&selected.invoiceType==='sales'&&(selected.lines||[]).some(line=>line&&line.kind==='stock')?h("div",{className:"rounded-lg border border-indigo-200 bg-indigo-50 p-3 flex flex-wrap items-center justify-between gap-2"},h("div",{className:"text-sm font-bold text-indigo-900"},"قيد تكلفة البضاعة المباعة — "+(selected.cogsLines&&selected.cogsLines.length?"تم تحديد التكلفة من المخزون":"سيتم استخدام متوسط تكلفة المخزن تلقائيًا")),...[button(selected.cogsLines&&selected.cogsLines.length?"تعديل اختيار المخزون والتكلفة":"تحديد بنود المخزون وتكلفتها",()=>void openSalesCogsModal(selected),"primary",busy)]):null,
+   selected.type==='invoice'&&selected.invoiceType==='sales'&&(selected.lines||[]).some((line,index)=>line&&line.kind==='stock'&&!isDirectSalesCogsLine(line,index,selected.journalLineOverrides))?h("div",{className:"rounded-lg border border-indigo-200 bg-indigo-50 p-3 flex flex-wrap items-center justify-between gap-2"},h("div",{className:"text-sm font-bold text-indigo-900"},"قيد تكلفة البضاعة المباعة — "+(selected.cogsLines&&selected.cogsLines.length?"تم تحديد التكلفة من المخزون":"سيتم استخدام متوسط تكلفة المخزن تلقائيًا")),...[button(selected.cogsLines&&selected.cogsLines.length?"تعديل اختيار المخزون والتكلفة":"تحديد بنود المخزون وتكلفتها",()=>void openSalesCogsModal(selected),"primary",busy)]):null,
     selected.type==='invoice'&&canFinance("review","edit")?panel('استكمال وتصحيح بيانات الفاتورة','يمكن للمراجع تعديل بيانات الرأس وكود الضريبة والبنود ثم حفظ التصحيحات قبل الاعتماد.',h('div',{className:'space-y-3'},
      h('div',{className:'grid md:grid-cols-3 gap-2'},
       field('رقم الفاتورة',selected.number||'',v=>setSelected(old=>Object.assign({},old,{number:v}))),
@@ -5960,7 +5975,7 @@ const renderReview=()=>panel('مركز المراجعة والاعتماد','م�
    const [inventoryResult,documentResult]=await Promise.all([api("?resource=inventory"),api("?resource=documents")]);
    const inventory=inventoryResult&&inventoryResult.items||{},balances=inventory.balances||{},allMovements=Object.values(inventory.movements||{}),allDocuments=Object.values(documentResult&&documentResult.items||{});
    const project=projects.find(item=>String(item.code)===String(invoice.projectCode||"")),projectSuppliers=Array.isArray(project&&project.vendorCodes)?project.vendorCodes.map(String):[];
-   const stockLines=(invoice.lines||[]).map((line,index)=>({line,index})).filter(row=>row.line&&row.line.kind==="stock");
+   const stockLines=(invoice.lines||[]).map((line,index)=>({line,index})).filter(row=>row.line&&row.line.kind==="stock"&&!isDirectSalesCogsLine(row.line,row.index,invoice.journalLineOverrides));
    if(!stockLines.length){setError("لا توجد بنود مخزنية في فاتورة المبيعات لتحديد تكلفة صرفها.");return;}
    const lines=stockLines.map(({line,index})=>{
     const warehouseCode=String(line.warehouseCode||"default"),stock=balances[warehouseCode]&&balances[warehouseCode][line.itemCode]||{quantity:0,value:0,averageCost:0},quantity=Number(line.quantity||0);
