@@ -106,7 +106,7 @@ test("a sales invoice line changed to direct COGS posts without inventory or a s
  const salesJournal=h.read("journals/"+approved.journalId);
  assert.ok(salesJournal.lines.some(line=>line.accountCode==="5100"&&line.credit===400),"the invoice line posts directly to the selected COGS account");
  assert.equal(salesJournal.lines.some(line=>line.accountCode==="1300"),false,"direct COGS posting must not touch inventory account 1300");
- assert.equal(postedDocument.cogsJournalId||"","no separate stock COGS journal is created");
+ assert.equal(postedDocument.cogsJournalId||"","");
  assert.deepEqual(h.read("inventory/balances/MAIN/ITEM-01"),initialBalance,"stock quantity and value remain unchanged");
  assert.equal(Object.keys(h.database.inventory.movements||{}).length,0,"no inventory movement is written");
  assert.equal(Object.values(h.database.journals).some(journal=>journal&&journal.sourceType==="salesInvoiceCogs"&&journal.sourceId===submitted.id),false);
