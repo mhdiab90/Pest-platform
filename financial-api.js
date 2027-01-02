@@ -1018,11 +1018,13 @@ function invoiceJournalOverrideRow(inv,key){
 }
 function isDirectSalesCogsAccount(accountCode,chart){
  const code=String(accountCode||"").trim(),account=code&&chart?chart[code]:null;
- if(!account||account.isGroup||account.active===false||account.type!=="expense")return false;
+ if(!account||account.isGroup||account.active===false)return false;
  const rawName=String(account.name||"");
  const arabicName=rawName.normalize("NFKD").replace(/[\\u064B-\\u065F\\u0670\\u0640]/g,"").replace(/[أإآٱ]/g,"ا").replace(/[ةه]/g,"ه").replace(/ى/g,"ي").replace(/[^ء-ي]/g,"");
  const latinName=rawName.toLowerCase().replace(/[^a-z0-9]/g,"");
- return code==="5100"||String(account.statementGroup||"")==="cogs"||arabicName.includes("تكلفةالبضاعةالمباعة")||latinName.includes("costofgoodssold");
+ const isCogs=code==="5100"||String(account.statementGroup||"")==="cogs"||arabicName.includes("تكلفةالبضاعةالمباعة")||latinName.includes("costofgoodssold");
+ const accountType=String(account.type||"").trim().toLowerCase();
+ return isCogs&&!["asset","liability","equity","revenue","income"].includes(accountType);
 }
 function normalizeInvoiceStockExpenseLines(inv,chart){
  if(!inv||!Array.isArray(inv.lines))return false;
