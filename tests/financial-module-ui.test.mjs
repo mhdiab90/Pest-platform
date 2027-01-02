@@ -1885,7 +1885,7 @@ test("sales invoice COGS is a separate linked journal with mandatory item cost s
   assert.match(apiSource, /sourceType:"salesInvoiceCogs"/);
   assert.match(apiSource, /updates\["documents\/"\+doc\.id\+"\/cogsJournalId"\]=cogsId/);
   assert.match(apiSource, /updates\["journals\/"\+j\.id\+"\/relatedJournalId"\]=cogsId/);
-  assert.match(apiSource, /next\.cogsLines=await Promise\.all\(body\.cogsLines\.map\(async/);
+  assert.match(apiSource, /next\.cogsLines=await Promise\.all\(requestedCogsLines\.map\(async/);
   assert.match(apiSource, /يجب تحديد تكلفة ومصدر الصرف لكل بند مخزني في فاتورة المبيعات/);
   assert.match(apiSource, /const invoiceStockGroups=new Map\(\)/);
   assert.match(apiSource, /costOfGoodsSoldJournalId:cogsJournal&&cogsJournal\.id/);
