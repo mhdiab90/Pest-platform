@@ -1016,18 +1016,39 @@ function invoiceJournalOverrideRow(inv,key){
  const row=overrides[key];
  return row&&typeof row==="object"&&!Array.isArray(row)?row:null;
 }
+function isDirectSalesCogsAccount(accountCode,chart){
+ const code=String(accountCode||"").trim(),account=code&&chart?chart[code]:null;
+ if(!account||account.isGroup||account.active===false||account.type!=="expense")return false;
+ const rawName=String(account.name||"");
+ const arabicName=rawName.normalize("NFKD").replace(/[\\u064B-\\u065F\\u0670\\u0640]/g,"").replace(/[أإآٱ]/g,"ا").replace(/[ةه]/g,"ه").replace(/ى/g,"ي").replace(/[^ء-ي]/g,"");
+ const latinName=rawName.toLowerCase().replace(/[^a-z0-9]/g,"");
+ return code==="5100"||String(account.statementGroup||"")==="cogs"||arabicName.includes("تكلفةالبضاعةالمباعة")||latinName.includes("costofgoodssold");
+}
 function normalizeInvoiceStockExpenseLines(inv,chart){
- if(!inv||inv.invoiceType!=="purchase"||!Array.isArray(inv.lines))return false;
+ if(!inv||!Array.isArray(inv.lines))return false;
  let changed=false;
+ const directSalesCogsIndexes=new Set();
  inv.lines=inv.lines.map((line,index)=>{
   if(!line||line.kind!=="stock")return line;
   const override=invoiceJournalOverrideRow(inv,"invoiceLine:"+index);
   const selectedCode=String(override&&override.accountCode||"").trim();
   const selectedAccount=selectedCode&&chart?chart[selectedCode]:null;
-  if(!selectedAccount||selectedAccount.type!=="expense")return line;
-  changed=true;
-  return {...line,kind:"service",accountCode:selectedCode};
+  if(inv.invoiceType==="purchase"&&selectedAccount&&selectedAccount.type==="expense"){
+   changed=true;
+   return {...line,kind:"service",accountCode:selectedCode};
+  }
+  if(inv.invoiceType==="sales"&&isDirectSalesCogsAccount(selectedCode,chart)){
+   changed=true;
+   directSalesCogsIndexes.add(index);
+   return {...line,kind:"service",incomeAccountCode:selectedCode,directCostOfSales:true};
+  }
+  return line;
  });
+ if(directSalesCogsIndexes.size&&Array.isArray(inv.cogsLines)){
+  const retained=inv.cogsLines.filter(row=>!row||!directSalesCogsIndexes.has(Number(row.invoiceLineIndex)));
+  if(retained.length)inv.cogsLines=retained;
+  else delete inv.cogsLines;
+ }
  return changed;
 }
 function invoiceJournalOverrideErrors(inv,chart,centers){
@@ -5989,14 +6010,15 @@ if(action==="submitStockIssue"){
     });
    }
    normalizeInvoiceStockExpenseLines(next,chart);
-   const salesStockLineCount=next.invoiceType==="sales"?(next.lines||[]).filter(line=>line&&line.kind==="stock").length:0;
+   const salesStockLines=(next.lines||[]).map((line,index)=>({line,index})).filter(row=>next.invoiceType==="sales"&&row.line&&row.line.kind==="stock");
+   const salesStockLineCount=salesStockLines.length;
    if(salesStockLineCount>0&&!Array.isArray(body.cogsLines)&&!Array.isArray(previous.cogsLines))throw new Error("يجب تحديد تكلفة ومصدر الصرف لكل بند مخزني في فاتورة المبيعات قبل الاعتماد.");
    if(Array.isArray(body.cogsLines)){
     if(body.cogsLines.length>100)throw new Error("عدد بنود تكلفة المبيعات أكبر من الحد المسموح.");
+    const requestedCogsLines=body.cogsLines.filter(row=>!row||salesStockLines.some(item=>item.index===Number(row.invoiceLineIndex)));
     const cogsExistingMovements=(await adminRead("inventory/movements"))||{},purchaseCache=new Map(),readCogsPurchase=purchaseId=>{const key=id(purchaseId);if(!purchaseCache.has(key))purchaseCache.set(key,adminRead("documents/"+key));return purchaseCache.get(key);};
-    const salesStockLines=(next.lines||[]).map((line,index)=>({line,index})).filter(row=>next.invoiceType==="sales"&&row.line&&row.line.kind==="stock");
     const seen=new Set();
-    next.cogsLines=await Promise.all(body.cogsLines.map(async(row,index)=>{
+    next.cogsLines=await Promise.all(requestedCogsLines.map(async(row,index)=>{
      if(!row||typeof row!=="object"||Array.isArray(row))throw new Error("بيانات تكلفة الصنف رقم "+(index+1)+" غير صحيحة.");
      const lineIndex=Math.max(0,Math.floor(num(row.invoiceLineIndex))),invoiceLine=salesStockLines.find(item=>item.index===lineIndex);
      if(!invoiceLine||seen.has(lineIndex))throw new Error("بند تكلفة المبيعات رقم "+(index+1)+" لا يطابق بندًا مخزنيًا فريدًا في الفاتورة.");
