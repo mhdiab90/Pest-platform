@@ -70,6 +70,32 @@ test("a supplier invoice marked as a service records no goods warning",async()=>
  assert.ok(!Array.isArray(event.warnings)||!event.warnings.some(text=>text.includes("1300")));
 });
 
+test("direct COGS approval works when account 5100 uses a cost account type",async()=>{
+ const h=harness();
+ h.write("chartOfAccounts/5100/type","cost");
+ const initialBalance=JSON.parse(JSON.stringify(h.read("inventory/balances/MAIN/ITEM-01")));
+ const submitted=await h.invoke({action:"submitInvoice",type:"sales",date:"2026-12-06",number:"S-DIRECT-COGS-COST-TYPE-01",partyId:"CUSTOMER-01",currency:"EGP",lines:[{description:"Direct costed sale",kind:"stock",itemCode:"ITEM-01",quantity:2,unitPrice:200,warehouseCode:"MAIN"}]});
+ const original=h.read("documents/"+submitted.id);
+ const updated=await h.invoke({
+  action:"updateReviewInvoice",id:submitted.id,
+  invoice:{invoiceType:"sales",date:original.date,number:original.number,partyId:original.partyId,partyName:original.partyName,currency:"EGP",taxRate:14,taxAmount:"",discount:0,projectCode:"",journalLineOverrides:{"invoiceLine:0":{accountCode:"5100"}}},
+  lines:original.lines
+ });
+ assert.equal(updated.status,"pending_review");
+ const reviewedDocument=h.read("documents/"+submitted.id);
+ assert.equal(reviewedDocument.lines[0].kind,"service");
+ assert.equal(reviewedDocument.lines[0].incomeAccountCode,"5100");
+ assert.equal(reviewedDocument.lines[0].directCostOfSales,true);
+ const approved=await h.invoke({action:"review",id:submitted.id,decision:"approve"});
+ assert.equal(approved.status,"posted");
+ const salesJournal=h.read("journals/"+approved.journalId);
+ assert.ok(salesJournal.lines.some(line=>line.accountCode==="5100"&&line.credit===400));
+ assert.equal(salesJournal.lines.some(line=>line.accountCode==="1300"),false);
+ assert.equal(h.read("documents/"+submitted.id+"/cogsJournalId")||"","");
+ assert.deepEqual(h.read("inventory/balances/MAIN/ITEM-01"),initialBalance);
+ assert.equal(Object.keys(h.database.inventory.movements||{}).length,0);
+});
+
 test("a sales invoice COGS with no supplier link records a warning on the cost journal and the invoice",async()=>{
  const h=harness();
  const submitted=await h.invoke({action:"submitInvoice",type:"sales",date:"2026-12-06",number:"S-100",partyId:"CUSTOMER-01",currency:"EGP",lines:[{description:"Sold unit",kind:"stock",itemCode:"ITEM-01",quantity:2,unitPrice:200,warehouseCode:"MAIN"}]});
