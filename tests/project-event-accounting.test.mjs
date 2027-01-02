@@ -84,6 +84,34 @@ test("a sales invoice COGS with no supplier link records a warning on the cost j
  assert.ok(invoiceWarnings.some(text=>text.includes("بدون ربط بمورد")));
 });
 
+test("a sales invoice line changed to direct COGS posts without inventory or a separate COGS journal",async()=>{
+ const h=harness();
+ const initialBalance=JSON.parse(JSON.stringify(h.read("inventory/balances/MAIN/ITEM-01")));
+ const submitted=await h.invoke({action:"submitInvoice",type:"sales",date:"2026-12-06",number:"S-DIRECT-COGS-01",partyId:"CUSTOMER-01",currency:"EGP",lines:[{description:"Direct costed sale",kind:"stock",itemCode:"ITEM-01",quantity:2,unitPrice:200,warehouseCode:"MAIN"}]});
+ assert.equal(submitted.status,"pending_review");
+ const original=h.read("documents/"+submitted.id);
+ const updated=await h.invoke({
+  action:"updateReviewInvoice",id:submitted.id,
+  invoice:{invoiceType:"sales",date:original.date,number:original.number,partyId:original.partyId,partyName:original.partyName,currency:"EGP",taxRate:14,taxAmount:"",discount:0,projectCode:"",journalLineOverrides:{"invoiceLine:0":{accountCode:"5100"}}},
+  lines:original.lines
+ });
+ assert.equal(updated.status,"pending_review");
+ const reviewedDocument=h.read("documents/"+submitted.id);
+ assert.equal(reviewedDocument.lines[0].kind,"service","direct COGS routing must detach this line from stock handling");
+ assert.equal(reviewedDocument.lines[0].incomeAccountCode,"5100");
+ assert.equal(reviewedDocument.lines[0].directCostOfSales,true);
+ const approved=await h.invoke({action:"review",id:submitted.id,decision:"approve"});
+ assert.equal(approved.status,"posted");
+ const postedDocument=h.read("documents/"+submitted.id);
+ const salesJournal=h.read("journals/"+approved.journalId);
+ assert.ok(salesJournal.lines.some(line=>line.accountCode==="5100"&&line.credit===400),"the invoice line posts directly to the selected COGS account");
+ assert.equal(salesJournal.lines.some(line=>line.accountCode==="1300"),false,"direct COGS posting must not touch inventory account 1300");
+ assert.equal(postedDocument.cogsJournalId||"","no separate stock COGS journal is created");
+ assert.deepEqual(h.read("inventory/balances/MAIN/ITEM-01"),initialBalance,"stock quantity and value remain unchanged");
+ assert.equal(Object.keys(h.database.inventory.movements||{}).length,0,"no inventory movement is written");
+ assert.equal(Object.values(h.database.journals).some(journal=>journal&&journal.sourceType==="salesInvoiceCogs"&&journal.sourceId===submitted.id),false);
+});
+
 test("a sales invoice COGS that resolves to a project vendor records no supplier warning",async()=>{
  const h=harness();
  h.write("documents/PUR-77",{id:"PUR-77",type:"invoice",invoiceType:"purchase",status:"posted",partyId:"VENDOR-01",partyName:"Vendor One",number:"P-77",date:"2026-11-01",journalId:"PUR-JRN-77",lines:[{kind:"stock",itemCode:"ITEM-01",quantity:5,unitPrice:90}]});
