@@ -1896,6 +1896,17 @@ test("sales invoice COGS is a separate linked journal with mandatory item cost s
   assert.match(source, /تحديد بنود المخزون وتكلفتها/);
 });
 
+test("direct COGS account on a sales invoice bypasses stock selection and inventory COGS rows", () => {
+  assert.match(apiSource,/function isDirectSalesCogsAccount\(accountCode,chart\)/);
+  assert.match(apiSource,/directCostOfSales:true/);
+  assert.match(apiSource,/const requestedCogsLines=body\.cogsLines\.filter/);
+  assert.match(source,/const isDirectSalesCogsAccountCode=/);
+  assert.match(source,/const isDirectSalesCogsLine=/);
+  assert.match(source,/stock=line\.kind==="stock"&&!isDirectSalesCogsLine\(line,index,overrides\)/);
+  assert.match(source,/requiredSalesStockLines=/);
+  assert.match(source,/!isDirectSalesCogsLine\(row\.line,row\.index,invoice\.journalLineOverrides\)/);
+});
+
 test("manual sales journals are dependent on linked stock issue COGS and can drill to the sales and supplier journals", () => {
   assert.match(apiSource, /const isManualSalesJournal=/);
   assert.match(apiSource, /linkedCogs\.sourceType!=="stockIssue"/);
