@@ -1900,6 +1900,8 @@ test("direct COGS account on a sales invoice bypasses stock selection and invent
   assert.match(apiSource,/function isDirectSalesCogsAccount\(accountCode,chart\)/);
   assert.match(apiSource,/directCostOfSales:true/);
   assert.match(apiSource,/const requestedCogsLines=body\.cogsLines\.filter/);
+  assert.match(apiSource,/const accountType=String\(account\.type\|\|""\)\.trim\(\)\.toLowerCase\(\)/);
+  assert.match(source,/const accountType=String\(account\.type\|\|""\)\.trim\(\)\.toLowerCase\(\)/);
   assert.match(source,/const isDirectSalesCogsAccountCode=/);
   assert.match(source,/const isDirectSalesCogsLine=/);
   assert.match(source,/stock=line\.kind==="stock"&&!isDirectSalesCogsLine\(line,index,overrides\)/);
