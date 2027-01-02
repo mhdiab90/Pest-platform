@@ -6015,7 +6015,8 @@ if(action==="submitStockIssue"){
    if(salesStockLineCount>0&&!Array.isArray(body.cogsLines)&&!Array.isArray(previous.cogsLines))throw new Error("يجب تحديد تكلفة ومصدر الصرف لكل بند مخزني في فاتورة المبيعات قبل الاعتماد.");
    if(Array.isArray(body.cogsLines)){
     if(body.cogsLines.length>100)throw new Error("عدد بنود تكلفة المبيعات أكبر من الحد المسموح.");
-    const requestedCogsLines=body.cogsLines.filter(row=>!row||salesStockLines.some(item=>item.index===Number(row.invoiceLineIndex)));
+    const directSalesCogsIndexes=new Set((next.lines||[]).map((line,index)=>({line,index})).filter(row=>row.line&&row.line.directCostOfSales===true).map(row=>row.index));
+    const requestedCogsLines=body.cogsLines.filter(row=>!row||!directSalesCogsIndexes.has(Number(row.invoiceLineIndex)));
     const cogsExistingMovements=(await adminRead("inventory/movements"))||{},purchaseCache=new Map(),readCogsPurchase=purchaseId=>{const key=id(purchaseId);if(!purchaseCache.has(key))purchaseCache.set(key,adminRead("documents/"+key));return purchaseCache.get(key);};
     const seen=new Set();
     next.cogsLines=await Promise.all(requestedCogsLines.map(async(row,index)=>{
